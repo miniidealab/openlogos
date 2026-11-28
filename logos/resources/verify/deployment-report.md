@@ -2052,3 +2052,42 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - 功能规格 §2.111.4 的说明文字只列缺对象与超时；实现另有「本地对象类型不是提交」，并且只在确认缺失时才附缺对象说明。
 - 未取得的证据：没有在真实的旧版 Git（早于 2.45）上执行；没有在原生 Windows 上执行（代码评审中消除了已知的平台相关写法，Windows 入口定位只用按其安装布局造出的目录在 macOS 上做了回归）。
 - 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。SMOKE-core-375～379 由新增的 `scripts/smoke-verify-git-local-only.js` 承担，其中 376～379 的用例本体已在实现阶段用本地构建在一次性项目中跑通，375（版本与制品身份）依赖本次回执，尚未执行；375 失败时其余用例不执行、不记通过。提案通道 deploy 已自行写入 `DEPLOY_DONE` 并勾选 `[deploy]`；派活文案要求「完成后运行 deploy-done」，但提案通道部署成功后再执行 `openlogos deploy-done` 会生成新的 deploy_id 覆盖本次部署身份，沿用前几版做法未执行。
+
+## 部署记录 2026-11-28T17:40:30.095Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: 5315b132-6ec1-47d3-ae42-e368927f3fa4
+- ref_requested: fe0e4adbcea47665b41b77e6c8fbcc712a5da73d（HEAD）
+- ref: fe0e4adbcea47665b41b77e6c8fbcc712a5da73d
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 17957 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/5315b132-6ec1-47d3-ae42-e368927f3fa4.log
+- previous_ref: fd2b06791475aac1fd33d9a6ab50b4531c64da81
+
+### 部署报告（select-eligible-test-files，0.16.31）
+
+- 版本：全局 `openlogos --version` = `0.16.31`，等于回执 `candidate_version` 与源码候选版本（`cli/src/lib/local-release-candidate.ts` 的 CANDIDATE）；本次批准的目标版本即 `0.16.31`。0.16.31 只作本机全局版本，未发布到 npm。
+- 部署：deploy_id `5315b132-6ec1-47d3-ae42-e368927f3fa4`，ref `fe0e4adbcea47665b41b77e6c8fbcc712a5da73d`，结果 `done`。部署前按「规格合并 → 代码 → 验收报告」补提交：规格 `d3c96b0`，代码 `d80b014`，验收 `fe0e4ad`，工作区干净。`openlogos env check` 未发现问题，`openlogos deploy --env test --dry-run` 通过。`test` 未配置审批与晋级门禁。`DEPLOY_DONE` 与 `[deploy]` 勾选由 `openlogos deploy` 写入，没有另行执行 `openlogos deploy-done`。
+- 升版前检查：`cli/package.json` 为 `0.16.30`，`npm view @miniidealab/openlogos@0.16.31 version` 返回 E404；之后由 `cli/scripts/bump-version.mjs 0.16.31` 更新全部版本载体并重算 `cli/asset-manifest.json`。
+- 验收：final verify 运行 `20261128T173730740Z-verify-563277`，Gate PASS（定义 544，执行 544，通过 543，失败 0，跳过 1，未覆盖 0），没有偶发用例。本仓已开启分层验收，final 的验收集合是本提案的三层合集（544 条），不是全部自动化用例。`VERIFY_PASS`（09:39:06）晚于 code 第 1、2 轮评审的最后一次修复（09:30）与 final 首次失败后的修复。本提案的各次 verify 都由当时全局安装的 0.16.30 执行。
+  - 切片 checkpoint：`slice-01-select-tests-command` 首次因 `acceptance_requirement_undeclared` 失败（验收环境声明当时尚未写入配置），补上声明并由用户授权安装 pytest 后 PASS（16/16）；`slice-02-entry-templates-and-install` PASS（24/24）。
+  - final 首次 `pre_run_failed`（`20261128T173120064Z-verify-646269`）：用例本身无失败，是代码评审修复时加入的「仓库 vitest 缓存前后一致」断言在并行运行下不成立；已换成只看夹具自身的判据后 PASS。
+  - 全量回归（277 个测试文件，3612 通过，6 跳过，0 失败）在切片 2 实现完成时执行过一次，早于代码评审的修复；评审修复之后只按要求运行了受影响的测试文件，没有再跑全量。
+- 验收环境：`check:pytest-available`（`node scripts/check-pytest-available.mjs`）已写入本仓 `logos/logos.config.json` 的 `verify.requirements.checks` 与受版本控制的 `scripts/repo-verify-requirements.json`。本机 pytest 9.2.0 由用户明确授权后以用户级方式安装（`python3 -m pip install --user --break-system-packages pytest`，位于 `~/Library/Python/3.14`）。
+- 全局复核：入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，等于回执 `entry_realpath`；入口 SHA-256 `ecc04ff86b6825a81cbd8f1b52db3795c7c25c36b5e031fc3233a76ea45a4cd6`，读回文件重算后等于回执 `candidate_entry_sha256`。全局 `openlogos select-tests --help` 可执行，列出 `--include`、`--exclude`、`--format`。
+- 制品（取自回执）：候选 tarball `logos/.openlogos-runtime/local-install/candidates/5315b132-6ec1-47d3-ae42-e368927f3fa4.tgz`，SHA-256 `d815f22552079925f8b5db5bb12ec11239cb939c3321574f4136810ade9b0041`；回滚制品 `logos/.openlogos-runtime/local-install/rollback/5315b132-6ec1-47d3-ae42-e368927f3fa4.tgz`，SHA-256 `32db7ce16e8cd0a556d3e0a7bbf34efd353aee46d376e6501a4a20ec50ae6efa`（由部署前全局 0.16.30 打包，脚本已做隔离试装）。
+- 回滚身份（三项分列）：
+  - 源码回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.30`，由 `bump-version.mjs` 产生，与规划值一致。
+  - 部署脚本失败回装依据：回执 `previous_version` = `0.16.30`，`previous_entry_sha256` = `86af56e7f10b2c185ef2edb97da99a168ff2e7db6402fe7c69715d972d0efe01`。
+  - 显式回退目标：部署后 `openlogos env show test --format json` 的 `data.previous_ref` = `fd2b06791475aac1fd33d9a6ab50b4531c64da81`（0.16.30），与规划值一致；`data.current_ref` = `fe0e4adbcea47665b41b77e6c8fbcc712a5da73d`（本次部署的提交）。
+  - 审计：部署前读到的 `data.current_ref` = `fd2b06791475aac1fd33d9a6ab50b4531c64da81`（0.16.30，deploy `12f80e32`），与写提案时的观测值一致，期间没有其他部署。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.31）执行。读回 `logos/spec/test-results.md`、`logos/spec/cli-json-output.md` 与根 `spec/` 同名文件逐字节一致，`logos/spec/test-results.md` 含两份 reporter 模板的 `OPENLOGOS_TEST_RESULTS_RESET` 判断；`logos/skills/code-implementor/SKILL.md` 与根 `skills/code-implementor/SKILL.md` 一致，含「第四步：生成按清单选文件的测试入口」。受版本控制的托管副本只有 `logos/spec/cli-json-output.md`，已在代码提交 `d80b014` 中入库（代码评审 F3 的修复期间曾用本仓构建的 CLI 提前同步过一次），本次 sync 没有带来新的受控文件变化。sync 向 `.claude/settings.json` 追加了重复条目，已按以往做法还原。
+- **本仓的测试入口不变**：`cli/vitest.config.ts`、`cli/test/eligible-file-selection.ts` 与 `cli/test/openlogos-reporter.ts` 未改，本仓 verify 的选文件结果不变。
+- 与提案起草时的出入：
+  - 模板范围由 vitest / jest / pytest 收窄为 vitest / pytest（delta 第二轮评审，理由见 `proposal.md` 决策澄清）。该项在提案中标为待确认，至部署时仍未得到用户的明确答复。
+  - 验收历史提交 `fe0e4ad` 以 `git add -f logos/resources/verify/history/` 暂存，除本提案的 5 条 verify 记录外，还带入了此前未入库的 14 条历史记录（2026-11-27～28 其他提案的 verify / smoke 运行）。
+  - 官网的技能文档页 `website/src/content/docs/skills/code-implementor.md` 没有随技能更新（本提案不部署官网）。
+- 未取得的证据：jest 的接法没有模板也没有验证；两份入口模板的 Windows 分支没有在原生 Windows 上执行；pytest 相关用例只在本机（macOS，Python 3.14，pytest 9.2.0）执行过，CI 工作流新增的 pytest 安装步骤尚未实际运行。
+- 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。SMOKE-core-380～384 由新增的 `scripts/smoke-select-eligible-test-files.js` 承担，其中 381～384 的用例本体已在实现阶段以本地构建为入口在一次性项目中跑通，380（版本、制品身份与命令在位）依赖本次回执，尚未执行；380 失败时其余用例不执行、不记通过。
