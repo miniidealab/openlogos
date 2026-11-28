@@ -33,6 +33,15 @@ jobs:
 
       - run: npm ci
 
+      # ST-S13-61 真实执行 pytest（select-eligible-test-files；验收环境检查 scripts/check-pytest-available.mjs）
+      - name: Setup Python for pytest
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Install pytest
+        run: python -m pip install pytest
+
       - name: Run tests
         run: npm test
 

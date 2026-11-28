@@ -1,6 +1,6 @@
 {
   "schema": "openlogos/asset-manifest@1",
-  "version": "0.16.30",
+  "version": "0.16.31",
   "planContractVersion": "1.4.0",
   "skills": [
     {
@@ -47,7 +47,7 @@
   "templates": [
     {
       "path": "dist/i18n.js",
-      "sha256": "5cf630efd15a0ffc1e12c66c26f3fcace8acb5a895b11b5ec2b034b6adf31180"
+      "sha256": "92539af28208bd9ec9d90963f767e819b1bda0d195dc4fee5cd2774e12827609"
     }
   ],
   "schemas": [
@@ -71,7 +71,7 @@
   "plugins": [
     {
       "path": "claude-plugin-template/.claude-plugin/plugin.json",
-      "sha256": "7ec692361b3085004f8cf8dfda81115ef9d6a00a88b96e603d4ed705270df001"
+      "sha256": "29ddd019fd02f1e6feba76f7e56f0baccf2d9549f8ae8b64d499faa473d4d47d"
     },
     {
       "path": "claude-plugin-template/bin/guard-check",
@@ -114,5 +114,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "d44a6b7829df57c0c984c62782fc5a2d713accf0abea5eaa5b21cd0ddbf6da5d"
+  "payloadHash": "11e2075d4cc295b1498bb4180092e0996f386cc5baf3b53a9b50520ab07e35b2"
 }

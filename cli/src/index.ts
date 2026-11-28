@@ -118,6 +118,8 @@ Commands:
                        --lifecycle <initial|launched>  Pick which flow (default: inferred)
   knowledge <sub>    Enterprise knowledge without a proposal: apply <candidate-dir> [--init-tags] / apply --recover / index / check
                        list [--module <m>] [--tag <t>] / show <KXX> / refs <KXX|KXX-Rn>
+  select-tests       Print the test files that contain the cases verify asked for (read-only; list comes from
+                       OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS): --include <glob> [--exclude <glob>] [--format json]
   history <sub>      Verification history of verify / smoke runs (read-only): list [--kind verify|smoke] [--slug <s>]
                        [--result pass|fail|aborted] [--module <id>] [--level proposal|release]
                        [--commit <sha>] [--limit <n>] / show <run_id>
@@ -194,6 +196,14 @@ async function main() {
   ensureBlockingStdio();
   const args = process.argv.slice(2);
   const globalTokens = nonValueTokens(args);
+
+  if (args[0] === 'select-tests') {
+    // 按清单选测试文件（select-eligible-test-files，功能规格 §2.112）。命令自己解析全部参数：
+    // 它由测试入口调用，参数错误一律以退出码 2、标准输出为空拒绝；--help 输出本命令的用法。
+    const { selectTestsCommand } = await import('./commands/select-tests.js');
+    selectTestsCommand(args.slice(1));
+    return;
+  }
 
   if (args.length === 0 || globalTokens.includes('--help') || globalTokens.includes('-h')) {
     console.log(HELP);

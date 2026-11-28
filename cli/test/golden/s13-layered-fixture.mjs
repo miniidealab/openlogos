@@ -179,6 +179,10 @@ function proposalText(declaration) {
  *   owner          提案所属模块（guard.module 与测试变更集的 module）；缺省 LV 为 core、LV-mod 为 backend
  *   tasks          tasks.md 全文（缺省为单任务，不进入切片验收）
  *   buildTestChangeSet  测试变更集构造器（merged 时必填）
+ *   config         合并进 logos.config.json 顶层的其他字段（如 sourceRoots；初始提交内）
+ *   docsOnly       true → 测试规格只用 opts.docs，不带缺省文档
+ *   beforeInit     (root) => void，在初始提交之前调用，用于写入随初始提交入库的额外文件
+ *   gitignore      追加到 .gitignore 的行（数组）
  */
 export function createLv(opts = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'openlogos-lv-')));
@@ -198,7 +202,7 @@ export function createLv(opts = {}) {
       for (const [id, extra] of Object.entries(value)) verify.modules[id] = { ...verify.modules[id], ...extra };
     } else verify[key] = value;
   }
-  put(root, 'logos/logos.config.json', JSON.stringify({ name: 'lv', locale: opts.locale ?? 'zh', description: '', documents: {}, verify }, null, 2));
+  put(root, 'logos/logos.config.json', JSON.stringify({ name: 'lv', locale: opts.locale ?? 'zh', description: '', documents: {}, ...(opts.config ?? {}), verify }, null, 2));
   const yaml = ['project:', '  name: lv', 'modules:'];
   for (const id of moduleIds) {
     yaml.push(`  - id: ${id}`, `    name: ${id}`, '    lifecycle: launched');
@@ -209,7 +213,7 @@ export function createLv(opts = {}) {
     yaml.push(`  - id: ${opts.extraInitialModule}`, `    name: ${opts.extraInitialModule}`, '    lifecycle: initial', `    paths: ${JSON.stringify([`${opts.extraInitialModule}/**`])}`);
   }
   put(root, 'logos/logos-project.yaml', `${yaml.join('\n')}\n`);
-  const docs = mod ? {
+  const docs = opts.docsOnly ? {} : mod ? {
     'core-S01-test-cases.md': table(['UT-S01-01', 'UT-S01-02']),
     'core-S03-test-cases.md': table(['UT-S03-01', 'UT-S03-02']) + mainPathSection(['UT-S03-01']),
     'backend-S05-test-cases.md': table(['UT-S05-01', 'UT-S05-02']),
@@ -226,7 +230,8 @@ export function createLv(opts = {}) {
   put(root, 'tools/lv-runner.mjs', RUNNER);
   put(root, 'src/core.ts', 'export const core = 1;\n');
   if (mod) { put(root, 'backend/api.ts', 'export const api = 1;\n'); put(root, 'web/app.ts', 'export const app = 1;\n'); }
-  put(root, '.gitignore', 'logos/.runtime/\nlogos/.openlogos-runtime/\n');
+  put(root, '.gitignore', `logos/.runtime/\nlogos/.openlogos-runtime/\n${(opts.gitignore ?? []).map(line => `${line}\n`).join('')}`);
+  if (opts.beforeInit) opts.beforeInit(root);
   git(root, ['init', '-q']);
   git(root, ['add', '-A']);
   git(root, ['commit', '-qm', 'init']);

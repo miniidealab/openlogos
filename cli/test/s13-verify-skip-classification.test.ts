@@ -427,7 +427,11 @@ fs.writeFileSync('logos/resources/verify/test-results.jsonl', results.map(r => J
     const pkg = JSON.parse(readFileSync(join(CLI_ROOT, 'package.json'), 'utf8'));
     expect(pkg.scripts.pretest).toBe('node ../scripts/apply-repo-verify-requirements.mjs');
     const decl = JSON.parse(readFileSync(join(REPO, 'scripts/repo-verify-requirements.json'), 'utf8'));
-    expect(decl.checks).toEqual([{ name: 'linux-nondump-cc', command: 'node scripts/linux-nondump-cc.mjs' }]);
+    expect(decl.checks).toEqual([
+      { name: 'linux-nondump-cc', command: 'node scripts/linux-nondump-cc.mjs' },
+      // select-eligible-test-files（code-r1 F5）：提案声明的 check:pytest-available 也要能在干净检出中恢复
+      { name: 'pytest-available', command: 'node scripts/check-pytest-available.mjs' },
+    ]);
     expect(JSON.stringify(decl)).not.toMatch(/\/Volumes\/|\/Users\/|sandbox_root/);
     const { applyRepoVerifyRequirements } = await import('../../scripts/apply-repo-verify-requirements.mjs');
     const root = mkdtempSync(join(tmpdir(), 'openlogos-repo-req-'));
@@ -436,7 +440,7 @@ fs.writeFileSync('logos/resources/verify/test-results.jsonl', results.map(r => J
       copyFileSync(join(REPO, 'scripts/repo-verify-requirements.json'), join(root, 'scripts/repo-verify-requirements.json'));
       const cfgPath = join(root, 'logos/logos.config.json');
       // ① 干净检出：无配置 → 建立只含可共享声明的最小配置
-      expect(applyRepoVerifyRequirements(root)).toEqual({ action: 'created', added: ['linux-nondump-cc'] });
+      expect(applyRepoVerifyRequirements(root)).toEqual({ action: 'created', added: ['linux-nondump-cc', 'pytest-available'] });
       expect(JSON.parse(readFileSync(cfgPath, 'utf8'))).toEqual({ verify: { requirements: { checks: decl.checks } } });
       // ② 已齐全：不改写
       const before = readFileSync(cfgPath, 'utf8');
@@ -444,7 +448,7 @@ fs.writeFileSync('logos/resources/verify/test-results.jsonl', results.map(r => J
       expect(readFileSync(cfgPath, 'utf8')).toBe(before);
       // ③ 本机配置缺该检查：只补齐，其余字段原样保留
       writeFileSync(cfgPath, JSON.stringify({ locale: 'zh', verify: { pre_run_command: 'x', requirements: { env: ['A'] } } }));
-      expect(applyRepoVerifyRequirements(root)).toEqual({ action: 'updated', added: ['linux-nondump-cc'] });
+      expect(applyRepoVerifyRequirements(root)).toEqual({ action: 'updated', added: ['linux-nondump-cc', 'pytest-available'] });
       expect(JSON.parse(readFileSync(cfgPath, 'utf8'))).toEqual({ locale: 'zh', verify: { pre_run_command: 'x', requirements: { env: ['A'], checks: decl.checks } } });
       // ④ 同名异命令：报错且不改写
       writeFileSync(cfgPath, JSON.stringify({ verify: { requirements: { checks: [{ name: 'linux-nondump-cc', command: 'true' }] } } }));
@@ -454,6 +458,64 @@ fs.writeFileSync('logos/resources/verify/test-results.jsonl', results.map(r => J
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('code-r1 F5：check:pytest-available 从可共享声明恢复后，对账通过，预检结论与 pytest 是否可用一致', async () => {
+    const { applyRepoVerifyRequirements } = await import('../../scripts/apply-repo-verify-requirements.mjs');
+    // 缺少本机配置的检出：只凭受版本控制的可共享声明恢复出该检查
+    const clean = mkdtempSync(join(tmpdir(), 'openlogos-repo-req-pytest-'));
+    let check: { name: string; command: string } | undefined;
+    try {
+      mkdirSync(join(clean, 'scripts'));
+      copyFileSync(join(REPO, 'scripts/repo-verify-requirements.json'), join(clean, 'scripts/repo-verify-requirements.json'));
+      applyRepoVerifyRequirements(clean);
+      const restored = JSON.parse(readFileSync(join(clean, 'logos/logos.config.json'), 'utf8'));
+      check = restored.verify.requirements.checks.find((c: any) => c.name === 'pytest-available');
+    } finally {
+      rmSync(clean, { recursive: true, force: true });
+    }
+    expect(check).toEqual({ name: 'pytest-available', command: 'node scripts/check-pytest-available.mjs' });
+
+    // 一次性夹具：用恢复出的声明与同一验收标准条目
+    const f = vsMerged({
+      verify: { requirements: { checks: [check] } },
+      extraFiles: { 'scripts/check-pytest-available.mjs': readFileSync(join(REPO, 'scripts/check-pytest-available.mjs'), 'utf8') },
+    });
+    const pp = join(f.proposalDir, 'proposal.md');
+    writeFileSync(pp, readFileSync(pp, 'utf8').replace('- 自动验收环境要求：无', '- 自动验收环境要求：`check:pytest-available` — ST-S13-61 真实执行 pytest'));
+
+    // ① 解释器能执行 -m pytest --version：对账与预检都通过
+    const bin = mkdtempSync(join(tmpdir(), 'openlogos-fake-python-'));
+    try {
+      const fake = (exit: number) => {
+        for (const name of ['python3', 'python']) {
+          writeFileSync(join(bin, name), `#!/bin/sh\nexit ${exit}\n`, { mode: 0o755 });
+          writeFileSync(join(bin, `${name}.cmd`), `@exit /b ${exit}\r\n`);
+        }
+      };
+      const path = `${bin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}`;
+      fake(0);
+      const ready = verify(f, { PATH: path });
+      expect(ready.data.requirements.missing_declarations).toEqual([]);
+      expect(ready.data.requirements.missing_environment).toEqual([]);
+      expect(ready.data.gate.reason).not.toBe('acceptance_requirement_undeclared');
+      expect(ready.data.gate.reason).not.toBe('verify_env_not_ready');
+      // ② 缺少 pytest：预检判 verify_env_not_ready，不是「未声明」
+      fake(1);
+      const missing = verify(f, { PATH: path });
+      expect(missing.data.requirements.missing_declarations).toEqual([]);
+      expect(missing.data.requirements.missing_environment).toEqual([{ kind: 'check', name: 'pytest-available', detail: 'exit 1' }]);
+      expect(missing.data.gate.result).toBe('FAIL');
+      expect(missing.data.gate.reason).toBe('verify_env_not_ready');
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+
+    // 声明没有进入配置时（修复前干净检出的状态）：对账即失败
+    const undeclared = vsMerged();
+    const up = join(undeclared.proposalDir, 'proposal.md');
+    writeFileSync(up, readFileSync(up, 'utf8').replace('- 自动验收环境要求：无', '- 自动验收环境要求：`check:pytest-available` — ST-S13-61 真实执行 pytest'));
+    expect(verify(undeclared).data.gate.reason).toBe('acceptance_requirement_undeclared');
   });
 
   it('ST-S13-43: 本仓 check:linux-nondump-cc 的完整路径', () => {

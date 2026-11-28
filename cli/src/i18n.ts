@@ -588,6 +588,16 @@ const messages: Record<Locale, Record<string, string>> = {
     'impact.reasonsHeader': 'reasons:',
     'impact.footerTrue': 'Conclusion: all changes are lifecycle bookkeeping (safe to skip artifact build). CI must read only lifecycle_only.',
     'impact.footerFalse': 'Conclusion: not lifecycle-only (fail-closed). CI must read only lifecycle_only.',
+    // select-tests（select-eligible-test-files，功能规格 §2.112）
+    'selectTests.usage': 'Usage:\n  openlogos select-tests --include <glob> [--include <glob> ...] [--exclude <glob> ...] [--format json]\n\nReads the case list from OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS (read-only) and prints the test files under sourceRoots.test that contain those case IDs.\n\nOptions:\n  --include <glob>   Candidate test files (repeatable; required to narrow)\n  --exclude <glob>   Files to leave out (repeatable; takes precedence over --include)\n  --format <json>    Print the result as JSON',
+    'selectTests.noEligibleList': '{env} is unset or is not a JSON array of non-empty strings',
+    'selectTests.projectNotFound': 'logos/logos.config.json was not found (or cannot be parsed) from the current directory upward',
+    'selectTests.includeMissing': 'no --include was given, so the candidate test files cannot be determined',
+    'selectTests.testRootsUnavailable': 'sourceRoots.test is not configured, is empty, or none of its directories exist',
+    'selectTests.fileUnreadable': 'cannot read {path}',
+    'selectTests.idsNotFound': 'no candidate test file contains: {ids}',
+    'selectTests.notNarrowed': 'select-tests: not narrowed ({reason}): {detail}. Run the original test command.',
+    'selectTests.emptyList': 'select-tests: the case list is empty; nothing to run this round.',
   },
   zh: {
     // init
@@ -1163,6 +1173,16 @@ const messages: Record<Locale, Record<string, string>> = {
     'impact.reasonsHeader': '原因：',
     'impact.footerTrue': '结论：全部变更为生命周期簿记（可跳过制品构建）。CI 只应读取 lifecycle_only 字段。',
     'impact.footerFalse': '结论：非纯生命周期变更（fail-closed）。CI 只应读取 lifecycle_only 字段。',
+    // select-tests（select-eligible-test-files，功能规格 §2.112）
+    'selectTests.usage': '用法：\n  openlogos select-tests --include <glob> [--include <glob> ...] [--exclude <glob> ...] [--format json]\n\n从 OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS 读取用例清单（只读），输出 sourceRoots.test 下含这些用例编号的测试文件。\n\n选项：\n  --include <glob>   候选测试文件（可重复；不给则不收窄）\n  --exclude <glob>   排除的文件（可重复；优先于 --include）\n  --format <json>    以 JSON 输出结果',
+    'selectTests.noEligibleList': '{env} 未设置，或不是由非空字符串组成的 JSON 数组',
+    'selectTests.projectNotFound': '从当前目录向上找不到 logos/logos.config.json，或该文件无法解析',
+    'selectTests.includeMissing': '没有给 --include，无法确定候选测试文件',
+    'selectTests.testRootsUnavailable': '没有配置 sourceRoots.test、其为空，或所列目录都不存在',
+    'selectTests.fileUnreadable': '读不出 {path}',
+    'selectTests.idsNotFound': '候选测试文件中找不到：{ids}',
+    'selectTests.notNarrowed': 'select-tests：不收窄（{reason}）：{detail}。请执行原测试命令。',
+    'selectTests.emptyList': 'select-tests：清单为空，本轮不执行任何用例。',
   },
 };
 

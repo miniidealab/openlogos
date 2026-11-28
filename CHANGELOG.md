@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.31] - 2026-11-28
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- `openlogos select-tests --include <glob> [--exclude <glob>] [--format json]`：读取 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`，在 `sourceRoots.test` 下由 `--include` 限定的测试文件中，按用例编号的连字符写法与下划线写法找出要执行的文件。只读；拿不准时不收窄；清单为空数组时表示执行零条。
+- `spec/test-results.md` 新增「按清单选文件的测试入口」：vitest 的 Node 入口、配置函数与 runner，pytest 的入口与 `conftest.py` 收集阶段筛选。
+
+### Changed
+
+- reporter 模板（TypeScript、Python）：环境中有 `OPENLOGOS_TEST_RESULTS_RESET=1` 时只追加、不清空结果文件，由测试入口在每次框架运行之前清空一次；此前按文件隔离执行多个测试文件时，后一个文件会抹掉前一个文件的结果。
+- Python reporter 模板：用例编号改为只从测试函数本名提取，文件名或类名里的编号不再被当作用例编号。
+- code-implementor 技能：创建共享 reporter 的同一批里生成按清单选文件的测试入口，并把 verify 的测试命令指向它；自检新增对应条目。
+
 ## [0.16.30] - 2026-11-28
 
 本机全局发布（未发布到 npm）。

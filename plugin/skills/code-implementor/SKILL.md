@@ -89,6 +89,24 @@ Every test file must embed the OpenLogos reporter per `logos/spec/test-results.m
 - Format: JSONL (one JSON object per line)
 - Each case outputs: `{ "id": "UT-S01-01", "status": "pass"|"fail"|"skip", ... }`
 
+#### Test Entry That Selects Files From the Case List
+
+Layered verification and slice checkpoints hand the cases to run to the test command through `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`. A test entry that ignores the list still yields a correct gate result, but it runs the full suite every time. Generate the entry in the same batch as the shared reporter:
+
+1. Create the entry script from the templates in `logos/spec/test-results.md` ("按清单选文件的测试入口" / the test entry that selects files from the case list): a Node entry for vitest (for example `scripts/run-tests.mjs`), a Python entry for pytest (for example `scripts/run_tests.py`). Change only the constants at the top: the original test command, `INCLUDE`, `EXCLUDE` and the result file path.
+   - vitest projects: add the two template files (the vitest config function and the vitest runner) and wire `vitest.config.ts` as the template shows — give the project's `include`, `exclude`, `includeSource`, `dir` and `typecheck` through the config function and register the runner. vitest's positional arguments are substring filters and `-t` matches the full name including suite names, so neither can be used to narrow.
+   - pytest projects: add the collection-time filter from the template to the `conftest.py` that holds the reporter.
+   - Use the current reporter templates: when started through the entry, the reporter only appends (the entry clears the result file once before each framework run), and the Python reporter takes the case ID from the test function's own name.
+2. Point the verify test command in `logos/logos.config.json` (`pre_run_command`, or the configured `regression_command` / `incremental_command` / `verify.modules.<id>` command groups) at the entry, for example `"pre_run_command": "node scripts/run-tests.mjs"`.
+3. Keep the rules of the template; do not rewrite it into another form:
+   - The entry reads only the result of `openlogos select-tests --format json` and hands the files to the framework by exact path (vitest through the environment variable and the config function, pytest as positional arguments). Do not splice the text output into a command line with `$(openlogos select-tests …)`.
+   - An empty array means "run zero cases this round": the entry handles it before calling the select command — it does not start the framework and truncates the result file to zero lines. Do not treat it as "no list", and do not let it depend on whether the command is available.
+   - Cases outside the list in the selected files are filtered out before the run, judged by the leaf case's own ID (the template runner for vitest, deselection at collection time for pytest). Do not switch to vitest's `-t`.
+   - **The reporter does not drop results by the list**: whatever an executed case reports is written. Filtering inside the reporter would hide unknown IDs and manual-case IDs from verify.
+   - When the command is unavailable or does not narrow, run the original test command.
+4. A case name (the function name for pytest) must start with its own case ID (`it('UT-S01-01: …')`, `def test_UT_S01_01_…`); otherwise the case is not started when narrowed. A suite name may carry an ID but does not replace the ID in the case name.
+5. If the project already has its own implementation, keep it. The templates cover vitest and pytest only: for jest, Go and other stacks, and for vitest projects using workspace / `projects` or a custom runner, do not generate an entry and leave the test command as it is.
+
 ### Step 5: Self-Check
 
 After each batch, verify:
@@ -97,6 +115,10 @@ After each batch, verify:
 - [ ] DB operations use correct table/column names from DDL
 - [ ] All pre-declared UT/ST IDs exist in test code
 - [ ] Reporter is embedded with correct output path
+- [ ] The test entry that selects files from the case list is created (for stacks the templates cover) and the verify test command points at it; without a list, running the entry gives the same results as the original test command
+- [ ] With `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` set to one case ID of this batch, only that case has a result; with it set to `[]`, the framework is not started and the result file has zero lines
+- [ ] The reporter contains no code that filters results by the list
+- [ ] vitest projects: `vitest.config.ts` gives `include` / `exclude` / `includeSource` / `dir` / `typecheck` through the config function and registers the runner; with two or more test files, every file's results are in the result file after running the entry
 
 ### Step 6: Guide Next Steps
 
