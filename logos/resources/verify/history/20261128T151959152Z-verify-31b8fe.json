@@ -1,0 +1,49 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261128T151959152Z-verify-31b8fe",
+  "kind": "verify",
+  "started_at": "2026-11-28T15:19:59.152Z",
+  "finished_at": "2026-11-28T15:25:16.931Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "enable-layered-verify",
+    "run_dir": "verify-runs/20261128T151959152Z-verify-31b8fe"
+  },
+  "module_scope": null,
+  "verify_mode": null,
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 3065,
+    "executed": 3065,
+    "passed": 3060,
+    "failed": 0,
+    "skipped": 5,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [
+    "ST-S08-45",
+    "ST-S09-219",
+    "ST-S19-35",
+    "ST-S19-36",
+    "ST-S19-37"
+  ],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "result_source": "executed",
+  "commit": {
+    "head": "1c1939f83105316ebb70d1ce86d01376e669567d",
+    "dirty": true
+  },
+  "cli_version": "0.16.30",
+  "raw_location": "proposal"
+}

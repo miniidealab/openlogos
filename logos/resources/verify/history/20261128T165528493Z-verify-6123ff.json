@@ -1,0 +1,43 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261128T165528493Z-verify-6123ff",
+  "kind": "verify",
+  "started_at": "2026-11-28T16:55:28.494Z",
+  "finished_at": "2026-11-28T16:55:50.285Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "select-eligible-test-files",
+    "run_dir": "verify-runs/20261128T165528493Z-verify-6123ff"
+  },
+  "module_scope": null,
+  "verify_mode": "slice-checkpoint",
+  "attempted_slice_id": "slice-01-select-tests-command",
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 16,
+    "executed": 16,
+    "passed": 16,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "result_source": "executed",
+  "commit": {
+    "head": "9b9bd75c6168967edca019e3be764f746f3c3a2b",
+    "dirty": true
+  },
+  "cli_version": "0.16.30",
+  "raw_location": "proposal"
+}
