@@ -7442,3 +7442,197 @@ scenarios: []                # 每项 { id: "S13", reason: "<为什么受波及>
 - 调用方：`cli/src/lib/verify-scope.ts`（缺省执行器与失败说明）、`cli/src/lib/affected-scenarios.ts`、`cli/src/commands/verify-release.ts`、verify 写历史记录的调用处。
 - 不改：`cli/src/lib/verification-history.ts` 的提交读取函数、`cli/src/commands/smoke.ts`、`cli/src/lib/merge-baseline.ts`、`cli/src/lib/test-change-set.ts`。
 - 需求：AC-VERIFY-LOCAL-01～09。场景：`core-S13-verify-results.md`「S13 验收期间的 git 调用只读本地（verify-git-local-only）」。测试：`core-S13-test-cases.md`（UT-S13-309～322、ST-S13-57、58）。
+
+## 2.112 按清单选测试文件（select-eligible-test-files）
+
+> 来源变更：select-eligible-test-files（Team 需求池 openlogos #9 的第 1 件事；proposal-r1 F1～F6、proposal-r2 F2、delta-r1 F1～F5、delta-r2 F3、F4、delta-r3 F3、F4、delta-r4 F3）。对应需求「S13 按清单选测试文件验收补充」AC-SELECT-TESTS-01～15。本节新增一个只读命令与一套测试入口模板；不改 `openlogos verify` 的行为、JSON 字段与原因代码，不改本仓自己的测试入口。reporter 不按清单过滤结果；reporter 模板只为配合入口改两处（§2.112.7）。
+
+### 2.112.1 命令与参数
+
+```text
+openlogos select-tests --include <glob> [--include <glob> …] [--exclude <glob> …] [--format json]
+```
+
+- 作用：读取 verify 注入的用例清单，在项目的测试目录中找出含清单内用例编号的测试文件，输出这些文件的路径。命令只读：不写任何文件，不启动测试框架，不联网。
+- `--include <glob>`：候选测试文件的文件名范围，可重复。没有给出时不收窄（§2.112.5）。
+- `--exclude <glob>`：从候选中排除的文件，可重复，优先于 `--include`。
+- `--format json`：输出结构化结果（§2.112.6）。缺省为文本输出。
+- **不提供显式传入清单的参数。** 清单只从环境变量读取（§2.112.2）；调试与测试给子进程设置同一变量。
+- 执行位置：不要求在项目根执行。命令从当前目录逐级向上查找 `logos/logos.config.json`，找到的那一级即项目根。其他命令对执行位置的既有要求不变。
+
+glob 语法：`*` 匹配除 `/` 外的任意字符，`**` 可跨目录，`?` 匹配单个字符。模式中不含 `/` 时与文件名比较，含 `/` 时与相对项目根的路径（以 `/` 分隔）比较。
+
+### 2.112.2 清单来源：三种情形
+
+清单取自环境变量 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`，即分层验收、切片 checkpoint 与失败复跑共用的那一个（§2.109.8、`spec/test-results.md`「测试入口的义务」）。
+
+| 情形 | 判定 | 命令的结果 | 测试入口应做的事 |
+|---|---|---|---|
+| 没有清单 | 变量未设置、为空串、不是合法 JSON、不是数组、含非字符串或空字符串元素 | 不收窄，原因 `no_eligible_list` | 不调用命令，执行原测试命令 |
+| 空清单 | 变量是合法的空数组 `[]` | 已收窄，文件列表为空 | 不调用命令，不启动测试框架，把结果文件清空为零行，以 0 退出 |
+| 非空清单 | 变量是元素均为非空字符串的非空数组 | 按 §2.112.3～§2.112.5 选文件 | 只加载选中的文件，并在文件内按清单筛选（§2.112.7） |
+
+入口自己解析清单，判定规则与命令相同。前两种情形不依赖命令：命令缺失、是不认识 `select-tests` 的旧版 CLI、或执行失败时，空清单照样执行零条。
+
+空清单是合法的执行集合，表示本轮要执行零条。例如切片的首片只拥有 SMOKE 用例、项目另有基线 UT 时，`owned` 范围的执行集合为空（§2.109.8）。把它当作「没有清单」会启动全量，并让基线用例的结果被判 `result_outside_eligible_scope`。
+
+清单中重复的编号按一个处理。
+
+清单最先判定。读到空清单即返回已收窄、文件为空，不再查找项目根与候选文件，也不受 `--include` 是否给出的影响：执行零条不需要知道文件在哪里。
+
+### 2.112.3 候选文件范围
+
+先限定可运行的测试文件，再在其中查找编号。
+
+- **目录**：`logos/logos.config.json` 的 `sourceRoots.test` 列出的目录，相对项目根，递归遍历。
+- **跳过的目录**：`node_modules`、`.git`、`.venv`、`venv`、`__pycache__`。
+- **符号链接**：不跟随，链接本身不作为候选。
+- **文件**：匹配任一 `--include`、且不匹配任何 `--exclude` 的普通文件。
+- 快照、夹具、数据文件不匹配项目的 `--include`，即使内容中有用例编号也不会被选中。
+- 项目按文件名区分人工用例文件时（如 `*.manual.test.ts`），用 `--exclude` 排除（`spec/test-results.md`「人工用例不得被测试入口启动」）。测试入口原有的人工用例排除方式——框架配置中的排除项、pytest 的 `-m "not manual"` 等——保持不变。
+
+下列情况候选范围无法确定，不收窄：没有给 `--include`；没有配置 `sourceRoots.test` 或其为空；所列目录都不存在。
+
+### 2.112.4 匹配规则
+
+对清单内的每个编号，在候选文件的内容中查找它的两种写法，出现任一种即选中该文件：
+
+| 写法 | 例 | 前面不得紧挨 | 后面不得紧挨 |
+|---|---|---|---|
+| 原样（连字符） | `UT-S01-01` | 字母、数字、下划线、连字符 | 字母、数字、下划线、连字符 |
+| 下划线（把连字符换成下划线） | `UT_S01_01` | 字母、数字 | 数字 |
+
+- 连字符写法的边界保证 `UT-S13-1` 不命中 `UT-S13-12`。
+- 下划线写法对应 `spec/test-results.md` 的 Python 命名约定：`test_UT_S01_01_detect_project_name` 中的编号前后都紧挨下划线，后面可以接字母。它的边界与 Python reporter 模板的提取规则一致，由模板提取并归一化得到的编号，都能按这种写法被找到。
+- 下划线写法可能多选，例如函数名在编号之后还接着以下划线分隔的数字。多选的文件里清单外的用例在运行前被筛掉（§2.112.7），不影响结果。
+- 按字面量查找，不解析任何语言的语法，不区分代码与注释。不要求为了能被找到而在测试文件中另写编号注释。
+- 文件按 UTF-8 文本读取。
+
+### 2.112.5 不收窄的情形
+
+| 原因代码 | 情形 |
+|---|---|
+| `no_eligible_list` | 没有清单（§2.112.2） |
+| `project_not_found` | 从当前目录向上找不到 `logos/logos.config.json`，或该文件无法解析 |
+| `include_missing` | 没有给 `--include` |
+| `test_roots_unavailable` | 没有配置 `sourceRoots.test`、其为空，或所列目录都不存在 |
+| `file_unreadable` | 候选范围内有目录或文件读不出 |
+| `ids_not_found` | 清单中至少有一个编号在全部候选文件里都找不到 |
+
+- 按表中自上而下的顺序判定，取第一个成立的原因。空清单在 `no_eligible_list` 之后、其余各项之前判定，成立时直接返回已收窄（§2.112.2），不落入后面的任何一项。
+- 不收窄时退出码为 0，文件列表为空，标准错误写明原因；JSON 中 `narrowed` 为 `false` 并给出原因。
+- 不收窄时测试入口执行原测试命令，所以这些情形都是多跑，不是少跑。
+- 空清单不属于不收窄。
+- `ids_not_found` 取整体不收窄而不是只跑找得到的那部分：找不到的编号可能是运行时拼出来的，注册它的文件无法确定。
+
+### 2.112.6 输出与退出码
+
+**JSON（`--format json`）**：`data` 的字段见 `spec/cli-json-output.md`「`openlogos select-tests --format json`」。
+
+| 字段 | 含义 |
+|---|---|
+| `narrowed` | 是否收窄。`true` 时测试入口只应启动 `files` 中的文件；`files` 为空表示不启动任何文件 |
+| `reason` | 不收窄的原因代码；已收窄时为 `null` |
+| `detail` | 对原因的说明文字；已收窄时为 `null` |
+| `eligible_ids` | 读到的清单，去重、升序；没有清单时为 `null` |
+| `files` | 选中的文件路径，相对于执行命令时的当前目录，以 `/` 分隔，升序；不收窄时为 `[]` |
+| `missing_ids` | 在候选文件中找不到的编号，升序；仅 `ids_not_found` 时非空 |
+
+**文本（缺省）**：每行一个选中的文件路径，与 `files` 相同；不收窄或文件列表为空时标准输出为空，原因写到标准错误。文本输出只供人查看：
+
+- 它无法区分「已收窄但文件为空」与「不收窄」；
+- 用未加引号的 `$(...)` 把它接到命令行上，会拆开含空格的路径。
+
+测试入口一律读取 JSON。
+
+**退出码**：
+
+| 退出码 | 情形 |
+|---|---|
+| 0 | 已收窄（含文件列表为空）；不收窄 |
+| 2 | 参数错误：未知选项、`--format` 取值非法 |
+
+### 2.112.7 测试入口模板
+
+模板原文见 `spec/test-results.md`「按清单选文件的测试入口」。入口是一个脚本，项目的 verify 测试命令（`verify.pre_run_command` 等）指向它。入口按下面的顺序决定做什么：
+
+1. 入口自己解析 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`（§2.112.2）。没有清单：执行原测试命令，不调用选文件命令。
+2. 空清单：不调用选文件命令，不启动测试框架；把结果文件清空为零行；以 0 退出。这一步在调用命令之前，所以不受命令是否可用的影响。
+3. 非空清单：以参数数组执行 `openlogos select-tests … --format json`。命令不存在、非零退出、输出无法整体解析为 JSON，或 `narrowed` 不为 `true`、`files` 为空：执行原测试命令。
+4. `narrowed` 为 `true` 且 `files` 非空：按完整路径把 `files` 交给测试框架，并启用文件内筛选。
+5. 第 4 步交给测试框架的路径与过滤表达式合计超过保守上限（Windows 为 30000 个字符，其余平台为 200000 个字符）时：执行原测试命令。
+
+入口的退出码是测试框架的退出码。
+
+**结果文件由入口清空。** 每次启动测试框架之前（原测试命令与收窄两种情形都一样），入口把结果文件清空为零行，并给测试进程设置 `OPENLOGOS_TEST_RESULTS_RESET=1`；reporter 模板见到它就只追加、不清空。原因：vitest 缺省按文件隔离执行，每个测试文件各有一份 reporter 模块，各自在首次上报时清空，后一个文件会抹掉前一个文件的结果。空清单时没有任何上报，同样由入口清空。
+
+**按完整路径限定文件**，路径不经 shell 拼接，含空格的路径保持为一项：
+
+| 框架 | 交付方式 |
+|---|---|
+| vitest | 位置参数是子串过滤——只给 `tests/a.test.ts` 也会加载 `other/tests/a.test.ts`——不能用来限定文件。入口把路径数组以 JSON 放进环境变量 `OPENLOGOS_SELECTED_TEST_FILES`；项目的 vitest 配置经模板的配置函数给出收集范围。项目原有的 `exclude` 照常生效 |
+| pytest | 路径作为位置参数 |
+
+vitest 有三条互相独立的收集途径，配置函数在收窄时对每一条都取「原来会收集到的文件与选中文件的交集」，以精确路径写回（glob 特殊字符按字面量处理）；只约束其中一条不够：
+
+| 途径 | 配置 | 不约束的后果 |
+|---|---|---|
+| 普通测试 | `include` | —— |
+| 源码内测试 | `includeSource` | 匹配的源码内测试文件被追加进来，清单外的文件被加载 |
+| 类型测试 | `typecheck.include`（未配置时为 vitest 的缺省范围） | 开启类型测试时，清单外的类型测试文件照常被调度，其中的失败使只请求目标用例的运行非零退出 |
+
+- 路径按 vitest 实际收集目录（`dir`，缺省为根目录）换算：`include` 等相对于 `dir` 解释。项目配置了 `dir: 'tests'` 时，原样写入 `tests/a.test.ts` 会收集到 `tests/tests/a.test.ts`，而漏掉目标文件。
+- **不变量**：每条途径收窄后的文件集合，都是它原来会收集到的文件集合的子集。原来哪一条途径都不收集的文件，不会因为被选中而进入任何一条。
+- 「原来会收集到的文件」由配置函数实际枚举得到：使用 vitest 发现测试文件的同一个实现（tinyglobby，vitest 的直接依赖）、同一个收集目录、同样的选项，不另写 glob 判断。只判断「路径是否匹配模式列表中的任一项」是不够的——vitest 把模式列表里以 `!` 开头的项当作排除，按「任一项匹配」判断会把被排除的文件、以及只因为匹配了排除项以外的写法而本不属于该途径的文件写回去。
+  - `typecheck.include` 为 `['test/**/*.test-d.ts', '!**/legacy/**']` 时，被选中的普通测试文件不属于类型测试，不进入类型测试的范围，不启动类型检查；
+  - `include` 为 `['test/**/*.test.ts', '!test/asset-manifest.test.ts']` 时，被排除的那个文件即使被选中也不写回。
+- 交给配置函数的 `exclude` 与 `typecheck.exclude` 在枚举时生效并原样返回；没有交给它时枚举只跳过 `node_modules` 与 `.git`，项目真正的 `exclude` 仍由 vitest 应用，结果相同。
+- 取不到该实现或枚举出错时，配置函数原样返回项目的收集配置，全部文件照常收集。
+- 未收窄时三条途径都保持项目原来的配置。
+- 选中的文件不在收集目录之内、或不属于任何一条途径时不会被收集；全部如此时 vitest 以非零退出，按 §2.109.8 既有规则计入退出状态。
+- 类型测试不经过 runner，不做叶用例筛选；它不执行测试体，不上报结果。
+
+**文件内筛选在运行之前完成**，清单外的用例不启动；判断只看叶用例自己的名称，不看分组名与文件路径：
+
+| 框架 | 做法 |
+|---|---|
+| vitest | 不使用用例名过滤参数 `-t`：它作用在「各层分组名 + 用例名」拼成的完整名称上，分组名带清单内编号时，组内的其他用例——以别的编号命名的、多段编号的、没有编号的——都会被连带选中。模板提供一个 vitest runner，在收集完成之后、任何用例与钩子运行之前，取每条叶用例自己名称中的第一个编号，不在清单内的与名称里没有编号的一律标记为不运行；整组都不运行时该组的 `beforeAll` / `afterAll` 也不运行。runner 与配置函数的原文以 TypeScript `strict` 做类型检查没有诊断，可以纳入项目的类型检查。runner 只在本次已收窄（环境中有 `OPENLOGOS_SELECTED_TEST_FILES`）时筛选 |
+| pytest | 模板的 `conftest.py` 注册选项 `--openlogos-eligible-only`，入口在第 4 步加上它。带这个选项时，收集阶段取出每个用例的编号，取消选择不在清单内的用例。编号只从测试函数本名提取，不看文件路径、类名与参数化后缀；reporter 模板用同一个函数取编号，筛选与上报同源 |
+
+- vitest runner 识别编号使用 OpenLogos 既有的 UT/ST 编号语法（`cli/src/lib/test-id.ts` 的验收扫描读法）：`UT-` 或 `ST-` 之后是一段或多段以连字符相连的字母数字，如 `UT-S01-01`、`ST-S27-EX-1`、`UT-JSON-3`。
+- 文件内筛选只在第 4 步启用。执行原测试命令时不筛选。
+- **reporter 不按清单丢弃结果。** 已执行的用例上报什么，verify 就收到什么。已执行的用例上报了测试规格中不存在的编号、或人工用例的编号时，verify 照旧判 `unknown_test_result_id` / `manual_test_result_id`。
+- **reporter 模板的两处修改**（`spec/test-results.md`「AI 生成 reporter 代码模板」）：
+  - TypeScript 与 Python 模板：环境中有 `OPENLOGOS_TEST_RESULTS_RESET=1` 时不清空结果文件，只追加；没有时行为与原来相同。
+  - Python 模板：编号从测试函数本名提取，原来从完整的 nodeid 提取。`tests/test_UT_S01_01.py::test_UT_S01_02_other` 原来被记成 `UT-S01-01`，现在是 `UT-S01-02`。
+  - 这两处只影响此后按模板生成的 reporter；已有项目的 reporter 不会被改写。
+- 模板开头有一段「项目配置」：原测试命令、`--include` 与 `--exclude`、结果文件路径。项目只改这一段。
+- 入口与测试框架之间的两个环境变量（`OPENLOGOS_TEST_RESULTS_RESET`、`OPENLOGOS_SELECTED_TEST_FILES`）只在入口启动的测试进程中存在；verify 不读取也不设置它们，`OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` 这条通道不变。
+
+### 2.112.8 与 verify 的关系
+
+- verify 不变：不检查测试入口是否收窄，不读取本命令的输出。
+- **漏选不会被当成通过**：清单内的用例没有结果时，verify 按未覆盖判 FAIL（§2.109.6）。选文件或筛选出错只会多跑或误报失败。
+- **越界上报照旧判定**：`owned` 范围的切片 checkpoint 中，清单外的已定义用例被上报时仍判 `result_outside_eligible_scope`（§2.109.8）。按模板接入后，清单外的用例不启动，也就不上报。
+- **退出状态照常计入**：入口因任何原因非零退出时，按 §2.109.8 既有规则处理。
+- 发布级验收不注入清单（§2.109.11），入口走第 1 步，执行全部用例。
+
+### 2.112.9 已知限制
+
+1. **运行时拼出的编号**：源码里没有该编号任一种写法的完整字面量时，这个编号找不到，整体不收窄（`ids_not_found`）。
+2. **字面量只出现在不注册它的文件里**：某个编号只出现在注释或共享清单所在的候选文件中，而真正注册它的文件里没有字面量时，该用例不会被执行，verify 按未覆盖判 FAIL。不会误判通过。处理办法是在注册它的文件里写出完整编号。
+3. **名称里不带编号的用例**：文件内筛选依赖用例名（pytest 为函数名）中带编号。名称不带编号、在测试体内自行上报编号的用例，收窄时不会被启动；其编号在清单内时 verify 按未覆盖判 FAIL。处理办法是把编号写进用例名。分组名带编号不能代替：vitest 只看叶用例自己的名称。
+4. **模块级代码仍会执行**：选中文件的导入与全局准备代码照常执行。它失败并使测试命令非零退出时，按 §2.109.8 既有规则处理。
+5. **经符号链接才能到达的测试文件**不在候选范围内。只有它注册的编号找不到时整体不收窄；该编号的字面量另外出现在别的候选文件中时，按第 2 条处理。
+6. **模板不覆盖 jest**：jest 的用例名过滤同样作用在含分组名的完整名称上，按叶用例筛选需要另一套接法，本仓也没有执行验证它的条件。jest 项目保留原测试命令，或直接调用本命令自行编写入口。入口模板的 Windows 分支同样没有在本仓执行验证：Windows 上全局命令是 `.cmd`，入口经 shell 启动它，这时传入的只有项目配置中的 glob，不含测试文件路径。
+7. **vitest 项目没有按模板修改配置时**，选中的文件与叶用例筛选都不生效：全部测试文件被加载并执行。结论仍由 verify 按既有规则判定，不会误判通过。项目的 `include`、`exclude`、`includeSource`、`dir`、`typecheck` 必须经配置函数给出。vitest 的 workspace / `projects` 多项目配置、已有自定义 runner 的项目不在模板范围内。
+8. **不经入口直接运行测试框架**、且按文件隔离执行多个测试文件时，reporter 仍会各自清空结果文件。
+9. 本命令不理解任何测试框架的注册语法。本仓自己的测试入口（`cli/test/eligible-file-selection.ts`）按语法树判断，能处理运行时拼出的用例名，继续使用，不改用本命令。
+10. **类型测试的工程级检查**：类型测试由 TypeScript 对整个工程做检查。选中的文件里有类型测试时，未选中文件中的类型错误仍会使 vitest 非零退出；没有选中任何类型测试时不运行类型检查。只会多报失败，不会漏报。
+
+### 2.112.10 实现映射与追溯
+
+- 命令实现：`cli/src/commands/` 下新增 `select-tests`，在 `cli/src/index.ts` 注册；帮助文字在 `cli/src/i18n.ts`。
+- 不改：`cli/src/commands/verify.ts`、`cli/vitest.config.ts`、`cli/test/eligible-file-selection.ts`、`cli/test/openlogos-reporter.ts`。
+- 验收环境：`scripts/check-pytest-available.mjs` 与 `logos/logos.config.json` 的 `verify.requirements.checks` 中的 `pytest-available`（`spec/test-results.md`「写入责任」）。
+- 需求：AC-SELECT-TESTS-01～15。场景：`core-S13-verify-results.md`「S13 按清单选测试文件（select-eligible-test-files）」。规范：`spec/test-results.md`「按清单选文件的测试入口」、`spec/cli-json-output.md`「`openlogos select-tests --format json`」。测试：`core-S13-test-cases.md`（UT-S13-327～344、ST-S13-59～64）；安装态 smoke：`core-smoke-test-cases.md`（SMOKE-core-380～384）。
