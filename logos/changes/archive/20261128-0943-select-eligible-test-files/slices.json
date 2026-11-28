@@ -1,0 +1,85 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-select-tests-command",
+      "task_text": "切片1：只读命令 openlogos select-tests——按 verify 注入的用例清单找出测试文件（功能规格 §2.112.1～§2.112.6；需求 AC-SELECT-TESTS-01～08；场景「S13 按清单选测试文件」Step 7～12、EX-13.81～87、EX-13.93、EX-13.94；规范 spec/cli-json-output.md「openlogos select-tests --format json」）。【切片决策】六维评分 10 分（影响范围 2、行为复杂度 2、契约变化 2、测试规模 2、风险 1、不确定性 1），按能力线垂直拆为两片。删后续自检：只做本片时，命令已经可以端到端使用——设置 OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS 后执行即得到要启动的测试文件，本片名下的 UT 都只调用构建后的命令，不依赖切片2 的入口模板、pytest 环境与升版，可独立通过 checkpoint；切片2 是另一条能力线（按规范模板写的测试入口在真实 vitest / pytest 与分层 verify 下收窄，及安装态验收），依赖本片的命令，排在后面，没有前向依赖。升版与安装态 smoke runner 没有单独成片：名下只有 SMOKE 用例，checkpoint 不执行 SMOKE，单独成片属于按工种拆，已并入切片2。① 在 cli/src/commands 下新增 select-tests 命令，在 cli/src/index.ts 注册，帮助文字写入 cli/src/i18n.ts（中英文）；选项只有 --include（可重复）、--exclude（可重复）、--format，不提供任何接收清单的选项，未知选项与非法的 --format 取值以退出码 2 拒绝且标准输出为空。命令只读：不写任何文件、不启动测试框架、不联网。② 清单只从 OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS 读取并最先判定：未设置、空串、非法 JSON、不是数组、含非字符串或空字符串元素为没有清单（no_eligible_list）；合法的空数组直接返回 narrowed=true、files=[]，不查找项目根、不遍历目录，也不受是否给出 --include、是否在项目之内的影响；非空清单去重后继续。③ 项目根从当前目录逐级向上查找 logos/logos.config.json，找不到或无法解析为 project_not_found（退出码 0，不用 PROJECT_NOT_INITIALIZED 错误信封）；候选文件取 sourceRoots.test 所列目录（相对项目根，递归），跳过 node_modules、.git、.venv、venv、__pycache__，不跟随符号链接，按 --include / --exclude 过滤（模式不含 / 时比较文件名，含 / 时比较相对项目根的路径；--exclude 优先）；没有 --include 为 include_missing，没有配置测试目录、为空或所列目录都不存在为 test_roots_unavailable（只有部分目录不存在时在存在的目录中照常查找），有目录或文件读不出为 file_unreadable。④ 匹配：对清单内每个编号在候选文件内容中查找两种写法——连字符原样（前后不紧挨字母、数字、下划线、连字符）与下划线写法（前面不紧挨字母或数字，后面不紧挨数字）；按字面量查找，不解析任何语言的语法。清单中有编号在全部候选文件里都找不到时整体不收窄（ids_not_found），missing_ids 升序列出，不以找得到的部分收窄。不收窄的原因按 no_eligible_list、project_not_found、include_missing、test_roots_unavailable、file_unreadable、ids_not_found 的顺序取第一个成立的。⑤ 输出：--format json 为通用信封，data 恒含 narrowed、reason、detail、eligible_ids、files、missing_ids 六个字段，标准输出只有这一行 JSON，说明文字写标准错误；files 相对于执行命令时的当前目录、以 / 分隔、升序，可在项目子目录中执行。缺省文本输出每行一个路径，不收窄或文件为空时标准输出为空、原因写标准错误。已收窄与不收窄的退出码都是 0。⑥ 测试：在 cli/test 下实现本片的 UT，结果经 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl。全部用例执行构建后的 cli/dist/index.js，清单一律经子进程的环境变量给出（含非法、缺省与空数组）；夹具建在一次性目录中，结束即删除；原因代码、文件列表与编号列表精确比较，detail 不作断言。UT-S13-336 在以 root 运行或平台不支持去掉读权限时、UT-S13-337 的符号链接部分在平台不支持创建符号链接时，写带 reason_code platform-unavailable 与非空 detail 的平台跳过；UT-S13-342 以执行前后的文件清单、内容摘要与修改时间证明命令只读。不改 cli/src/commands/verify.ts、cli/vitest.config.ts、cli/test/eligible-file-selection.ts、cli/test/openlogos-reporter.ts。（覆盖 UT-S13-327、UT-S13-328、UT-S13-329、UT-S13-330、UT-S13-331、UT-S13-332、UT-S13-333、UT-S13-334、UT-S13-335、UT-S13-336、UT-S13-337、UT-S13-338、UT-S13-339、UT-S13-340、UT-S13-341、UT-S13-342）",
+      "owned_test_ids": [
+        "UT-S13-327",
+        "UT-S13-328",
+        "UT-S13-329",
+        "UT-S13-330",
+        "UT-S13-331",
+        "UT-S13-332",
+        "UT-S13-333",
+        "UT-S13-334",
+        "UT-S13-335",
+        "UT-S13-336",
+        "UT-S13-337",
+        "UT-S13-338",
+        "UT-S13-339",
+        "UT-S13-340",
+        "UT-S13-341",
+        "UT-S13-342"
+      ],
+      "runner_selectors": [
+        "UT-S13-327",
+        "UT-S13-328",
+        "UT-S13-329",
+        "UT-S13-330",
+        "UT-S13-331",
+        "UT-S13-332",
+        "UT-S13-333",
+        "UT-S13-334",
+        "UT-S13-335",
+        "UT-S13-336",
+        "UT-S13-337",
+        "UT-S13-338",
+        "UT-S13-339",
+        "UT-S13-340",
+        "UT-S13-341",
+        "UT-S13-342"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S13-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-02-entry-templates-and-install",
+      "task_text": "切片2：按规范模板写的测试入口在真实 vitest / pytest 与分层 verify 下收窄，及 0.16.31 安装态验收（功能规格 §2.112.7～§2.112.10；需求 AC-SELECT-TESTS-06、09～15；场景 Step 1～6、13～21、EX-13.82、EX-13.88～92、EX-13.95～98；规范 spec/test-results.md「按清单选文件的测试入口」与 TypeScript、Python 两份 reporter 模板；部署方案「OpenLogos 0.16.31 本机测试环境发布」）。删后续自检：本片是最后一片；做完后项目按规范模板接入即可让分层验收与切片 checkpoint 只执行清单内的用例，并进入本机全局安装态，是一条端到端可观察的能力线，不是给别的片铺管道。模板原文已随规格合并进入 spec/test-results.md，本片不另写一份模板实现：测试直接从规范对应小节的代码块取出原文使用，发现模板与规格不符时停下回报，不在测试里绕过。① 验收环境：新增只读脚本 scripts/check-pytest-available.mjs（依次尝试 python3、python，执行 <解释器> -m pytest --version，退出码为 0 即通过；不创建、不修改文件），并把 { name: pytest-available, command: node scripts/check-pytest-available.mjs } 加入 logos/logos.config.json 的 verify.requirements.checks，既有的 linux-nondump-cc 保留；这是提案「验收标准」声明的 check:pytest-available，只改这一个字段。.github/workflows/ci.yml 与 publish.yml 在执行 npm test 之前安装 Python 与 pytest。本机缺 pytest 时不代为安装、不移除检查、不把用例改成跳过，停下回报由用户安装。② 测试：在 cli/test 下实现本片的 UT/ST，结果经 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl。入口脚本、vitest 配置函数、vitest runner、vitest 配置的接法、conftest.py 筛选代码与 TypeScript、Python reporter 都从本仓 spec/test-results.md 取原文，只替换入口开头的项目配置常量与交给配置函数的项目原有收集配置，并给 reporter 的函数加上导出；需要让入口找到 openlogos 时在 PATH 最前放一个指向 cli/dist/index.js 的转发脚本，不使用本机全局安装的 CLI；vitest 用 cli/node_modules 中已安装的版本并保持缺省的按文件隔离；ST-S13-61 真实执行 pytest，解释器的定位方式与验收环境检查相同，pytest 不可用时该用例失败而不是跳过。判定只读执行哨兵、加载哨兵、启动记录与入口记下的清单原文，不从输出文字推断。UT-S13-343：没有清单、不收窄、命令不可用与内容过长时入口清空结果文件并执行原测试命令，且没有清单时不调用命令；UT-S13-344：空清单在调用命令之前处理，命令缺失、非零退出或返回不收窄时照样不启动测试框架、结果文件为零行，Node 与 Python 入口各执行一遍；ST-S13-59：只看叶用例自己的名称筛选（分组名带请求编号时，组内以别的编号命名的、多段编号的、无编号的用例与子分组的 beforeAll 都不运行），并对原样取出的配置函数、runner 与 vitest 配置以 strict 做无输出的类型检查、断言没有诊断；ST-S13-60：已执行的用例额外上报未知编号时 verify 仍判 unknown_test_result_id；ST-S13-61：pytest 的筛选与上报都取测试函数本名，文件名带编号不影响；ST-S13-62：首片只拥有 SMOKE、范围为 owned 的 checkpoint 收到空清单时不启动任何用例、结果文件为零行，选文件命令不可用时相同；ST-S13-63：含空格与括号的路径保持为一项，按文件隔离执行的两个文件的结果（含未知编号）都保留；ST-S13-64：六种项目配置（缺省、includeSource、dir、开启类型测试、类型测试范围带排除项、普通测试范围带排除项）下只加载并执行被选中的文件，每条收集途径收窄后的文件集合都是其原集合的子集，并各有不收窄的对照步骤证明夹具有区分力。③ 托管副本：技能与规范的根文件已由规格合并更新，按既有同步机制更新 plugin/skills、logos/skills、logos/spec 等托管副本，使其与根 skills/code-implementor/SKILL.md、spec/test-results.md、spec/cli-json-output.md 一致，S08 既有用例保持通过。④ 升版与发布内容：目标版本固定为 0.16.31。升版之前先检查 cli/package.json 为 0.16.30 且 npm view @miniidealab/openlogos@0.16.31 version 返回 E404，任一不符即停下，不升版、不自行改取其他版本号；检查通过后执行 node cli/scripts/bump-version.mjs 0.16.31，由脚本更新全部版本载体与候选 / 回滚常量并重算 cli/asset-manifest.json，禁止手改；CHANGELOG.md 在 Unreleased 之后新增 [0.16.31] 条目（本机全局发布，未发布到 npm），内容按部署方案「部署前置与版本」第 6 条；断言具体版本号的既有用例随升版更新期望值。不执行 npm publish、打 tag、部署或 git push。⑤ 安装态 smoke：新增 scripts/smoke-select-eligible-test-files.js，由既有 scripts/run-smoke.js 按 smoke-*.js 发现并执行（logos.config.json 的 smoke.command 不变），显式分派 SMOKE-core-380、SMOKE-core-381、SMOKE-core-382、SMOKE-core-383、SMOKE-core-384，结果经 smoke reporter 写入 logos/resources/verify/smoke-results.jsonl，失败不得写 pass。runner 对全局安装态只读，常量 APPROVED_VERSION 为 0.16.31；先判断目标环境（OPENLOGOS_SMOKE_ENV 已指定且不是 test 时为全部 owned ID 写带原因的 skip 后成功退出），再判断适用窗口（活跃变更为 select-eligible-test-files，或设置了 OPENLOGOS_SETF_SMOKE=1，环境变量一律用 OPENLOGOS_SETF_ 前缀）与部署前置（部署账本中本提案在 test 的最后一条成功 deploy 及其回执）；模板取自一次性项目中由全局 openlogos init 部署的 logos/spec/test-results.md，测试框架用本仓 cli/node_modules 中的 vitest，不在一次性项目里联网安装；子进程在独立进程组中限时 120 秒，每一步都显式设置或删除 OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS；失败时在清理夹具之前保留完整的 stdout、stderr、清单原文、启动记录、哨兵目录清单与结果文件原文。完成后运行 smoke 覆盖预检，确认五条 SMOKE 均被 runner 覆盖。⑥ 回归：cd cli && npm run lint（0 error）、npx tsc --noEmit、npm test、npm run build 全绿，范围含本提案全部 UT/ST、S13 既有用例（分层收窄通道、owned 范围与 result_outside_eligible_scope、账本一致性、验收环境要求的对账与预检、本仓测试入口按清单选文件 UT-S13-323～326）、S08 既有用例、命令注册与帮助文字的既有用例、verify golden 与 asset-manifest 自洽用例。本仓自己的测试入口 cli/vitest.config.ts、cli/test/eligible-file-selection.ts 与 reporter 不改。（覆盖 UT-S13-343、UT-S13-344、ST-S13-59、ST-S13-60、ST-S13-61、ST-S13-62、ST-S13-63、ST-S13-64、SMOKE-core-380、SMOKE-core-381、SMOKE-core-382、SMOKE-core-383、SMOKE-core-384）",
+      "owned_test_ids": [
+        "UT-S13-343",
+        "UT-S13-344",
+        "ST-S13-59",
+        "ST-S13-60",
+        "ST-S13-61",
+        "ST-S13-62",
+        "ST-S13-63",
+        "ST-S13-64",
+        "SMOKE-core-380",
+        "SMOKE-core-381",
+        "SMOKE-core-382",
+        "SMOKE-core-383",
+        "SMOKE-core-384"
+      ],
+      "runner_selectors": [
+        "UT-S13-343",
+        "UT-S13-344",
+        "ST-S13-59",
+        "ST-S13-60",
+        "ST-S13-61",
+        "ST-S13-62",
+        "ST-S13-63",
+        "ST-S13-64",
+        "SMOKE-core-380",
+        "SMOKE-core-381",
+        "SMOKE-core-382",
+        "SMOKE-core-383",
+        "SMOKE-core-384"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S13-test-cases.md",
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    }
+  ]
+}
