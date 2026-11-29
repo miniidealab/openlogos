@@ -2091,3 +2091,46 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - 官网的技能文档页 `website/src/content/docs/skills/code-implementor.md` 没有随技能更新（本提案不部署官网）。
 - 未取得的证据：jest 的接法没有模板也没有验证；两份入口模板的 Windows 分支没有在原生 Windows 上执行；pytest 相关用例只在本机（macOS，Python 3.14，pytest 9.2.0）执行过，CI 工作流新增的 pytest 安装步骤尚未实际运行。
 - 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。SMOKE-core-380～384 由新增的 `scripts/smoke-select-eligible-test-files.js` 承担，其中 381～384 的用例本体已在实现阶段以本地构建为入口在一次性项目中跑通，380（版本、制品身份与命令在位）依赖本次回执，尚未执行；380 失败时其余用例不执行、不记通过。
+
+## 部署记录 2026-11-29T03:58:56.024Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: 92eae1a1-02ff-4edc-8400-46b3a95553e4
+- ref_requested: 5d84d44ff8b2bdcde40015cb003f847cde2cc26e（HEAD）
+- ref: 5d84d44ff8b2bdcde40015cb003f847cde2cc26e
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 24186 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/92eae1a1-02ff-4edc-8400-46b3a95553e4.log
+- previous_ref: fe0e4adbcea47665b41b77e6c8fbcc712a5da73d
+
+### 部署报告（layered-status-enable，0.16.32）
+
+- 版本：全局 `openlogos --version` = `0.16.32`，等于回执 `candidate_version` 与源码候选版本（`cli/src/lib/local-release-candidate.ts` 的 CANDIDATE）；本次批准的目标版本即 `0.16.32`。
+- 部署：deploy_id `92eae1a1-02ff-4edc-8400-46b3a95553e4`，ref `5d84d44ff8b2bdcde40015cb003f847cde2cc26e`，结果 `done`。部署前按「规格合并 → 代码 → 验收报告」补提交：规格 `b562f0f`，代码 `0659146`，验收报告与验收历史 `5d84d44`；提交后工作区干净。`openlogos env check` 未发现问题，`openlogos deploy --env test --dry-run` 全部检查通过。
+- 升版前检查：`cli/package.json` 为 `0.16.31`，`npm view @miniidealab/openlogos@0.16.32 version` 返回 E404；之后由 `cli/scripts/bump-version.mjs 0.16.32` 更新全部版本载体并重算 `cli/asset-manifest.json`，没有手改常量与 manifest。
+- 验收：final verify 运行 `20261129T035056587Z-verify-7147db`，Gate PASS（定义 1406，执行 1406，通过 1401，失败 0，跳过 5，未覆盖 0）。该次验收由部署前的全局 CLI（0.16.31）执行，因此这条历史记录没有 `layers` 摘要；部署后 `openlogos layered status` 对它报告「无法判断：该次验收没有分层摘要」，符合规格。
+- 全局复核：入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，等于回执 `entry_realpath`；入口 SHA-256 `da0b3f14a9e8fda7b4a3da0481998131cc87f2dda7b263cbfadbf222e62955e0`，读回文件重算后等于回执 `candidate_entry_sha256`。全局 `openlogos layered --help` 可执行，列出 `status`、`enable`、`disable`。
+- 制品（取自回执）：候选 tarball `logos/.openlogos-runtime/local-install/candidates/92eae1a1-02ff-4edc-8400-46b3a95553e4.tgz`，SHA-256 `cbf1e5c047d504a9335c680d1e95381496bf5c068f9d2ce6f78c0d8314360b7c`；回滚制品 `logos/.openlogos-runtime/local-install/rollback/92eae1a1-02ff-4edc-8400-46b3a95553e4.tgz`，SHA-256 `d815f22552079925f8b5db5bb12ec11239cb939c3321574f4136810ade9b0041`。
+- 回滚身份（三项分列）：
+  - 源码回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.31`，由 `bump-version.mjs` 产生，与规划值一致。
+  - 部署脚本失败回装依据：回执 `previous_version` = `0.16.31`，`previous_entry_sha256` = `ecc04ff86b6825a81cbd8f1b52db3795c7c25c36b5e031fc3233a76ea45a4cd6`。
+  - 显式回退目标：部署后 `openlogos env show test --format json` 的 `data.previous_ref` = `fe0e4adbcea47665b41b77e6c8fbcc712a5da73d`（0.16.31），与规划值一致；`data.current_ref` = `5d84d44ff8b2bdcde40015cb003f847cde2cc26e`（本次部署的提交）。
+  - 审计：部署前读到的 `data.current_ref` = `fe0e4adbcea47665b41b77e6c8fbcc712a5da73d`（0.16.31，deploy `5315b132`），与写提案时的观测值一致，期间没有其他部署。
+- 存量项目需要先 sync 的现场佐证：部署后、sync 之前在本仓根目录执行全局 `openlogos layered status --format json`（只读），`managed_assets` 为 `ok: false`、`reason: "stamp_stale"`、`sync_stamp: "stale"`，路径指向 `logos/.openlogos-sync.json`；sync 之后再执行一次，`managed_assets` 为 `ok: true`、`sync_stamp: "current"`。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.32）执行。
+  - 读回 `logos/spec/` 下的 `pretooluse-guard.md`、`cursor-plugin.md`、`cli-json-output.md`、`test-results.md`、`agents-md.md`，与根 `spec/` 同名文件逐字节一致（其中只有 `cli-json-output.md` 的托管副本受版本控制，其余不入库）。
+  - 读回 AGENTS.md / CLAUDE.md：「openlogos CLI 规则」一节末尾含分层验收开关的说明，各恰好出现一次；与部署前相比各只多出这一段（两行），「保护范围配置」条目不变。
+  - 读回 `.claude/openlogos/bin/guard-check`：与 `plugin/bin/guard-check` 逐字节一致，含 `layered-enable` / `layered-disable` 的识别（该副本已随代码提交 `0659146` 更新，sync 没有再改它）。
+  - 读回 `logos/logos.config.json`：SHA-256 在 sync 前后相同，`verify.layered.enabled` 仍为 `true`；部署与 sync 过程没有执行分层验收的开启或关闭命令。
+  - sync 改动了 `.claude/settings.json`（新增一个 SessionStart 分组，并把事后检查命令中的 `$CLAUDE_PROJECT_DIR` 写法改为 `${CLAUDE_PROJECT_DIR}`），按前几版部署记录同样还原，还原后 SHA-256 与 sync 之前相同。还原后的 PreToolUse 注册未受影响，`managed_assets.ok` 仍为 `true`。
+- 本仓验收历史的兼容：升版后本仓既有的历史记录（都没有 `layers`）照常被 `openlogos history list` 读取，没有损坏警告。
+- guard 在本会话中的实际表现：补写本报告时，一条把报告文本经 shell 追加到文件的命令因文本中出现开关命令的字样，被本仓已部署的 guard 按复合形态阻断（命令未执行），改用文件编辑工具写入。这与规格一致：受限命令只接受独立调用，文本中出现即按复合形态处理，只会多拦。
+- 与提案起草时的出入：
+  - 代码范围比起草稿多出三个适配层文件（`plugin-qoder/hooks/runtime.cjs`、`plugin-workbuddy/hooks/runtime.cjs`、`plugin-zcode/runtime/hook-runtime.js`），来自提案评审第一轮；用户决定 C01 的 `scope` 中这一补充标明为起草方推定，至部署时没有得到用户的单独答复。
+  - 开关命令新增前置：所在项目须已用当前 CLI 执行过 sync（delta 评审第一轮）。
+  - 切片 3 的任务文本写的是「不改本仓已部署的 `.claude/` 副本」，实际在代码提交中更新了已入库的 `.claude/openlogos/bin/guard-check`：既有用例要求它与源文件逐字节一致，以往改 guard 的提交也是同一做法。
+  - 宿主配置（`aiTool`）含未知取值时，安装检查以既有原因 `guard_asset_drift`（路径指向 `logos/logos.config.json`）拒绝，没有新增专门的原因代码（代码评审第二轮；新增取值需要修订已合并规格）。
+- 未取得的证据：三个适配层与 Cursor 的判定只以函数层调用与构造的 hook 输入验证过，没有在真实的 Qoder、WorkBuddy、ZCode、Cursor 宿主里执行；Claude Code 的宿主审批弹窗以 guard 输出的 `permissionDecision: ask` 核对，没有人工点过。
+- 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-385～392 由新增的 `scripts/smoke-layered-status-enable.js` 承担，其中 386～392 的用例本体已在实现阶段以本地构建为入口在一次性项目中跑通，385（版本、制品身份与命令在位）依赖本次回执，尚未执行。

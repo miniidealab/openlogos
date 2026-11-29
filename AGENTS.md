@@ -117,6 +117,8 @@ Step 5 分批执行提示词（可直接复用）：
 cd <项目根目录> && openlogos <command>
 ```
 
+开启或关闭分层验收（`logos/logos.config.json` 的 `verify.layered.enabled`）不需要立案，也不要直接编辑配置文件：在 Claude Code 与 Cursor 中直接执行 `openlogos layered enable` / `openlogos layered disable`，由宿主对这次命令弹出原生审批、用户批准后执行；guard 提示当前权限模式下宿主不会弹出审批时，请用户在终端自行执行，不得以对话中的口头同意替代。在其他宿主（Qoder、WorkBuddy、ZCode、Codex、OpenCode 等）中宿主不会弹出审批，AI 不得执行这两条命令，请用户在终端自行执行。命令提示需要先同步时，先在本项目执行 `openlogos sync`。查看状态用 `openlogos layered status`（不受限）。
+
 ## Conventions
 - 遵循 OpenLogos 三层推进模型（Why → What → How）
 - 每次变更必须先创建 logos/changes/ 变更提案
