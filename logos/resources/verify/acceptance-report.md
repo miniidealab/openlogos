@@ -46,10 +46,5 @@
 - 扩大级别 / Expansion：`none`
 - 集合外结果行数 / Results outside the set：0
 
-### 共享路径改动 / Shared Path Changes
-
-- 没有被针对性验证，由发布级验收覆盖 / not specifically verified; covered by the release-level run：
-  - `website/package.json`（`shared_path`）
-
 > 提案级通过不等于可以发布；发布前须有该提交的发布级全量结论 / A proposal-level pass does not mean the product can be released; a release-level full run for this commit is required before release
 
