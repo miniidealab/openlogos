@@ -7241,3 +7241,134 @@ guard 的受限命令与已配置门禁的登记表判定在源码测试（`core
 
 - 需求：AC-LAYERED-CMD-01～AC-LAYERED-CMD-19；功能规格：§2.113；决策：C01、C02、C03。
 - 安装态 smoke：`core-smoke-test-cases.md`「OpenLogos 0.16.32 分层验收开启与自检安装态 smoke（SMOKE-core-385～392）」。
+
+## OpenLogos 0.16.33 本机测试环境发布（shared-path-declared-coverage）
+
+> 本节引用「本机测试环境脚本部署（scripts/deploy-local.mjs）」通用方案，只写本次的差异：版本号、CHANGELOG、源码回归范围、本仓 `openlogos sync` 与安装态 smoke。冻结、回滚制品、构建候选、试装、全局安装、复核与回执，一律按通用方案第三～七节执行，不在本节复写。
+>
+> **目标版本固定为 `0.16.33`**：这是本提案批准的交付版本（需求 AC-SHARED-COV-18）。升版命令、CHANGELOG 标题、`--version` 断言与安装态 smoke 都以它为准；过程中不得自行改用其他版本号。版本检查分两个时点，见「部署前置与版本」。
+>
+> **回滚身份的取值规则**：下文的 `0.16.32`、提交 `5d84d44` 是**规划值**。三个回滚动作各有自己的事实来源，互不替代：
+>
+> | 回滚身份 | 事实来源 | 规划值 | 用途 |
+> |---|---|---|---|
+> | 源码回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` | 既有升版脚本 `cli/scripts/bump-version.mjs` 产生，等于升版前的源码版本 | `0.16.32` | 源码内的候选 / 回滚常量对；不手改 |
+> | 部署脚本失败后的回装 | 本次部署回执的 `previous_version` 与 `previous_entry_sha256`，即脚本打包的部署前全局安装态 | 以回执为准 | 脚本自动回装后复核恢复结果 |
+> | 成功落账后的显式回退 | 执行回退前读取 `openlogos env show test --format json` 的 `data.previous_ref`（`spec/environments.md` §7.1、§11.6） | 本次部署成功、期间无其他部署时，为提交 `5d84d44`（0.16.32） | `openlogos deploy --env test --rollback` 的目标 |
+>
+> 部署记录分列这三项的实际值，并写明各自与规划值是否一致。写提案时观测到的 `test.current_ref`（`5d84d44`，0.16.32）只是观测值，单独记作审计信息，不作为回退目标的依据。
+
+### 部署目标与授权边界
+
+把本提案对分层验收的修订装进本机全局安装态。行为差异如下（功能规格 §2.114）：
+
+- **默认行为改变**：分层开启的项目上，提案改动命中 `verify.layered.shared_paths`、或改动验收配置（`logos/logos.config.json`、`logos/logos-project.yaml`）的相关字段，不再使提案级验收扩大到全量；没有覆盖声明的改动只给出警告 `layered_shared_change_unverified`，并写入验收报告。
+- `shared_paths` 的条目可以带覆盖声明（`{ path, covered_by }`）；命中时并入声明的场景。条目逐项校验，写错的条目不影响其他条目。
+- 提案声明为无法评估等、扩大到按模块时，不再因验收配置变化或命中共享路径的文件回落到全量。
+- `openlogos layered enable` 不再给出「下一次验收会扩大到全量」的提示；`openlogos layered disable` 只在项目已启用按模块限定范围、且配置与提案起点有差异时给出。`openlogos layered status` 显示各共享路径的覆盖声明。
+- `openlogos change` 脚手架中 `shared_change` 的注释、change-writer Skill 的填报规则改为「写 `true` 表示作者要求全量」。经 `openlogos sync` 进入各项目的 `logos/skills/`。
+- **本仓受到的影响**：本仓已开启分层验收，`shared_paths` 使用缺省清单、没有覆盖声明。部署 0.16.33 之后，本仓提案改动 `cli/package.json`、`cli/package-lock.json`、`logos/logos.config.json` 的相关字段等，不再扩大到全量，只由本提案用例、受影响场景与主链路把关，并给出警告。**本次部署不改本仓配置**，不为本仓填写覆盖声明（另行提案）。
+- 全量由发布级验收（`openlogos verify --release`）承担；本方案不设置调度，也不把发布级结论设为部署前置。
+
+部署参数：
+
+- **目标环境**：`test`（登记表 `proposal_default_env: test`，决策 C02）。登记表中 `test.deploy` 为 `mode: script`、`script: scripts/deploy-local.mjs`。本提案不改登记表。
+- **入口**：提案通道执行 `openlogos deploy --env test`，部署请求 HEAD。由 CLI 追加部署报告、写 `DEPLOY_DONE` 并勾选 `[deploy]`；部署成功后**不再**另行执行 `openlogos deploy-done`。
+- **授权**：部署执行、smoke、archive 与 `git push` 各自是人类确认点，须用户逐次明确授权（`openlogos next --auto` 的 standing 授权按 CLAUDE.md 两档授权语义处理）。`test` 未配置 `promote_from` / `require_approval`，未开启人工验收。
+- **版本号边界**：0.16.33 只作本机全局版本，不进入 npm registry。本方案**不含** `npm publish`、dist-tag、`git tag`、GitHub Release、官网部署或 `git push`，不改写其他仓库（包括 runlogos）。
+
+### 部署前置与版本
+
+1. 本提案 delta 已 merge，`[code]` 切片已实现并提交，`openlogos verify` PASS。`openlogos env check` 无 error，`openlogos deploy --env test --dry-run` 通过（通用方案第三节）。
+2. **验收环境前置**：本提案不新增验收环境要求。本仓已声明的 `linux-nondump-cc`、`pytest-available` 保持不变，verify 照常预检。
+3. **本提案自身的验收范围**：本提案的实现会升版并改动 `cli/package.json`、`cli/package-lock.json`（命中缺省共享路径）。验收本提案时全局 CLI 仍是 0.16.32，按旧规则扩大到全量；这是预期行为，不需要为此调整声明。
+4. **请求提交已提交**：部署前确认 merge 后的规格、切片代码与验收报告都已提交、工作区干净。未提交时按「规格合并 → 代码 → 验收报告」的顺序补提交后再部署。
+   - `.claude/` 与 `logos/resources/verify/` 下的已跟踪文件，以 `git add -u -- <path>` 暂存；
+   - 本提案期间产生的验收历史，以 `git add -f -- logos/resources/verify/history/` 暂存（不改 `.gitignore`）。
+5. **升版之前的检查**（在实现阶段、执行升版命令之前做）：
+   - `cli/package.json` 的版本应为 `0.16.32`（本机全局版本，未发布到 npm）；
+   - `npm view @miniidealab/openlogos@0.16.33 version` 应返回 E404。
+   - 任一不符：**停止，不升版**，也不自行改取其他版本号。由用户决定新的目标版本，并同步修订需求 AC-SHARED-COV-18、本节与安装态 smoke 用例中的版本号（已合并的规格经增量修正合并），重新获得批准后再继续。
+6. **升版**：检查通过后，在实现中执行 `node cli/scripts/bump-version.mjs 0.16.33`，由脚本一次更新全部版本载体与候选 / 回滚常量，并重算 `cli/asset-manifest.json`；**禁止手改**常量与 manifest。
+7. **CHANGELOG**：在 `## [Unreleased]` 之后新增 `## [0.16.33]` 条目，注明「本机全局发布（未发布到 npm）」，不改既有条目：
+   - **Changed**（行为变化，列在最前）：
+     - 分层验收：提案改动命中 `verify.layered.shared_paths`、或改动 `logos/logos.config.json` / `logos/logos-project.yaml` 的相关字段，**不再扩大到全量**。没有覆盖声明的改动给出警告 `layered_shared_change_unverified`，并写入验收报告「共享路径改动」。扩大原因 `shared_path_changed` 不再产生。
+     - 分层验收：声明为缺失、非法、无法评估或引用了不存在的场景而扩大到按模块时，验收配置变化与命中共享路径的文件不再使其回落到全量。
+     - `verify.layered.shared_paths` 改为逐项校验：写错的条目单独处理并在 `layered_config_invalid` 中指出位置，不再使整张清单回到缺省值。
+     - 提案「受影响场景」段的 `shared_change`：含义改为「作者要求本次提案级验收执行全部用例」；依赖与构建、运行、测试配置的改动不必因此写 `true`。脚手架注释与 change-writer 的填报规则同步修订。
+     - `openlogos layered enable` 不再给出 `active_change_next_verify_full`；`openlogos layered disable` 只在项目已启用按模块限定范围、且关闭后的验收配置与提案起点有差异时给出。
+   - **Added**：
+     - `verify.layered.shared_paths` 的条目可以写成 `{ "path": "<glob>", "covered_by": ["S13", …] }`，为共享路径声明覆盖它的场景；提案改动该路径时，这些场景的自动化用例并入提案级验收。
+     - verify JSON：`layers.shared_paths`（`covered` / `uncovered` / `unusable_declarations`）、`layers.expansion.modules`、受影响场景来源 `shared_path`；警告 `layered_shared_change_unverified`、`layered_coverage_declaration_unusable`。
+     - `openlogos layered status` 的 `config.shared_path_coverage`。
+   - **升级提示**：
+     - 已开启分层验收的项目升级后不改配置也会受影响：改动依赖清单、锁文件与验收配置不再触发全量。建议按日执行 `openlogos verify --release`，并在发布前用 `openlogos verify --release --check --commit <sha>` 确认。
+     - 对象形态的 `shared_paths` 条目要求参与该项目验收的 CLI 均不低于 0.16.33；回滚 CLI 之前先把对象条目改回字符串形态。
+     - 升级后在各项目执行一次 `openlogos sync`，更新 change-writer Skill 的填报规则。
+8. **部署时的检查**：部署前 `cli/package.json` 的版本应已是 `0.16.33`。部署后源码版本、候选包版本、部署回执 `candidate_version` 与全局 `--version` 都应为 `0.16.33`；任一不符即视为部署不符合本方案，按「失败处置与回滚」处理。
+
+### 源码回归范围
+
+部署前的 verify 负责源码回归，脚本不跑测试（通用方案第八节）。升版后复跑以下检查，必须全绿：
+
+- `cd cli && npm run lint`（0 error）、`npx tsc --noEmit`、`npm test`、`npm run build`。
+- 范围包括：
+  - 本提案的 UT-S13-370～UT-S13-394、ST-S13-75～ST-S13-80，以及随本提案修改的 UT-S13-225、227、289、290、291、292、347、365 与 ST-S13-54、68、69、71、74；
+  - S13 既有用例，尤其是：分层验收的三层集合、第 2 级按模块、主链路门禁、`layered_runner_not_narrowed` 警告、失败复跑；按模块限定范围与共享验收配置按字段判断中**未开启分层**一侧的全部用例（行为不变）；验收期间的 git 调用只读本地；`select-tests`；`openlogos layered` 的其余用例；
+  - S32（切片 checkpoint）既有用例：`baseline` / `owned` 范围、扩大时 checkpoint 随之扩大（UT-S32-121 用声明要求全量，不受影响）；
+  - S09、S35 既有用例：脚手架生成「受影响场景」段（UT-S09-504、505）、change-lint 对该段的检查（布尔合法性等判定不变）；
+  - S08（init / sync）既有用例：技能与规范的托管副本与根文件一致；
+  - verify golden、`spec/schema/verify.schema.json` 的校验用例、asset-manifest 自洽用例。
+- **本仓验收历史的兼容**：升版后本仓既有的历史记录（含扩大原因为共享路径改动的记录）照常被 `openlogos history list` 读取，不产生损坏警告。在部署记录中写明。
+- 版本相关的既有用例若断言具体版本号，随升版更新期望值；指令文字基线若因 Skill 或脚手架文字变化而变化，按既有办法重新生成并说明。
+
+### 部署、sync 与部署后检查
+
+1. 执行 `openlogos deploy --env test`（提案通道），按通用方案第七节第 1、2 条读回回执与账本：
+   - 全局 `--version` 等于 `0.16.33`，且等于回执的 `candidate_version` 与源码候选版本（`cli/src/lib/local-release-candidate.ts`）；
+   - 入口 realpath 等于回执 `entry_realpath`，全局 `dist/index.js` 的 SHA-256 等于 `candidate_entry_sha256`；
+   - 记录候选 tarball 与回滚制品的路径与 SHA-256，从回执读取并记录 `previous_version` 与 `previous_entry_sha256`；
+   - 部署前读取 `openlogos env show test --format json` 的 `data.current_ref`，记作审计信息；部署成功后再读一次，记录 `data.current_ref`（应为本次部署的提交）与 `data.previous_ref`（显式回退目标）；
+   - 全局 `openlogos layered status --format json` 在本仓根目录可执行、退出码 0（只读），输出含 `config.shared_path_coverage`（本仓为空数组）。
+2. **本仓 sync**：在主工作树执行一次 `openlogos sync`。
+   - 读回 `logos/spec/` 下受托管的规范文件（本次为 `test-results.md`、`cli-json-output.md`、`change-management.md`），与根 `spec/` 同名文件逐字节一致；
+   - 读回 `logos/skills/change-writer/SKILL.md`：`shared_change` 的填报规则为新口径，与 `skills/change-writer/SKILL.md` 一致；
+   - 读回 `logos/logos.config.json`：`verify.layered` 与部署前相同，sync 没有改动配置；
+   - 受版本控制的托管文件变化随部署记录一起提交，不 push；不入库的托管副本不强行加入；
+   - 若 sync 改动了 `.claude/settings.json`，按前几版部署记录同样还原并记录。
+3. **补部署报告**：部署后追加人写的「部署报告」小节（版本、deploy_id、ref、制品哈希、sync 读回结果、本仓行为变化的说明）并提交，然后再执行 smoke。
+4. 经授权执行 `openlogos smoke --env test`，覆盖两组用例：
+   - 本次行为用例：「OpenLogos 0.16.33 共享路径覆盖声明安装态 smoke（SMOKE-core-393～399）」；
+   - 通用安装态用例：「本机测试环境脚本部署安装态 smoke（SMOKE-core-268～SMOKE-core-271）」。
+
+   本仓产生的 smoke 历史随部署记录提交时以 `git add -f` 纳入。安装态 smoke 只在一次性项目中执行，不改本仓的配置。
+
+### 失败处置与回滚
+
+处置按通用方案第五节，各动作使用上文「回滚身份的取值规则」中各自的事实来源。本次差异如下：
+
+- **部署前置或 dry-run 失败**：不执行部署，修正后重试，或回流实现。
+- **脚本失败（部署未成功）**：脚本自动回装回滚制品，按本次回执复核：全局 `--version` 等于回执 `previous_version`，入口 SHA-256 等于回执 `previous_entry_sha256`。账本记 `result=failed`，流程不推进。
+- **装入的版本不是 `0.16.33`**（回执、源码候选版本或全局 `--version` 任一不符）：视为部署不符合本方案，不执行 smoke 的通过判定；按「成功部署后要回退」回到部署前的版本，查明原因后重新部署。
+- **成功部署后要回退**：
+  - 先读取 `openlogos env show test --format json` 的 `data.previous_ref`，核对它就是要回到的版本（本次部署成功、期间无其他部署时为提交 `5d84d44` 的 0.16.32；期间另有成功部署时以读到的值为准），再执行 `openlogos deploy --env test --rollback`。
+  - 视图值为 null 时，命令以 `DEPLOY_ROLLBACK_TARGET_MISSING` 拒绝，不得改用手工回装。
+  - 回退后的影响：
+    - 提案级验收恢复 0.16.32 的规则：命中共享路径或验收配置相关变化即扩大到全量。
+    - **已经写了对象形态条目的项目**：0.16.32 读到对象条目会丢弃整张自定义清单、回到缺省清单。回退之前先把这些项目的对象条目改回字符串形态。本仓没有对象条目，不受影响。
+    - 0.16.33 期间写入的验收记录与输出只多出可选内容，0.16.32 照常读取；不需要迁移或清理。
+    - 各项目已经 sync 的 change-writer Skill 仍是新填报口径：按它写 `shared_change: false` 的依赖升级，在 0.16.32 下仍会因命中共享路径而全量，只会多跑；回退后重新 sync 即恢复旧文字。
+- **成功落账后 smoke 失败**：停止后续完成流程，保留失败证据，回流修复后以 `openlogos deploy --env test` 部署修复提交并重跑 smoke。不得手工回装旧包。
+- 本次无数据迁移。
+
+### 明确不做
+
+- 不执行 `npm publish`、dist-tag、`git tag`、`gh release`、`git push`，不部署官网。
+- 不改 `.gitignore`、不改本仓 `logos/environments.yaml`、不改本仓 `logos/logos.config.json`（不为本仓填写覆盖声明，不改开关）；不改写其他仓库。
+- 不设置发布级验收的调度，不把发布级结论设为环境晋级或部署的前置条件。
+- 不提供 RunLogos 的入口，不更新官网文档页。
+
+### 追溯
+
+- 需求：AC-SHARED-COV-01～AC-SHARED-COV-18；功能规格：§2.114；决策：C01、C02、C03、C04。
+- 安装态 smoke：`core-smoke-test-cases.md`「OpenLogos 0.16.33 共享路径覆盖声明安装态 smoke（SMOKE-core-393～399）」。

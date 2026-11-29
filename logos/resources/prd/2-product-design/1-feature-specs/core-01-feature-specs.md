@@ -7020,7 +7020,7 @@ AC-VERIFY-RERUN-01～13；测试 `core-S13-test-cases.md`（UT-S13-180 起、ST-
   "layered": {
     "enabled": false,        // 缺省 false
     "main_path_max": 50,     // 缺省 50，正整数
-    "shared_paths": [        // 缺省如下；glob，语法同 modules[].paths（§2.96.1）
+    "shared_paths": [        // 缺省如下；glob，语法同 modules[].paths（§2.96.1）；条目也可以是带覆盖声明的对象（§2.114.1）
       "**/package.json", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock",
       "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum",
       "**/pyproject.toml", "**/requirements*.txt"
@@ -7030,8 +7030,9 @@ AC-VERIFY-RERUN-01～13；测试 `core-S13-test-cases.md`（UT-S13-180 起、ST-
 ```
 
 - 整个对象可省略，省略等价于缺省值。配置了 `shared_paths` 时以配置值**替换**缺省清单（可以写空数组）。
-- `logos/logos.config.json` 与 `logos/logos-project.yaml` 是共享验收配置，按字段判断（§2.96.3.1）：相关字段或未列出的字段有变化、或无法判断时扩大到全量，只有无关字段变化时不扩大。这一判断不依赖 `shared_paths`（写空数组时照常生效）；项目在 `shared_paths` 中显式列出这两个文件之一时，该文件改为按路径命中处理（任何差异都扩大）。
-- `layered` 不是对象、`enabled` 不是布尔、`main_path_max` 不是正整数、`shared_paths` 不是合法 glob 字符串数组时：非法项按缺省值处理，`warnings` 增加 `layered_config_invalid` 并指出字段；不因此改变门禁结论。
+- `shared_paths` 标出共享文件。提案的改动命中它时**不扩大到全量**：条目带覆盖声明时并入声明的场景，否则给出警告（§2.114.2）。
+- `logos/logos.config.json` 与 `logos/logos-project.yaml` 是共享验收配置，按字段判断（§2.96.3.1）：相关字段或未列出的字段有变化、或无法判断时给出警告，不扩大到全量；只有无关字段变化时不警告。这一判断不依赖 `shared_paths`（写空数组时照常生效）；项目在 `shared_paths` 中列出这两个文件之一时，该文件与其他共享路径同样处理（§2.114.4）。
+- `layered` 不是对象、`enabled` 不是布尔、`main_path_max` 不是正整数、`shared_paths` 不是数组时：非法项按缺省值处理，`warnings` 增加 `layered_config_invalid` 并指出字段；不因此改变门禁结论。`shared_paths` 是数组时逐项校验：不合法的条目单独处理并指出条目位置，不影响其他条目（§2.114.1）。
 - 只有项目级配置。发布级验收不读取 `enabled`。
 
 ### 2.109.3 主链路小节
@@ -7067,11 +7068,12 @@ AC-VERIFY-RERUN-01～13；测试 `core-S13-test-cases.md`（UT-S13-180 起、ST-
 ```yaml
 schema: openlogos/affected-scenarios@1
 assessment: pending          # pending（脚手架占位）| assessed | unknown
-shared_change: false         # 本次是否涉及共享代码、配置或依赖
+shared_change: false         # 写 true 表示要求本次提案级验收执行全部用例
 scenarios: []                # 每项 { id: "S13", reason: "<为什么受波及>" }
 ```
 
 - `assessment`：`assessed` 表示已逐个评估，`scenarios` 即结论（可以为空数组，表示除本提案自身触及的场景外没有其他受影响场景）；`unknown` 表示无法评估；`pending` 是未填写。
+- `shared_change`：`true` 表示作者要求本次提案级验收执行全部用例。依赖的新增、升级或移除，以及构建、运行或测试配置的改动，不必因此写 `true`——这些文件由 verify 按改动文件处理（§2.114.5）。
 - `scenarios[].id`：`S` 加数字的场景编号；`reason` 非空。同一编号不得重复。
 - **场景存在**的判定：已合并资源中存在该编号的场景文档（`prd/3-technical-plan/2-scenario-implementation/*-SXX-*.md`）或测试用例文档（`test/*-SXX-test-cases.md`），或本提案的 delta 中有该编号的同类文件。
 - 该段不进 canonical 必填章节（`PLAN_SECTION_REGISTRY` 不变）。段缺失不是错误——0.16.27 之前创建的提案没有它——verify 按「评估不可用」处理（§2.109.7）。
@@ -7087,7 +7089,7 @@ scenarios: []                # 每项 { id: "S13", reason: "<为什么受波及>
   | `scenario_unknown` | 结构合法但有不存在的场景编号 |
 
   不论状态如何，下面两项只要能读出就独立采信（只扩大不缩小）：
-  - **共享标志**：YAML 可解析且 `shared_change` 是布尔值 `true` 时，视为声明了共享改动——即使 `assessment` 是 `unknown`、`pending`，或 `scenarios` 有错。
+  - **共享标志**：YAML 可解析且 `shared_change` 是布尔值 `true` 时，视为作者要求全量——即使 `assessment` 是 `unknown`、`pending`，或 `scenarios` 有错。
   - **已识别场景**：`scenarios` 中结构合法（`id` 是场景编号形态、`reason` 非空）且场景存在的项。状态为 `scenario_unknown`、`unknown` 或 `invalid` 时，这些项仍然计入受影响场景。
 
 ### 2.109.5 受影响场景与受影响用例
@@ -7147,15 +7149,15 @@ scenarios: []                # 每项 { id: "S13", reason: "<为什么受波及>
 |---|---|---|---|
 | 1 | 全量 | 没有活跃提案 | `no_active_change` |
 | 1 | 全量 | 提案起点不可用：不是 git 仓库、guard 缺 `baseRef`、`baseRef` 不可达、差异计算失败（§2.96.6 的同一判定） | `base_ref_unavailable` |
-| 1 | 全量 | 改动文件（`baseRef` → 工作区，§2.96.3 的同一集合）命中 `shared_paths`；或两个共享验收配置文件按字段判断为相关变化（§2.96.3.1，含无法判断）。`detail` 列出命中的路径，共享验收配置文件按 §2.96.3.1 写明字段或原因 | `shared_path_changed` |
 | 1 | 全量 | 声明的共享标志为真（§2.109.4；不要求声明 `usable`） | `shared_change_declared` |
 | 2 | 按模块 | 声明为 `missing` | `declaration_missing` |
 | 2 | 按模块 | 声明为 `invalid` | `declaration_invalid` |
 | 2 | 按模块 | 声明为 `unknown` | `assessment_unknown` |
 | 2 | 按模块 | 声明为 `scenario_unknown` | `scenario_unknown` |
 
+- **不再扩大的情形**（shared-path-declared-coverage）：改动文件命中 `shared_paths`、两份共享验收配置文件的相关字段变化，都不扩大；按 §2.114.2、§2.114.4 并入覆盖场景或给出警告。原因代码 `shared_path_changed` 不再产生。
 - **第 1 级（全量）**：验收集合为全部不带 `[manual]` 的 UT/ST，与分层未开启时相同。`layers.expansion.level` 为 `"full"`。
-- **第 2 级（按模块）**：A 改为「§2.96 的范围内用例集（范围 M 内各模块的全部用例）∪ AS 中各场景的用例」——已识别的场景与 delta 触及的场景即使在范围 M 之外也保留，保证结果是未扩大时集合的超集；P = C ∪ A ∪ MP。§2.96 未启用（单模块或没有模块声明 `paths`），或其自身回落到全量（`fallback-full`）时，结果即全量，`level` 为 `"full"`，并追加原因 `module_scope_unavailable`；否则 `level` 为 `"module"`。
+- **第 2 级（按模块）**：A 改为「§2.96 的范围内用例集（范围 M 内各模块的全部用例）∪ AS 中各场景的用例」——已识别的场景与 delta 触及的场景即使在范围 M 之外也保留，保证结果是未扩大时集合的超集；P = C ∪ A ∪ MP。这里的范围 M 取分层口径的模块范围（§2.114.6：两份共享验收配置文件不参与，命中 `shared_paths` 的文件不计入未归属文件）。§2.96 未启用（单模块或没有模块声明 `paths`），或分层口径的模块范围因其他原因回落到全量时，结果即全量，`level` 为 `"full"`，并追加原因 `module_scope_unavailable`；否则 `level` 为 `"module"`。
 - 都未命中时 `level` 为 `"none"`，P 按 §2.109.6。
 
 ### 2.109.8 执行与核对
@@ -7397,13 +7399,13 @@ scenarios: []                # 每项 { id: "S13", reason: "<为什么受波及>
 
 ### 2.111.4 调用失败后的结果
 
-缺的对象不同、调用方不同，落入的既有结果不同；本节不改变任何一种。
+缺的对象不同、调用方不同，落入的既有结果不同；本节不改变任何一种。（shared-path-declared-coverage 修改了第三行「分层验收」一列：只读不到共享验收配置在提案起点的内容时不再扩大到全量。）
 
 | 失败的调用 | 失败方式 | 按模块限定范围（§2.96） | 分层验收（§2.109.7） |
 |---|---|---|---|
 | 检查提案起点提交 | 提交对象本地不存在；或调用超过时限 | 回落全量，`base_ref_unreachable`；不再执行差异计算 | 扩大到全量，`base_ref_unavailable` |
 | 收集改动文件（差异计算、列出未跟踪文件） | 起点提交在，但读不到所需的文件内容；或调用超过时限；或其他失败 | 回落全量，`diff_failed` | 扩大到全量，`base_ref_unavailable` |
-| 读取提案起点中的共享验收配置文件内容 | 读不到内容；或调用超过时限 | 按整文件变化处理（§2.96.3.1「无法判断」），回落全量，`shared_config_changed` | 扩大到全量，`shared_path_changed` |
+| 读取提案起点中的共享验收配置文件内容 | 读不到内容；或调用超过时限 | 按整文件变化处理（§2.96.3.1「无法判断」），回落全量，`shared_config_changed` | 不扩大。此时改动文件集合已经取得，该文件按「无法判断」记为没有覆盖（`layers.shared_paths.uncovered`，`kind` 为 `verify_config`，说明为 `<文件>（提案起点中的内容读取失败）`），给出未验证警告（§2.114.4）。该文件被 `shared_paths` 列出时不做这次读取 |
 | 读取合并前内容 | 本地读不到；或调用超过时限 | —— | 该测试用例文档按文件名记为 delta 触及（§2.109.5） |
 
 - **超时按失败的那一次调用归类**：原因代码与该调用其他失败方式相同。起点提交实际存在、但检查它的调用先超时时，原因是 `base_ref_unreachable`，不是 `diff_failed`。
@@ -7430,9 +7432,9 @@ scenarios: []                # 每项 { id: "S13", reason: "<为什么受波及>
 - 所需对象在本地齐全、有关调用都在时限内正常完成的仓库：验收范围、原因、执行的命令与用例、门禁结论与 0.16.29 相同；原有条件允许缩小范围时照常缩小。传输与提示两项约束对不需要远端的读取没有可见影响。
 - 对象齐全但调用超过时限：0.16.29 的范围计算没有时限，会一直等到调用完成；0.16.30 起到时终止，并按 §2.111.4 表中**该调用所在的那一行**处理。这是对象齐全时唯一的一类行为差异。
   - 检查提案起点提交、或收集改动文件的调用超时：回落或扩大到全量；
-  - 读取提案起点中的共享验收配置内容超时：无法证明只有无关字段变化，按整文件变化处理——按模块限定范围回落全量（`shared_config_changed`），分层验收扩大到全量（`shared_path_changed`）；
+  - 读取提案起点中的共享验收配置内容超时：无法证明只有无关字段变化，按整文件变化处理——按模块限定范围回落全量（`shared_config_changed`），分层验收不扩大，把该文件列入未验证警告（0.16.33 起，§2.114.4；此前为扩大到全量）；
   - 读取某份测试用例文档的合并前内容超时：只有那一份文档按文件名记为 delta 触及，其他文档照常比较，其他场景仍可排除——不触发全量。
-- 部分克隆且本地缺对象的仓库：0.16.29 及之前会联网取回后按范围验收；0.16.30 起不联网，按 §2.111.4 回落或扩大到全量。只会多跑，不会少跑。
+- 部分克隆且本地缺对象的仓库：0.16.29 及之前会联网取回后按范围验收；0.16.30 起不联网，按 §2.111.4 处理：缺提案起点提交或计算改动文件所需的内容时回落或扩大到全量；只缺共享验收配置在提案起点的内容时，按模块限定范围回落全量，分层验收列入未验证警告（0.16.33 起）。
 - **已知限制**：不识别 `GIT_NO_LAZY_FETCH` 的 Git 上靠传输协议白名单拦截。这条路径只在 Git 2.48.1 上以「只设白名单、不设该开关」的方式验证过，没有在真实的旧版 Git 上执行。
 - **已知限制**：部分克隆下想保持按范围验收，需要先让提案起点的提交与相关文件内容在本地齐全；verify 不代为取回。
 
@@ -7771,7 +7773,8 @@ vitest 有三条互相独立的收集途径，配置函数在收窄时对每一�
 |---|---|---|
 | `runner_must_select_files` | 每次写入成功 | 测试入口要按清单选文件才省时：见 `openlogos select-tests` 与 `spec/test-results.md`「按清单选文件的测试入口」；开启后第一次提案级验收会给出入口是否收窄，用 `openlogos layered status` 查看 |
 | `main_path_empty` | 主链路用例为 0 条 | 见上 |
-| `active_change_next_verify_full` | 有活跃提案，且本次写入之后，`logos/logos.config.json` 中影响验收的内容与该提案起点相比确有差异（与 verify 判断共享验收配置变化用的是同一比较，`compareSharedVerifyConfig`，§2.96.3.1） | 该提案此后的验收会因验收配置变化扩大到全量。只凭「有活跃提案且写了文件」不给出：写入后的内容恢复为提案起点的内容时（如起点显式为 `false`，提案内先开启再关闭），verify 不会因此扩大，命令也不给这条提示 |
+
+`enable` 不给出 `active_change_next_verify_full`（shared-path-declared-coverage 起取消）：验收配置变化不再使分层验收扩大到全量（§2.114.4），在活跃提案中开启时，开关写入造成的配置差异本身不会使该提案的验收扩大到全量；其他全量原因（如提案声明 `shared_change: true`）照常生效。
 
 `enable` 不检查测试入口是否已经适配：未开启时 verify 不注入清单，无从观察入口的行为。
 
@@ -7780,7 +7783,7 @@ vitest 有三条互相独立的收集途径，配置函数在收窄时对每一�
 - **前置检查**（按顺序）：配置文件存在、是合法 JSON、根是对象（否则 `LAYERED_CONFIG_UNREADABLE`）；本项目的托管资产是当前 CLI 的版本（§2.113.8A，否则 `LAYERED_SYNC_REQUIRED`）；`verify` 与 `verify.layered` 若已存在必须是对象（否则 `LAYERED_NOT_READY`，输出 `verify_not_object` 或 `layered_not_object`）。不做主链路检查：关闭不会让 verify 因主链路判 FAIL。
 - **写入规则**：只把 `verify.layered.enabled` 写为 `false`，其他内容不动，写入方式与 `enable` 相同。`enabled` 原值不是布尔时改为 `false`。
 - **不写文件的情形**（以 0 退出，`changed: false`，说明当前未开启）：`verify` 不存在、`verify.layered` 不存在、`verify.layered` 中没有 `enabled`、或 `enabled` 已是 `false`。
-- **成功后的提示**：`layered_narrowing_off`（分层收窄已关闭，提案级验收恢复为项目原有的验收范围）；`active_change_next_verify_full` 的给出条件与 `enable` 相同——有活跃提案，且写入之后的验收配置与该提案起点相比确有差异。关闭使配置回到提案起点的内容时不给。
+- **成功后的提示**：`layered_narrowing_off`（分层收窄已关闭，提案级验收恢复为项目原有的验收范围）；`active_change_next_verify_full`（该提案此后的验收会因验收配置变化回落到全量）在以下条件同时成立时给出：有活跃提案；写入之后 `logos/logos.config.json` 中影响验收的内容与该提案起点相比确有差异（与 verify 判断共享验收配置变化用的是同一比较，`compareSharedVerifyConfig`，§2.96.3.1）；项目的按模块限定范围已启用（§2.96.2 第 3 条）。关闭后走未分层的验收，§2.96 仍会因该差异回落到全量（`shared_config_changed`）。关闭使配置回到提案起点的内容时不给；未启用按模块限定范围的项目不给（关闭后本来就是全部用例，由 `layered_narrowing_off` 说明）。
 - **「原有的验收范围」不等于全量**：关闭分层后 verify 仍按项目既有规则确定范围。项目配置了按模块限定范围（§2.96）时，只改一个模块的提案仍可以只执行该模块的命令组与用例；没有配置时才是全部用例。命令的提示、审批文案与文档都不得把关闭说成「回到全量」。
 
 ### 2.113.8 受限命令与各宿主的处理
@@ -7879,3 +7882,173 @@ vitest 有三条互相独立的收集途径，配置函数在收窄时对每一�
 - 生成指令：`cli/src/commands/init.ts`。
 - 复用且不改：`normalizeLayeredConfig`（`cli/src/lib/verify-config.ts`）、`readMainPathSet`（`cli/src/lib/main-path.ts`）、`atomicWriteFile`（`cli/src/lib/gitignore-managed-block.ts`）、`deriveManagedAssetsDiagnostic`（`cli/src/lib/asset-manifest.ts`）。
 - 需求：AC-LAYERED-CMD-01～19。场景：`core-S13-verify-results.md`「S13 分层验收的开启与自检（layered-status-enable）」、`core-S09-change-management.md`「S09 分层验收开关命令受限（layered-status-enable）」。规范：`spec/cli-json-output.md`「`openlogos layered` 命令组」、`spec/test-results.md`「分层验收的开启与自检」、`spec/pretooluse-guard.md`「分层验收开关命令受限」、`spec/cursor-plugin.md` §8、`spec/agents-md.md`「分层验收开关的生成指令」。测试：`core-S13-test-cases.md`（UT-S13-345～369、ST-S13-65～74）、`core-S09-test-cases.md`（UT-S09-507～517）、`core-S08-test-cases.md`（UT-S08-97～100）；安装态 smoke：`core-smoke-test-cases.md`（SMOKE-core-385～392）。
+
+## 2.114 共享路径的覆盖声明（shared-path-declared-coverage）
+
+> 来源变更：shared-path-declared-coverage（决策 C01、C03、C04）。本节修订分层验收（§2.109）遇到共享文件与验收配置改动时的处理：不再扩大到全量。§2.109.2、§2.109.4、§2.109.7、§2.111.4、§2.111.6、§2.113.6、§2.113.7 已随本变更修改；§2.109.5、§2.109.8、§2.109.9、§2.109.13、§2.109.14、§2.113.2 中与本节不一致之处以本节为准。未开启分层验收时的按模块限定范围（§2.96）不变。
+
+用户的取舍：提案级验收以效率为先，尽量不跑全量；共享文件与验收配置改动的全量把关交给发布级验收（§2.109.11）。
+
+### 2.114.1 条目形态与逐项校验
+
+`verify.layered.shared_paths` 的每一项取下面两种形态之一：
+
+```jsonc
+"shared_paths": [
+  "**/package.json",                                       // 字符串：共享路径，没有覆盖声明
+  { "path": "infra/router.toml", "covered_by": ["S13"] },  // 对象：共享路径 + 覆盖它的场景
+  { "path": "**/pnpm-lock.yaml" }                          // 对象但没有 covered_by：等同字符串形态
+]
+```
+
+- `path`：glob，合法性与字符串形态相同（§2.96.1：非空字符串、不以 `/` 开头、不含 `..` 段）。
+- `covered_by`：非空数组，每项是场景编号（`S` 加数字），不重复。含义是「这个路径下的文件被改动时，执行这些场景的自动化用例即视为已针对性验证」。
+- 对象中的其他键忽略。
+- 缺省清单的条目都是字符串形态，没有覆盖声明。
+
+**逐项校验**（取代此前「任一条目不合法即整表回到缺省清单」）：
+
+| 情形 | 处理 | `invalid` 中记录的字段路径 |
+|---|---|---|
+| `shared_paths` 不是数组 | 使用缺省清单，来源为 `default` | `verify.layered.shared_paths` |
+| 条目是合法字符串，或 `path` 合法且 `covered_by` 合法（或没有 `covered_by`）的对象 | 保留 | — |
+| 对象的 `path` 合法、`covered_by` 不合法（不是数组、空数组、含非场景编号、有重复） | 按没有覆盖声明的同一路径保留 | `verify.layered.shared_paths[<i>].covered_by` |
+| 对象的 `path` 缺失或不合法 | 丢弃该条目 | `verify.layered.shared_paths[<i>].path` |
+| 条目既不是字符串也不是对象，或是不合法的字符串 | 丢弃该条目 | `verify.layered.shared_paths[<i>]` |
+
+- `<i>` 是条目在配置数组中的下标（从 0 起）。`invalid` 非空时 `warnings` 照旧给出 `layered_config_invalid`，`fields` 列出上述路径；不改变门禁结论。
+- `shared_paths` 是数组时来源恒为 `config`，即使有条目被丢弃或全部被丢弃（此时生效清单为空）。
+- 一个条目写错不影响其他条目：其余条目的路径与覆盖声明照常生效。
+- 归一化结果（`normalizeLayeredConfig`）：`sharedPaths` 仍是生效路径的字符串数组（按配置顺序）；新增 `sharedPathEntries`，每项 `{ path, coveredBy }`，没有覆盖声明时 `coveredBy` 为空数组。
+
+### 2.114.2 命中后的判定
+
+前提：分层开启、有活跃提案、提案起点可用（否则按 §2.109.7 第 1 级扩大到全量，本节不适用）。
+
+对改动文件集合（`baseRef` → 工作区，§2.96.3 的同一集合，流程产物除外）中的每个文件逐个判断：
+
+1. 取该文件匹配到的全部条目。一条也没有匹配：该文件是两份共享验收配置文件之一时按 §2.114.4；否则不属于共享路径，本节不处理。
+2. 把匹配到的条目的 `covered_by` 取并集，逐个场景检查是否**接得住**：工作区 `logos/resources/test/` 下有该场景的测试用例文档（`<module>-SXX-test-cases.md`），且其中至少有一条首格不带 `[manual]` 的 UT/ST。
+   - 接不住的记为「不可用的声明」：`{ path, scenario, reason }`，`path` 是声明它的条目的 glob，`reason` 为 `scenario_not_found`（没有该场景的测试用例文档）或 `no_automated_cases`（有文档但没有自动化用例）。
+3. 接得住的场景非空：该文件**有覆盖**，这些场景并入受影响场景（§2.114.3）。
+4. 接得住的场景为空（匹配到的条目都没有覆盖声明，或声明的场景都接不住）：该文件**没有覆盖**，不并入任何额外用例，记入警告（§2.114.7）。
+
+要点：
+
+- 同一文件同时匹配带声明与不带声明的条目时，按有覆盖处理，不再警告。
+- 各文件互不影响：一个文件没有覆盖，不取消另一个文件的覆盖；也不使整体扩大。
+- **任何情形都不因命中 `shared_paths` 而扩大到全量。** 原因代码 `shared_path_changed` 不再产生。
+- 声明写错（场景不存在、没有自动化用例）不扩大到全量：否则删掉声明反而跑得更少，规则自相矛盾。
+
+### 2.114.3 覆盖场景并入验收集合
+
+- 受影响场景集合 AS（§2.109.5）增加一种来源：**AS = 声明中的已识别场景（`declared`）∪ 本提案 delta 触及的场景（`delta`）∪ 被改动的共享路径声明的、接得住的覆盖场景（`shared_path`）**。同一场景有多种来源时全部记录，顺序为 `declared`、`delta`、`shared_path`。
+- 受影响用例 A、提案集合 P = C ∪ A ∪ MP、执行集合 E、清单注入、集合外结果的处理、失败复跑都按 §2.109.5～§2.109.8 既有规则，以新的 AS 为输入；主链路照常并入。
+- 命令组（§2.109.8）：覆盖场景的用例属于 P 与 AS，按既有规则带出其所属模块的命令组。
+- 切片 checkpoint（§2.109.9）：算法不变——`baseline` 范围的基线部分仍是「(A ∪ MP) 去掉尚未轮到的本提案用例」，即从更新后的 P 中取非本提案用例，再并入已确认切片与本片的 owned 用例。A 因覆盖场景而扩充，其用例随之进入基线部分；主链路用例照常在内。`owned` 范围不变。
+- 发布级验收不读取 `shared_paths` 与覆盖声明（§2.109.11 不变）。
+
+### 2.114.4 验收配置的变化
+
+两份共享验收配置文件 `logos/logos.config.json`、`logos/logos-project.yaml`：
+
+| 情形 | 处理 |
+|---|---|
+| 没有被 `shared_paths` 的任何条目匹配，按字段判断（§2.96.3.1）为相关变化或无法判断 | 不扩大；该文件记为**没有覆盖**，种类 `verify_config`，说明文字沿用 §2.96.3.1 的写法（如 `logos/logos.config.json（verify）`） |
+| 没有被匹配，只有无关字段变化 | 不扩大、不警告，与此前相同 |
+| 被 `shared_paths` 的条目匹配 | 与其他共享路径同样按 §2.114.2 处理（不做字段比较）：有覆盖时并入场景，没有覆盖时记入警告，种类 `shared_path` |
+
+- **读不到提案起点中的内容**：改动文件集合已经取得、只有读取该配置文件在提案起点的内容失败或超时，属于「无法判断」，记为没有覆盖（`verify_config`，说明为 `<文件>（提案起点中的内容读取失败）`），不扩大。检查提案起点提交、收集改动文件的调用失败或超时，属于提案起点不可用，照旧以 `base_ref_unavailable` 扩大到全量。两种失败按发生在哪一次调用区分（§2.111.4 已随本变更修改）。
+- 此前「相关字段变化即扩大到全量」与「被 `shared_paths` 显式列出时任何差异都扩大」两条都取消。
+- 这包括验收配置中会改变「执行哪些用例、怎么执行」的字段（测试命令、结果路径、模块划分、分层开关、共享路径清单本身）。verify 按**工作区当前配置**执行；配置改错导致的漏测由发布级验收发现。
+
+### 2.114.5 仍然扩大到全量的情形与 `shared_change` 的含义
+
+§2.109.7 第 1 级只剩三类：没有活跃提案（`no_active_change`）、提案起点不可用（`base_ref_unavailable`）、提案声明 `shared_change: true`（`shared_change_declared`）。
+
+`shared_change` 的效力不变（为真即全量，只要能读出就采信），含义收窄为**作者要求本次提案级验收执行全部用例**：
+
+- 写 `true`：改了被多个场景共用的基础代码、公共函数、中间件或数据模型，且说不清波及哪些场景；或作者出于其他理由希望本次全量（例如评估后认为某次依赖升级风险高）。
+- **不再因为下列情形写 `true`**：依赖的新增、升级或移除；构建、运行或测试配置的改动。这些文件由 verify 按改动文件识别，按 §2.114.2、§2.114.4 处理。
+- 同步修订四处的文字：§2.109.4、`spec/change-management.md`「提案的『受影响场景』段」、change-writer Skill（`skills/change-writer/SKILL.md` 与 `SKILL.en.md`）、`openlogos change` 脚手架中该字段的注释。脚手架注释改为：zh `# 写 true 表示要求本次提案级验收执行全部用例`；en `# true = run every case in this proposal's verify`。脚手架的其余内容不变。
+- 既有提案中已写 `true` 的照旧全量。
+
+### 2.114.6 第 2 级的模块范围
+
+声明为 `missing`、`invalid`、`unknown`、`scenario_unknown` 时仍扩大到按模块（§2.109.7 第 2 级）。分层计划为此使用**分层口径的模块范围**，与 §2.96.3 的区别只有两处：
+
+1. 两份共享验收配置文件不参与：不做字段比较，不产生 `shared_config_changed`（相关变化按 §2.114.4 记入警告）。
+2. 命中 `shared_paths`（生效清单中任一条目）的改动文件，归不到任何模块时不计入未归属文件，不产生 `unmapped_file`；能按 `modules[].paths` 归到模块的照常计入该模块。
+
+其余规则与 §2.96.3 相同：提案归属模块、delta 目标前缀模块、规格文件前缀、`paths` 归属；其他未归属文件、`paths` 非法、提案起点不可用等照旧使模块范围不可用。
+
+- 分层口径的模块范围可用：`level` 为 `"module"`，A =「该范围内各模块的全部自动化用例 ∪ AS 中各场景的用例」。AS 含 `shared_path` 来源的场景，跨模块的照常保留。该范围与 `data.scope` 自身的结果不同时，由 `layers.expansion.modules` 给出（§2.114.7）。
+- 不可用（§2.96 未启用，或因上述两处之外的原因回落）：`level` 为 `"full"`，追加 `module_scope_unavailable`，与此前相同。
+- `level` 为 `"module"` 时的命令组：分层口径模块范围的命令组，加上 MP 与 AS 中用例所属模块的命令组。
+- `data.scope` 照旧输出 §2.96 自身的计算结果，可能显示 `fallback-full`（如 `shared_config_changed`）；分层开启时实际执行的范围以 `layers` 为准——这与 `level` 为 `"none"` 时二者并列的既有情形相同。
+
+对照（多模块项目，模块 A、B 都声明了 `paths`；提案属于 A，声明 `assessment: unknown`、`shared_change: false`）：
+
+| 改动 | 执行集合 | 级别 |
+|---|---|---|
+| ① 只改模块 A 的普通文件 | 模块 A 的自动化用例 ∪ AS 场景用例 ∪ C ∪ MP，记为 E₁ | 按模块 |
+| ② 在 ① 之上，再改 `logos/logos.config.json` 的测试命令，或再改一个没有覆盖声明、未归属任何模块的共享文件 | 等于 E₁；多一条警告 | 按模块 |
+| ③ 在 ① 之上，再改一个未归属任何模块、覆盖声明指向模块 B 的场景 SXX 的共享文件 | 等于 E₁ ∪ SXX 的自动化用例；模块 B 其余用例不执行 | 按模块 |
+| ④ 在 ① 之上，再改一个未归属任何模块、也不命中 `shared_paths` 的文件 | 全量 | 全量（`module_scope_unavailable`） |
+
+「执行集合相同」只对没有引入新覆盖用例的 ② 成立。
+
+### 2.114.7 输出、警告与报告
+
+字段定义见 `spec/cli-json-output.md`「verify 共享路径的覆盖声明（shared-path-declared-coverage）」。
+
+- `layers.affected.scenarios[].sources` 新增取值 `"shared_path"`。
+- `layers.shared_paths`（可选）：`{ covered, uncovered, unusable_declarations }`。
+  - `covered[]`：`{ file, scenarios }`，有覆盖的改动文件与并入的场景；
+  - `uncovered[]`：`{ file, kind, detail }`，没有覆盖的改动文件；`kind` 为 `shared_path` 或 `verify_config`；
+  - `unusable_declarations[]`：`{ path, scenario, reason }`（§2.114.2）。
+  - 三个数组都为空时整个键不出现；提案起点不可用或没有活跃提案时不出现。各数组按 `file`（或 `path`、`scenario`）字典序。
+- `layers.expansion.modules`（可选）：只在 `level` 为 `"module"`、且分层口径的模块范围与 `data.scope` 自身的结果不同时出现（`data.scope.mode` 不是 `"module"`，或其 `modules` 与分层口径的范围不同）。典型情形是 `data.scope` 因验收配置变化或命中共享路径的未归属文件回落到全量，而分层仍按模块。二者相同时不出现：模块范围读 `data.scope.modules`，`layers.expansion` 与 0.16.32 相同。
+- `warnings` 新增：
+  - `layered_shared_change_unverified`：`uncovered` 非空且 `level` 不是 `"full"` 时给出，`files` 列出这些文件。含义：这些改动没有被针对性验证，由发布级验收覆盖。
+  - `layered_coverage_declaration_unusable`：`unusable_declarations` 非空时给出，`declarations` 列出各项。
+  - 两个警告都不改变门禁结论与退出码。`level` 为 `"full"` 时全部用例都执行，不给出前一个。
+- 扩大原因代码 `shared_path_changed` 不再产生；消费方应继续容忍旧记录中的该取值。
+- **验收报告**「验收范围」小节增加「共享路径改动」：有覆盖的文件及并入的场景、没有覆盖的文件（注明「没有被针对性验证，由发布级验收覆盖」）、不可用的声明。三者都为空时不出现这一段。受影响场景清单的来源一栏可出现 `shared_path`。
+- 提案没有改动任何共享路径与验收配置时，verify 的 JSON 与报告和 0.16.32 相同（不出现上述新增内容）。
+- 验收历史的 `layers` 摘要（§2.113.5）不变。
+
+### 2.114.8 `openlogos layered` 的随动
+
+- `status` 的配置一栏新增 `shared_path_coverage`：生效清单中带覆盖声明的条目，每项 `{ path, covered_by }`，按配置顺序；没有时为空数组。`shared_paths`（字符串数组）与 `shared_paths_source` 不变。`invalid_fields` 可出现 §2.114.1 的条目级路径，就绪问题清单照旧把每个非法字段列为提示（`layered_field_invalid`），不构成阻塞。文本输出在共享路径清单中标出各条目的覆盖场景。
+- `status` 不检查覆盖声明的场景是否接得住；该检查在 verify 命中时进行。
+- 开关命令的提示 `active_change_next_verify_full` 按方向分别规定（§2.113.6、§2.113.7 已修改）：
+  - `enable`：取消。开启后走分层验收，验收配置变化不再使其扩大：在活跃提案中开启时，开关写入造成的配置差异本身不会触发全量。该提案的下一次验收是否收窄仍取决于其他规则——声明可用、`shared_change: false`、提案起点可用时按分层收窄；提案声明要求全量、提案起点不可用等情形照常全量。开关的变化是对配置文件的一次普通改动，其明细与警告不另立规则，按 §2.114.4、§2.114.7 处理：配置文件没有被 `shared_paths` 匹配时记为没有覆盖（`verify_config`）；被带接得住的覆盖声明的条目匹配时记为有覆盖并并入声明的场景，没有未验证警告；提案起点不可用时没有 `layers.shared_paths`。
+  - `disable`：保留，给出条件为「写入成功、有活跃提案、写入后的验收配置与提案起点确有差异（`compareSharedVerifyConfig`，既有比较）、且项目的按模块限定范围已启用（§2.96.2 第 3 条）」。关闭后走未分层的验收，§2.96 仍会因该差异回落到全量。未启用模块范围的项目关闭后本来就是全部用例，由 `layered_narrowing_off` 说明，不给这条提示。
+
+### 2.114.9 全量验收的去处
+
+- 共享文件与验收配置改动的全量验收由发布级验收承担：`openlogos verify --release` 对固定提交执行全部用例（§2.109.11），结论可用 `openlogos verify --release --check --commit <sha>` 查询（§2.109.12）。
+- 建议由 CI 或宿主按日对主干执行发布级验收，并在发布前确认目标提交有发布级通过的结论。CLI 不提供调度；把发布级结论设为环境晋级的前置条件不在本变更内。
+
+### 2.114.10 兼容性与已知限制
+
+- **默认行为改变**：已开启分层验收的项目升级到 0.16.33 后，不改配置也会受影响——改动缺省清单中的依赖清单与锁文件、验收配置的相关字段，不再使提案级验收扩大到全量，只给出警告。
+- 字符串形态的条目含义不变；verify 输出的既有字段不改名、不改类型，退出码与门禁原因不变。
+- **旧版 CLI**：0.16.32 及更早的版本读到任何对象形态的条目（即使对新版完全合法）都会丢弃整张自定义清单、回到缺省清单。此时缺省清单内的路径命中即全量（多跑），项目自定义的路径不再被识别（少跑，且没有针对该文件的提示）。因此：
+  - 使用对象形态条目要求参与该项目验收的 CLI 均不低于 0.16.33；
+  - 回滚 CLI 之前，先把对象条目改回字符串形态。
+- 已知限制：
+  1. **没有覆盖的改动在提案级没有针对性验证**：只由本提案用例、声明的场景与主链路把关，回归要到下一次发布级验收才会被发现；发布级验收目前既没有调度，也不是部署的前置条件。
+  2. **覆盖声明由人维护**：声明写少了同样漏测，verify 无从发现。
+  3. **验收配置改错**时，提案级验收在改错后的范围上执行，可能在错误的范围上通过。
+  4. `status` 不校验覆盖声明的场景是否存在（§2.114.8）。
+
+### 2.114.11 实现映射与追溯
+
+- 配置归一化：`cli/src/lib/verify-config.ts`（`normalizeLayeredConfig`）。
+- 分层计划：`cli/src/lib/layered-verify.ts`（命中判定、来源、`shared_paths` 明细、第 2 级）；分层口径的模块范围：`cli/src/lib/verify-scope.ts`（未开启分层时的计算不变）。
+- 输出与报告：`cli/src/commands/verify.ts`；schema `spec/schema/verify.schema.json`（`sources` 枚举新增 `shared_path`，随代码更新）。
+- 开关命令与 `status`：`cli/src/commands/layered.ts`、`cli/src/lib/layered-check.ts`。
+- 脚手架注释：`cli/src/i18n.ts`；填报规则：`skills/change-writer/SKILL.md`、`SKILL.en.md`。
+- 需求：AC-SHARED-COV-01～18。场景：`core-S13-verify-results.md`「S13 共享路径的覆盖声明（shared-path-declared-coverage）」（EX-13.125～145）。规范：`spec/test-results.md`「共享路径的覆盖声明」、`spec/cli-json-output.md`「verify 共享路径的覆盖声明」、`spec/change-management.md`「提案的『受影响场景』段」。测试：`core-S13-test-cases.md`（UT-S13-370～394、ST-S13-75～80，及随本变更修改的既有用例）；安装态 smoke：`core-smoke-test-cases.md`（SMOKE-core-393～399）。

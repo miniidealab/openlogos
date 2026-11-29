@@ -3673,3 +3673,73 @@ SMOKE-core-21 / 23 的既有认领者是 `website/scripts/smoke-releases.mjs`（
 - **结果写入**：写入 smoke reporter，每条用例只有一条结果记录，字段含 `id/status/timestamp/duration_ms/environment/target_environment/evidence`；**失败不得写 pass**。
 - 这组用例都不需要人参与，不带 `[manual]` 标记。
 - 完成后运行 smoke 覆盖预检，确认 SMOKE-core-385～SMOKE-core-392 均被 runner 覆盖。
+
+## OpenLogos 0.16.33 共享路径覆盖声明安装态 smoke（SMOKE-core-393～399）
+
+> 这组用例验证本提案 shared-path-declared-coverage 对分层验收的修订，已在本机全局安装态中以 0.16.33 的身份生效（功能规格 §2.114；需求 AC-SHARED-COV-18）。完整行为已由仓库内 UT-S13-370～UT-S13-394、ST-S13-75～ST-S13-80 覆盖。安装态取证：装上的是本次批准的 0.16.33；全局 CLI 在一次性项目中，改动没有覆盖声明的共享文件时不扩大到全量并给出警告，有覆盖声明时声明场景的用例进入清单并被执行，声明的场景不存在时不扩大并指明该声明，一条写错的条目不影响另一条声明，改动验收配置的相关字段时不扩大并给出警告，提案声明要求全量时仍执行全部用例，`openlogos layered status` 显示覆盖声明。
+>
+> **夹具 `G`（分层项目）**：每条用例在各自的 `mktemp -d` 一次性 git 项目内执行，经全局 `openlogos init` 建立项目、再执行一次全局 `openlogos sync` 后写入：
+> - 单模块 `core` launched；
+> - 已合并测试规格：`core-S01-test-cases.md`（UT-S01-01、UT-S01-02，含「主链路用例」小节，列出 UT-S01-01）、`core-S02-test-cases.md`（UT-S02-01、UT-S02-02）、`core-S03-test-cases.md`（UT-S03-01）、`core-S08-test-cases.md`（UT-S08-01、UT-S08-02）；
+> - 仓库根有 `package.json`、`infra/router.toml`、`other/x.txt` 与一个源码文件 `src/a.txt`；
+> - `verify.pre_run_command` 指向 runner 写入一次性项目的测试入口：读取 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`，只为清单内的用例写通过结果（没有清单时为全部已定义用例写通过结果）；先清空结果文件，并把收到的清单变量原文与实际写出结果的用例记到项目外；
+> - `logos/logos.config.json` 的 `verify.layered` 由 runner 直接写为 `{"enabled": true, "shared_paths": <各用例指定>}`，与其余内容一起提交；
+> - 之后经全局 `openlogos change <slug>` 建立活跃提案（**不合并、没有切片清单**），「受影响场景」段由夹具函数写为 `assessment: assessed`、`shared_change: false`、`scenarios` 为 S02（含 `id` 与非空 `reason`）；提案期间修改 `src/a.txt`，再加各用例指定的改动。
+> - 缺省提案集合为 UT-S01-01、UT-S02-01、UT-S02-02；UT-S01-02、UT-S03-01、UT-S08-01、UT-S08-02 在集合之外，全量为 7 条。
+>
+> **测试入口不是被测对象**：它只决定上报哪些用例的结果。被测的是全局 `openlogos verify` 的集合计算、输出与警告，以及全局 `openlogos layered status` 的展示。
+>
+> **版本**：本次批准的目标版本是 `0.16.33`（需求 AC-SHARED-COV-18）。runner 中把它写成唯一的常量 `APPROVED_VERSION = '0.16.33'`，SMOKE-core-393 同时断言它与全局 `--version`、部署回执的 `candidate_version`、源码候选版本（`cli/src/lib/local-release-candidate.ts`）四者相等。只有关系式相等而版本不是 `0.16.33` 判 fail。
+>
+> runner 对全局安装态**只读**，不做安装或卸载。runner 直接执行全局 CLI，不经 AI 工具调用，guard 不介入；runner 不执行分层开关命令，开关由直接写配置设定。
+
+### 一、冒烟测试用例补充
+
+| ID | 描述 | 前置条件 | 操作序列 | 预期结果 | 失败处置 |
+|---|---|---|---|---|---|
+| SMOKE-core-393 | 安装态版本、制品身份与覆盖声明的展示 | 本机全局已安装本次候选；部署账本中有本提案在 test 的成功部署记录，本机回执与之同一 deploy_id；夹具 `G`，`shared_paths` 为 `["**/package.json", {"path":"infra/**","covered_by":["S08"]}]`（不建立提案） | ① 读取 `command -v openlogos`、入口 realpath、`openlogos --version`；② 读取全局包内 `asset-manifest.json` 并以包内校验器重算；③ 在一次性项目根执行全局 `openlogos layered status --format json` | ① `--version` 等于 `0.16.33`，并等于本次成功部署回执中的 `candidate_version` 与源码候选版本；入口无 workspace link，回执 `entry_realpath` 为非空绝对路径且等于入口 realpath；② 校验器不报不一致；③ 退出码 0，`cli_version="0.16.33"`；`config.shared_paths` 恰为 `["**/package.json","infra/**"]`、`shared_paths_source="config"`；`config.shared_path_coverage` 恰为 `[{"path":"infra/**","covered_by":["S08"]}]`；`invalid_fields=[]` | 保留失败证据，回流修复；不得写 pass |
+| SMOKE-core-394 | 没有覆盖声明的共享文件被改动：不扩大到全量，警告指明文件 | 夹具 `G`，`shared_paths` 不写（缺省清单）；提案期间另改根 `package.json` | ① 全局 `openlogos verify --format json`；② 读入口记录；③ 读 `logos/resources/verify/acceptance-report.md` | ① 验收完成、`gate.result="PASS"`；`layers.expansion.level="none"`，`reasons` 中没有 `shared_path_changed`；`layers.shared_paths.uncovered` 恰为一项，`file="package.json"`、`kind="shared_path"`；`warnings` 含 `layered_shared_change_unverified`，其 `files` 恰为 `["package.json"]`；② 入口收到的清单恰为 UT-S01-01、UT-S02-01、UT-S02-02，没有为集合外用例写结果；③ 报告含「共享路径改动」，列出 `package.json` | 同上 |
+| SMOKE-core-395 | 有覆盖声明：声明场景的用例进入清单并被执行 | 夹具 `G`，`shared_paths` 为 `[{"path":"infra/**","covered_by":["S08"]}]`；提案期间另改 `infra/router.toml` | ① 全局 `openlogos verify --format json`；② 读入口记录 | ① `layers.expansion.level="none"`；`layers.affected.scenarios` 含 `id="S08"` 且其 `sources` 含 `shared_path`；`layers.shared_paths.covered` 恰为一项，`file="infra/router.toml"`、`scenarios=["S08"]`；`uncovered=[]`；`warnings` 不含 `layered_shared_change_unverified`；② 入口收到的清单恰为 UT-S01-01、UT-S02-01、UT-S02-02、UT-S08-01、UT-S08-02；UT-S01-02 与 UT-S03-01 没有结果 | 同上 |
+| SMOKE-core-396 | 声明接不住与写错的条目：不扩大，指明声明与条目位置，其他条目照常生效 | 夹具 `G`，分两臂：① `shared_paths` 为 `[{"path":"infra/**","covered_by":["S99"]}]`，提案期间另改 `infra/router.toml`；② `shared_paths` 为 `[{"path":"other/**","covered_by":"S01"}, {"path":"infra/router.toml","covered_by":["S08"]}]`，提案期间另改 `infra/router.toml` | 每臂全局 `openlogos verify --format json`，读入口记录 | 两臂 `layers.expansion.level="none"`；① `layers.shared_paths.unusable_declarations` 恰为一项，`path="infra/**"`、`scenario="S99"`、`reason="scenario_not_found"`；`uncovered` 恰为 `infra/router.toml`；`warnings` 含 `layered_coverage_declaration_unusable` 与 `layered_shared_change_unverified`；入口收到的清单恰为缺省提案集合（3 条）；② `warnings` 含 `layered_config_invalid`，其 `fields` 恰为 `["verify.layered.shared_paths[0].covered_by"]`；`covered` 恰为 `infra/router.toml` 与 `["S08"]`；入口收到的清单含 UT-S08-01、UT-S08-02 | 同上 |
+| SMOKE-core-397 | 验收配置的相关字段变化：不扩大到全量，警告写明文件与字段 | 夹具 `G`，`shared_paths` 不写；提案期间另把 `logos/logos.config.json` 的 `verify.layered.main_path_max` 写为 40（相对提案起点的 `verify` 字段变化，分层仍开启） | ① 全局 `openlogos verify --format json`；② 读入口记录 | ① `layers.expansion.level="none"`；`layers.shared_paths.uncovered` 恰为一项，`file="logos/logos.config.json"`、`kind="verify_config"`、`detail="logos/logos.config.json（verify）"`；`warnings` 含 `layered_shared_change_unverified`；`layers.main_path.limit=40`（按工作区当前配置执行）；② 入口收到的清单恰为缺省提案集合（3 条） | 同上 |
+| SMOKE-core-398 | 提案声明要求全量时仍执行全部用例 | 夹具 `G`，`shared_paths` 为 `[{"path":"infra/**","covered_by":["S08"]}]`；提案期间另改 `infra/router.toml` 与根 `package.json`（后者不在生效清单内）；把「受影响场景」段的 `shared_change` 改为 `true` | ① 全局 `openlogos verify --format json`；② 读入口记录 | ① `layers.expansion.level="full"`，`reasons` 含 `shared_change_declared`、不含 `shared_path_changed`；`warnings` 不含 `layered_shared_change_unverified`；`layers.execution.count=7`；② 入口为全部 7 条已定义用例写了结果 | 同上 |
+| SMOKE-core-399 | 脚手架对 `shared_change` 的注释为新口径 | 夹具 `G` 的项目（`locale` 为 `zh`），不预置提案 | 全局 `openlogos change sc-smoke`，读取生成的 `proposal.md` | 「受影响场景」段含一行 `shared_change: false`，其注释含「要求本次提案级验收执行全部用例」，不含「是否涉及共享代码、配置或依赖」 | 同上 |
+
+### 二、执行边界
+
+- 全部读写只在一次性项目、项目外临时目录与受控临时目录内进行，结束即删除；不联网，不在一次性项目里安装依赖。
+- **不得**触碰以下对象：本仓活跃提案；本仓 `logos/logos.config.json`；本仓 `logos/resources/`（结果账本除外）；本仓验收历史、运行态目录与账本；本仓的 git 分支、工作区与配置；本仓登记表；用户其他仓库（包括 runlogos）；本机全局 prefix；用户级配置。
+- 结果写入本仓 `logos/resources/verify/smoke-results.jsonl`。只有目标为 `test`（或未指定）且实际执行的结果行，才带 `target_environment="test"`；目标不是 test 的 skip 行与窗口之外的 skip 行，都不声明 `target_environment`。
+
+### 三、追溯与覆盖
+
+- 需求：AC-SHARED-COV-01、02、03、04、07、08、10、11、18；功能规格：§2.114。
+- 部署：`core-01-deployment-plan.md`「OpenLogos 0.16.33 本机测试环境发布（shared-path-declared-coverage）」。
+- 仓库内对应用例：
+  - SMOKE-core-393：UT-S13-389；
+  - SMOKE-core-394：UT-S13-372、ST-S13-75；
+  - SMOKE-core-395：UT-S13-373、ST-S13-76；
+  - SMOKE-core-396：UT-S13-376、UT-S13-377；
+  - SMOKE-core-397：UT-S13-378、UT-S13-225；
+  - SMOKE-core-398：UT-S13-380；
+  - SMOKE-core-399：UT-S13-392。
+- 未在安装态重复的各项，及其理由：
+  - 同一文件的混合匹配、多文件各自判断、没有自动化用例的声明（AC-SHARED-COV-05、06、07 的另一原因）：判定逻辑与安装方式无关，由 UT-S13-374～376 覆盖；
+  - 验收配置文件被 `shared_paths` 列出（AC-SHARED-COV-09）：由 UT-S13-291 覆盖；
+  - 按模块的三次对比与其余未归属文件（AC-SHARED-COV-12、13）：需要多模块夹具与多个命令组，由 UT-S13-382～385、ST-S13-78 覆盖；
+  - 开关命令两个方向的提示（AC-SHARED-COV-14、15）：runner 不执行开关命令（需要先 sync 并涉及审批语义），由 UT-S13-365、ST-S13-71、ST-S13-79、ST-S13-80 覆盖；
+  - 输出不变（AC-SHARED-COV-16）、切片 checkpoint 与发布级验收（AC-SHARED-COV-17）：由 UT-S13-381、UT-S13-386、UT-S13-387 覆盖；
+  - change-writer Skill 的填报规则文字：由 UT-S13-392 与部署后的本仓 sync 读回核对（部署方案「部署、sync 与部署后检查」第 2 条）。
+
+### 四、自动化与证据要求
+
+- 新增 runner `scripts/smoke-shared-path-coverage.js`，由既有 `scripts/run-smoke.js` 按 `smoke-*.js` 发现并执行。runner 显式分派 SMOKE-core-393～SMOKE-core-399，不得依靠通配发现后无条件 PASS。
+- **目标环境优先判断**：沿用通用安装态 runner 的入口判断。宿主已指定 `OPENLOGOS_SMOKE_ENV` 且不是 `test` 时，runner 首先为全部 owned ID 写带原因的显式 skip（原因 `env-not-test`，缺失项 `OPENLOGOS_SMOKE_ENV=test`），skip 行不声明 `target_environment`，随即以成功状态退出，不再判断提案窗口与部署回执。
+- **适用窗口**：活跃变更为 `shared-path-declared-coverage`，或设置了 `OPENLOGOS_SPDC_SMOKE=1`。窗口之外，为全部 owned ID 写 skip，不声明 `target_environment`。环境变量一律使用 `OPENLOGOS_SPDC_` 前缀。
+- **部署前置**：先读部署账本中本提案在 test 的最后一条成功 deploy。没有记录时写显式 `skip`，并携带缺失项。有记录时，要求源码候选版本可读，且回执满足以下全部条件，任一不符判 fail：同一 deploy_id；`result=done`；`candidate_version` 等于源码候选版本，且等于 `APPROVED_VERSION`（`0.16.33`）；`entry_realpath` 为非空绝对路径。有 skip 时不得写 `SMOKE_PASS`。
+- **子进程与超时**：全局 CLI 与入口子进程在独立进程组中运行，每次限时 120 秒；到时对整个进程组强制终止，判 fail。子进程的环境中不继承 runner 自身的 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`。
+- **判定方式**：按预期退出码与输出通道判定，成功输出对 `stdout.trim()` 整体 `JSON.parse`。以下情况都判该用例 fail，不得重试后写 pass：超时、被信号终止、启动错误、非预期退出码、信封无法整体解析、夹具建立失败（`init`、`sync`、`change` 任一失败）。「入口收到了什么清单」「为哪些用例写了结果」读入口记下的原文，不从 CLI 的文本输出推断。
+- **失败证据**：行为用例失败时，在清理夹具之前把每条全局 CLI 命令的完整 stdout 与 stderr、配置文件原文、提案「受影响场景」段原文、入口记下的清单原文、结果文件原文写入该用例的失败证据；文件不存在时明确记录缺失。
+- **结果写入**：写入 smoke reporter，每条用例只有一条结果记录，字段含 `id/status/timestamp/duration_ms/environment/target_environment/evidence`；**失败不得写 pass**。
+- 这组用例都不需要人参与，不带 `[manual]` 标记。
+- 完成后运行 smoke 覆盖预检，确认 SMOKE-core-393～SMOKE-core-399 均被 runner 覆盖。

@@ -4033,13 +4033,13 @@ openlogos accept --env <id|alias> --deploy <deploy_id> --case <ID>[,<ID>…] --r
 | `level` | string | 是 | `"proposal"`：`openlogos verify`；`"release"`：`openlogos verify --release` |
 | `layers` | object | 否 | 分层开启（`verify.layered.enabled: true`）的提案级验收输出，含切片 checkpoint 与执行前判 FAIL 的响应；未开启或发布级时不出现 |
 | `layers.changed` | object | 是 | 本提案用例：`count` 与按字典序的 `ids` |
-| `layers.affected` | object | 是 | 受影响用例及其场景；`scenarios[].sources` 为 `"declared"`、`"delta"` 的非空子集。扩大到按模块或全量时 `ids` 为扩大后的取值，`scenarios` 仍列出声明与 delta 得到的场景 |
+| `layers.affected` | object | 是 | 受影响用例及其场景；`scenarios[].sources` 为 `"declared"`、`"delta"`、`"shared_path"` 的非空子集（`"shared_path"` 为 0.16.33 新增，见「verify 共享路径的覆盖声明（shared-path-declared-coverage）」）。扩大到按模块或全量时 `ids` 为扩大后的取值，`scenarios` 仍列出声明、delta 与共享路径覆盖声明得到的场景 |
 | `layers.main_path` | object | 是 | 主链路用例、生效上限、结构错误、本次偶发的主链路用例 |
 | `layers.main_path.problems[]` | array | 是 | 每项 `{ file, id, code }`；`code` 为 `undefined_id` \| `manual_case` \| `not_ut_st` \| `duplicate_id` \| `duplicate_section` \| `item_without_id`；`id` 无法确定时为 null |
 | `layers.total` | object | 是 | 提案集合 P（三层合集，或扩大后的集合）：`count` 与 `ids` |
 | `layers.execution` | object | 是 | 本次执行集合 E：final 验收等于 `total`；切片 checkpoint 为当前 eligible（`total` 的子集，不含 pending）。注入测试入口的清单、`summary` 的已定义数、复跑集合都取它 |
 | `layers.declaration` | object | 是 | 提案「受影响场景」段的可用性：`status` 为 `usable` \| `missing` \| `invalid` \| `unknown` \| `scenario_unknown`，没有活跃提案时为 `none`；`detail` 给出具体问题或 null。状态不是 `usable` 时，能读出的共享标志与已识别场景仍被采信（见 `expansion.reasons` 与 `affected.scenarios`） |
-| `layers.expansion` | object | 是 | `level` 为 `"none"` \| `"module"` \| `"full"`；`reasons[]` 每项 `{ code, detail }` |
+| `layers.expansion` | object | 是 | `level` 为 `"none"` \| `"module"` \| `"full"`；`reasons[]` 每项 `{ code, detail }`；`level` 为 `"module"` 且分层口径的模块范围与 `scope` 自身的结果不同时另有 `modules`（0.16.33 新增） |
 | `layers.outside_result_count` | integer | 是 | 结果文件中属于已定义用例但不在提案集合 `total` 内的行数；执行前判 FAIL 时为 0。checkpoint 中在 `total` 内但不在 `execution` 内的结果行（pending 被提前上报）不计入这里，照旧进入 `consistency.outside_eligible_result_ids`。`owned` 范围的 checkpoint 恒为 0：`execution` 之外的任何已定义用例的结果行都照旧进入 `outside_eligible_result_ids` |
 | `release` | object | 否 | 发布级验收输出 |
 | `release.commit` | string | 是 | 执行前固定的完整提交号 |
@@ -4053,13 +4053,13 @@ openlogos accept --env <id|alias> --deploy <deploy_id> --case <ID>[,<ID>…] --r
 |---|---|---|
 | `no_active_change` | 全量 | 没有活跃提案 |
 | `base_ref_unavailable` | 全量 | 提案起点不可用或差异计算失败；`detail` 写明具体情形 |
-| `shared_path_changed` | 全量 | 改动命中 `verify.layered.shared_paths`，或两个共享验收配置文件按字段判断为相关变化（功能规格 §2.96.3.1，含无法判断；只有无关字段变化时不命中）；`detail` 列出命中的文件，共享验收配置文件的写法同 `scope.fallback_reason` 的 `shared_config_changed`，被 `shared_paths` 显式列出的只写路径 |
+| `shared_path_changed` | 全量 | **0.16.33 起不再产生**。此前表示改动命中 `verify.layered.shared_paths`，或两个共享验收配置文件按字段判断为相关变化；旧验收记录中可能出现，消费方应继续容忍 |
 | `shared_change_declared` | 全量 | 声明 `shared_change: true`（只要该标志可读出即采信，不要求声明其余部分合法） |
 | `declaration_missing` | 按模块 | 提案没有「受影响场景」段 |
 | `declaration_invalid` | 按模块 | 该段未填写或结构非法 |
 | `assessment_unknown` | 按模块 | 声明 `assessment: unknown` |
 | `scenario_unknown` | 按模块 | 声明了不存在的场景；`detail` 点名编号 |
-| `module_scope_unavailable` | 全量 | 需要按模块扩大，但按模块限定范围未启用或其自身回落到全量 |
+| `module_scope_unavailable` | 全量 | 需要按模块扩大，但按模块限定范围未启用，或分层口径的模块范围回落到全量（0.16.33 起，验收配置变化与命中共享路径的文件不再导致这一回落） |
 
 既有字段在分层开启时的取值：
 
@@ -4067,7 +4067,7 @@ openlogos accept --env <id|alias> --deploy <deploy_id> --case <ID>[,<ID>…] --r
 - `consistency`：final 验收与 `baseline` 范围的 checkpoint 中，提案集合 `layers.total` 之外的已定义用例的结果不计入 `outside_eligible_result_ids`，不产生 `result_outside_eligible_scope`；checkpoint 中 pending 用例被提前上报时照旧计入并判定。`owned` 范围的 checkpoint 完全沿用既有规则：`layers.execution` 之外的任何已定义用例的结果都计入并判 `result_outside_eligible_scope`。
 - `rerun.requested_ids`：在 `layers.execution` 之内。
 - `pre_run.commands[].status`：不因忽略集合外结果行而改变；测试入口因集合外用例失败而非零退出时，门禁照旧为 `pre_run_failed`。
-- `scope`（按模块限定范围）：照旧输出其自身的计算结果。
+- `scope`（按模块限定范围）：照旧输出其自身的计算结果，可能为 `fallback-full`（如 `shared_config_changed`）而 `layers.expansion.level` 为 `"none"` 或 `"module"`；分层开启时实际执行的范围以 `layers` 为准。
 - `report_path`：提案级为 `logos/resources/verify/acceptance-report.md`，发布级为 `logos/resources/verify/release/acceptance-report.md`。
 
 发布级验收对全部不带 `[manual]` 的 UT/ST 严格判定跳过：平台跳过列入 `platform_skipped_cases`，其余 skip 列入 `tier_mismatch_cases` 并使 `gate.reason` 为 `case_tier_mismatch`；发布级不输出 `unclassified_skipped_cases` 警告。
@@ -4395,7 +4395,8 @@ openlogos accept --env <id|alias> --deploy <deploy_id> --case <ID>[,<ID>…] --r
 |---|---|
 | `runner_must_select_files` | 本次写入成功（`changed: true`） |
 | `main_path_empty` | 主链路用例为 0 条 |
-| `active_change_next_verify_full` | `changed: true`、有活跃提案，且写入之后 `logos/logos.config.json` 中影响验收的内容与该提案起点相比确有差异（与 verify 判断共享验收配置变化的同一比较）：该提案此后的验收会扩大到全量（在提案内提交这次改动也一样）。写入之后的内容与提案起点相同时不出现，即使 `changed` 为 `true` |
+
+0.16.33 起 `enable` 的 `hints` 不再出现 `active_change_next_verify_full`：验收配置变化不再使分层验收扩大到全量，在活跃提案中开启时开关写入造成的配置差异本身不会触发全量（提案声明要求全量等其他原因照常生效）。
 
 ### `openlogos layered disable --format json`
 
@@ -4415,7 +4416,7 @@ openlogos accept --env <id|alias> --deploy <deploy_id> --case <ID>[,<ID>…] --r
 }
 ```
 
-`hints` 取值：`layered_narrowing_off`（`changed: true`：分层收窄已关闭，提案级验收恢复为项目原有的验收范围）；`active_change_next_verify_full`（条件与 `enable` 相同：`changed: true`、有活跃提案，且写入之后的验收配置与该提案起点相比确有差异；关闭使配置回到提案起点的内容时不出现）。`changed: false` 时为空数组。
+`hints` 取值：`layered_narrowing_off`（`changed: true`：分层收窄已关闭，提案级验收恢复为项目原有的验收范围）；`active_change_next_verify_full`（以下条件同时成立时出现：`changed: true`；有活跃提案；写入之后 `logos/logos.config.json` 中影响验收的内容与该提案起点相比确有差异，与 verify 判断共享验收配置变化的同一比较；项目的按模块限定范围已启用。含义：关闭后走未分层的验收，该提案此后的验收会因验收配置变化回落到全量。关闭使配置回到提案起点的内容时不出现；未启用按模块限定范围的项目不出现）。`changed: false` 时为空数组。
 
 `layered_narrowing_off` 不表示全量：关闭后 verify 按项目既有规则确定范围，配置了按模块限定范围的项目仍按模块执行。消费方展示时不得写成「回到全量」。
 
@@ -4459,3 +4460,98 @@ openlogos accept --env <id|alias> --deploy <deploy_id> --case <ID>[,<ID>…] --r
 - 入口是否收窄只看 `last_run.result`；遇到未知的 `reason` 取值时按无法判断展示。
 - 遇到未知的就绪问题 `code` 时，按其 `severity` 处理。
 - `detail` 与 `hints` 对应的文字只供展示，不作为判断依据。
+
+## verify 共享路径的覆盖声明（shared-path-declared-coverage）
+
+> 规则权威见功能规格 §2.114。0.16.33 起生效。本节的字段与取值均为新增或在既有枚举上新增；既有字段不改名、不改类型。提案没有改动任何共享路径与验收配置时，`openlogos verify --format json` 的输出与 0.16.32 相同。
+
+### verify `data.layers` 的新增内容
+
+```jsonc
+{
+  "layers": {
+    "affected": {
+      "count": 9,
+      "ids": ["…"],
+      "scenarios": [
+        { "id": "S02", "sources": ["declared"] },
+        { "id": "S13", "sources": ["shared_path"] }        // 新增来源取值
+      ]
+    },
+    "expansion": { "level": "module", "modules": ["core"], "reasons": [ { "code": "assessment_unknown", "detail": "…" } ] },   // modules：本例 scope 因验收配置变化回落全量，分层仍按模块
+    "shared_paths": {                                        // 可选
+      "covered": [
+        { "file": "infra/router.toml", "scenarios": ["S13"] }
+      ],
+      "uncovered": [
+        { "file": "logos/logos.config.json", "kind": "verify_config", "detail": "logos/logos.config.json（verify）" },
+        { "file": "package-lock.json", "kind": "shared_path", "detail": "package-lock.json" }
+      ],
+      "unusable_declarations": [
+        { "path": "docs/**", "scenario": "S99", "reason": "scenario_not_found" }
+      ]
+    }
+  }
+}
+```
+
+| 字段 | 类型 | 必有 | 说明 |
+|---|---|---|---|
+| `layers.affected.scenarios[].sources` | string[] | 是 | 新增取值 `"shared_path"`：该场景因被改动的共享路径的覆盖声明而并入。数组内顺序为 `declared`、`delta`、`shared_path` |
+| `layers.expansion.modules` | string[] | 否 | 分层口径的模块范围（功能规格 §2.114.6），按模块登记顺序。只在 `level` 为 `"module"`、且它与 `scope` 自身的结果不同时出现（`scope.mode` 不是 `"module"`，或 `scope.modules` 与之不同）；二者相同时不出现，模块范围读 `scope.modules`，`layers.expansion` 与 0.16.32 相同 |
+| `layers.shared_paths` | object | 否 | 本次共享路径与验收配置改动的处理明细。三个数组都为空时不出现；没有活跃提案或提案起点不可用时不出现；扩大到全量（`shared_change_declared`）时照常给出 |
+| `layers.shared_paths.covered[]` | array | 是 | 有覆盖的改动文件：`{ file, scenarios }`，`scenarios` 为并入的场景编号（按编号数值升序）。按 `file` 字典序 |
+| `layers.shared_paths.uncovered[]` | array | 是 | 没有覆盖的改动文件：`{ file, kind, detail }`。`kind` 为 `"shared_path"`（命中共享路径而没有接得住的覆盖声明，`detail` 为路径）或 `"verify_config"`（共享验收配置按字段判断为相关变化或无法判断，含改动文件集合已取得、但读取该文件在提案起点的内容失败或超时；`detail` 的写法同 `scope.fallback_reason` 的 `shared_config_changed`）。按 `file` 字典序 |
+| `layers.shared_paths.unusable_declarations[]` | array | 是 | 被命中但接不住的覆盖声明：`{ path, scenario, reason }`。`path` 为声明它的条目的 glob；`reason` 为 `"scenario_not_found"`（没有该场景的测试用例文档）或 `"no_automated_cases"`（有文档但没有自动化用例）。按 `path`、`scenario` 字典序 |
+
+- 并入的场景用例计入 `layers.affected`、`layers.total` 与 `layers.execution`，按既有规则注入清单。
+- 切片 checkpoint 的响应同样输出上述内容。发布级验收不输出 `layers`。
+
+### `layers.expansion.reasons[].code` 的变化
+
+- `shared_path_changed` 不再产生（改动命中共享路径、验收配置相关字段变化都不再扩大到全量）。
+- 第 1 级（全量）的取值只剩 `no_active_change`、`base_ref_unavailable`、`shared_change_declared`；`module_scope_unavailable` 照旧。
+- 不新增原因代码。
+
+### `warnings` 新增取值
+
+| 警告码 | 何时出现 | 附加字段 |
+|---|---|---|
+| `layered_shared_change_unverified` | `layers.shared_paths.uncovered` 非空，且 `layers.expansion.level` 不是 `"full"`。含义：这些改动没有被针对性验证，由发布级验收覆盖 | `files`：`uncovered[].file` 的列表；`ids` 为空数组 |
+| `layered_coverage_declaration_unusable` | `layers.shared_paths.unusable_declarations` 非空 | `declarations`：同 `unusable_declarations`；`ids` 为空数组 |
+
+- 两个警告都不改变 `gate` 与退出码。
+- `layered_config_invalid` 的 `fields` 可出现条目级路径：`verify.layered.shared_paths[<i>]`、`verify.layered.shared_paths[<i>].path`、`verify.layered.shared_paths[<i>].covered_by`（`<i>` 为配置数组下标，从 0 起）。`shared_paths` 不是数组时仍为 `verify.layered.shared_paths`。
+
+### `openlogos layered status --format json` 的新增字段
+
+```jsonc
+"config": {
+  "enabled": true,
+  "main_path_max": 50,
+  "shared_paths": ["**/package-lock.json", "**/package.json", "infra/router.toml"],
+  "shared_paths_source": "config",
+  "shared_path_coverage": [                                  // 新增
+    { "path": "**/package.json", "covered_by": ["S01", "S13"] },
+    { "path": "infra/router.toml", "covered_by": ["S13"] }
+  ],
+  "invalid_fields": []
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `config.shared_path_coverage` | array | 恒输出。生效清单中带覆盖声明的条目，每项 `{ path, covered_by }`，按配置顺序；没有时为空数组。`status` 不检查声明的场景是否存在 |
+| `config.shared_paths` | string[] | 含义不变：生效的共享路径（对象条目取其 `path`）。逐项校验后被丢弃的条目不在其中 |
+| `config.shared_paths_source` | string | `shared_paths` 是数组时为 `"config"`（即使有条目被丢弃）；不是数组或未配置时为 `"default"` |
+| `config.invalid_fields` | string[] | 可出现上述条目级路径；就绪问题清单照旧为每个非法字段给出一项 `severity="notice"`、`code="layered_field_invalid"` |
+
+### schema
+
+`spec/schema/verify.schema.json` 中 `layers.affected.scenarios[].sources` 的枚举新增 `"shared_path"`；`layers.shared_paths` 与 `layers.expansion.modules` 是可选属性（`layers` 与 `expansion` 已允许附加属性）。schema 文件随代码实现更新，不经本 delta 合并，沿用 layered-verification 的先例；扩大原因的枚举保留 `shared_path_changed`，以便校验旧记录。
+
+### 消费方约定
+
+- 展示验收范围时，把 `layers.shared_paths.uncovered` 作为「未被针对性验证的改动」展示，不并入通过或失败；`covered` 可与受影响场景一起展示。
+- 0.16.33 之前的输出没有 `layers.shared_paths`、`layers.expansion.modules` 与 `config.shared_path_coverage`，按不存在处理。
+- 判断「是否扩大到全量」只读 `layers.expansion.level`，不依赖某个原因代码是否出现。

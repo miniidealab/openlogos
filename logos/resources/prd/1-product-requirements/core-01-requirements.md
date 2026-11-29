@@ -5336,3 +5336,142 @@ openlogos-phase 在读取 `logos/logos.config.json` 之前收敛工作目录：`
 - 场景：`core-S13-verify-results.md`「S13 分层验收的开启与自检（layered-status-enable）」、`core-S09-change-management.md`「S09 分层验收开关命令受限（layered-status-enable）」。
 - 规范：`spec/cli-json-output.md`「`openlogos layered` 命令组」、`spec/test-results.md`「分层验收的开启与自检」、`spec/pretooluse-guard.md`「分层验收开关命令受限」、`spec/cursor-plugin.md` §8、`spec/agents-md.md`「分层验收开关的生成指令」。
 - 测试：`core-S13-test-cases.md`（UT-S13-345～369、ST-S13-65～74）、`core-S09-test-cases.md`（UT-S09-507～517）、`core-S08-test-cases.md`（UT-S08-97～100）；安装态 smoke：`core-smoke-test-cases.md`（SMOKE-core-385～392）。
+
+## S13 共享路径的覆盖声明验收补充（shared-path-declared-coverage）
+
+> 来源：用户在 0.16.32 部署后提出的优化（2026-11-28）：「在分层验收场景，改了共享文件，是否要将验收扩展到全量的这个逻辑，我觉得可以优化，只要有用例能覆盖这个共享文件就可以，全量的事情放到每天晚上的验收上去」；方案确认时进一步决定「没有指定场景的我们不覆盖，就跳过了，尽量少在提案里面跑全量」「配置的不用到全量，这个最烦，先去掉」。规则权威见功能规格 §2.114。本补充修订「S13 分层验收」中共享文件与验收配置改动的处理；未开启分层验收的项目不受影响。
+
+### 场景定义
+
+- **触发条件**：项目开启了分层验收，提案的改动涉及共享文件（依赖清单、锁文件、公共配置等 `verify.layered.shared_paths` 所列路径）或验收配置（`logos/logos.config.json`、`logos/logos-project.yaml`）。此前：
+  - 改动一旦命中共享路径，或验收配置的相关字段有变化，提案级验收就扩大到全部用例，分层收窄失效；
+  - 项目知道某个共享文件由哪些场景覆盖，但没有地方写下来；
+  - 提案编写指引要求依赖或配置改动一律声明共享改动，照此立案的依赖升级总是全量；
+  - 在活跃提案中开启分层，该提案的验收反而扩大到全量。
+- **用户价值**：
+  - 提案级验收不再因为改了共享文件或验收配置而回到全量。
+  - 项目可以为共享路径声明覆盖它的场景，改动时只多跑这些场景。
+  - 没有声明的共享改动不被悄悄放过：输出与报告写明哪些改动没有被针对性验证。
+  - 作者仍可以明确要求某次提案级验收执行全部用例。
+- **优先级**：P2
+- **主路径**：项目在 `verify.layered.shared_paths` 中为共享路径写上覆盖场景 → 提案改动该路径下的文件 → `openlogos verify` 把声明的场景并入验收集合并执行，不扩大到全量 → 输出与报告列出被覆盖的文件与并入的场景 → 全量由发布级验收（`openlogos verify --release`）按日或发布前执行。
+
+### 定义
+
+| 概念 | 定义 |
+|---|---|
+| 共享路径 | `verify.layered.shared_paths` 的生效清单所匹配的文件 |
+| 覆盖声明 | 共享路径条目上的 `covered_by`：改动该路径时应执行的场景 |
+| 接得住 | 声明的场景在工作区测试规格中有测试用例文档，且至少有一条自动化（不带 `[manual]`）的 UT/ST |
+| 有覆盖 | 改动文件匹配到的条目中，至少有一个接得住的覆盖场景 |
+| 没有覆盖 | 改动文件命中共享路径但没有任何接得住的覆盖场景；或验收配置的相关字段有变化 |
+| 验收配置 | `logos/logos.config.json`、`logos/logos-project.yaml`；「相关字段」按功能规格 §2.96.3.1 |
+| 既有基础集合 | 本提案用例 ∪ 提案声明与 delta 触及的受影响场景的用例 ∪ 主链路用例 |
+| 要求全量 | 提案「受影响场景」段写 `shared_change: true` |
+
+### 验收条件
+
+#### AC-SHARED-COV-01：共享路径条目可以带覆盖声明
+- **GIVEN** 分层开启的项目，`verify.layered.shared_paths` 中既有字符串条目，也有 `{ path, covered_by }` 形态的条目
+- **WHEN** 执行 `openlogos layered status --format json`
+- **THEN** 生效的共享路径清单包含全部合法条目的路径；带覆盖声明的条目另行列出其路径与覆盖场景；没有非法字段
+
+#### AC-SHARED-COV-02：条目逐项校验，写错的条目不影响其他条目
+- **GIVEN** `shared_paths` 中一个条目的 `covered_by` 写错，另一个条目为自定义路径声明了场景 S13，提案只改后一个路径下的文件，S13 没有其他入选来源
+- **WHEN** 执行 `openlogos verify --format json`
+- **THEN** S13 的自动化用例被执行；警告 `layered_config_invalid` 指出写错条目的位置；写错条目的路径仍作为没有覆盖声明的共享路径保留。`path` 不合法的条目被丢弃并同样被指出。`shared_paths` 不是数组时使用缺省清单
+
+#### AC-SHARED-COV-03：没有覆盖声明的共享改动不扩大到全量，并被写明
+- **GIVEN** 分层开启、声明可用的提案，改动了一个命中共享路径、没有覆盖声明的文件（如缺省清单中的 `package.json`）
+- **WHEN** 执行 `openlogos verify --format json`
+- **THEN** 扩大级别为未扩大，验收集合为既有基础集合，不并入额外用例；警告 `layered_shared_change_unverified` 列出该文件；`layers.shared_paths.uncovered` 含该文件；验收报告写明该改动没有被针对性验证、由发布级验收覆盖；门禁结论与退出码不因警告改变
+
+#### AC-SHARED-COV-04：有覆盖声明时并入声明的场景并执行
+- **GIVEN** 共享路径条目声明由场景 SXX 覆盖，SXX 不在既有基础集合中；提案改动了该路径下的文件
+- **WHEN** 执行 `openlogos verify --format json`
+- **THEN** 扩大级别为未扩大；SXX 的全部自动化用例进入验收集合并被执行；`layers.affected.scenarios` 中 SXX 的来源含 `shared_path`；`layers.shared_paths.covered` 含该文件与 SXX；没有 `layered_shared_change_unverified` 警告
+
+#### AC-SHARED-COV-05：同一文件同时匹配带声明与不带声明的条目
+- **GIVEN** 一个改动文件同时匹配一个带覆盖声明的条目与一个不带声明的条目
+- **WHEN** 执行 `openlogos verify`
+- **THEN** 按有覆盖处理：声明的场景并入，不为该文件给出未验证警告
+
+#### AC-SHARED-COV-06：多个改动文件各自判断
+- **GIVEN** 提案同时改动一个有覆盖的共享文件与一个没有覆盖的共享文件
+- **WHEN** 执行 `openlogos verify`
+- **THEN** 前者的覆盖场景并入并执行；后者列入未验证警告；整体不扩大到全量
+
+#### AC-SHARED-COV-07：声明接不住时按没有覆盖处理
+- **GIVEN** 条目声明的场景不存在，或存在但没有任何自动化用例
+- **WHEN** 提案改动该路径下的文件并执行 `openlogos verify`
+- **THEN** 不扩大到全量；警告 `layered_coverage_declaration_unusable` 指明是哪个条目、哪个场景与原因；该文件若因此没有任何接得住的场景，列入未验证警告；同一条目上其余接得住的场景照常并入
+
+#### AC-SHARED-COV-08：验收配置的相关字段变化不扩大到全量
+- **GIVEN** 提案改动了 `logos/logos.config.json` 或 `logos/logos-project.yaml` 的相关字段（如测试命令、模块划分），这两份文件没有被 `shared_paths` 列出
+- **WHEN** 执行 `openlogos verify --format json`
+- **THEN** 不扩大到全量；该文件列入未验证警告，种类为验收配置，并写明文件与字段。只有无关字段变化时不扩大、不警告。改动文件已经取得、只是读不到该文件在提案起点的内容时，同样只列入警告并写明读取失败；取不到提案起点或改动文件清单时按 AC-SHARED-COV-10 全量
+
+#### AC-SHARED-COV-09：验收配置文件被 `shared_paths` 列出时与其他共享路径同样处理
+- **GIVEN** `shared_paths` 中列出了 `logos/logos.config.json`
+- **WHEN** 提案改动该文件（任何字段）并执行 `openlogos verify`
+- **THEN** 带覆盖声明时并入声明的场景；不带时列入未验证警告；都不扩大到全量
+
+#### AC-SHARED-COV-10：仍然扩大到全量的三类情形
+- **GIVEN** 分层开启的项目
+- **WHEN** 没有活跃提案，或提案起点不可用，或提案声明 `shared_change: true`
+- **THEN** 提案级验收执行全部自动化用例，原因分别为 `no_active_change`、`base_ref_unavailable`、`shared_change_declared`；不给出未验证警告
+
+#### AC-SHARED-COV-11：常规依赖升级与作者要求全量各有填报规则
+- **GIVEN** 项目的依赖清单由场景 S13 覆盖；同一提案只升级依赖
+- **WHEN** 按提案编写指引填写 `shared_change: false` 后验收；再把它改为 `true` 后验收
+- **THEN** 前者执行 S13 与既有基础集合；后者执行全部用例。`openlogos change` 脚手架对 `shared_change` 的注释、change-writer 的填报规则与规范文字一致：`true` 表示作者要求全量，依赖与构建、运行、测试配置的改动不必因此写 `true`
+
+#### AC-SHARED-COV-12：评估不可用的提案不被共享改动拖回全量
+- **GIVEN** 多模块项目，模块 A、B 都声明了路径；提案属于 A，声明 `assessment: unknown`、`shared_change: false`
+- **WHEN** 依次验收三种改动：① 只改模块 A 的普通文件；② 另改验收配置的测试命令，或另改一个没有覆盖声明、未归属任何模块的共享文件；③ 另改一个未归属任何模块、覆盖声明指向模块 B 某场景的共享文件，该场景至少有一条自动化用例不在 ① 的集合中
+- **THEN** 三次的扩大级别都是按模块；② 的执行集合与 ① 相同并多一条未验证警告；③ 的执行集合等于 ① 的集合与该场景自动化用例的并集，模块 B 其余用例不执行
+
+#### AC-SHARED-COV-13：其余使模块范围不可用的原因照旧
+- **GIVEN** AC-SHARED-COV-12 的项目与提案
+- **WHEN** 另改一个未归属任何模块、也不命中共享路径的文件；或项目未启用按模块限定范围
+- **THEN** 扩大到全量，原因含 `module_scope_unavailable`
+
+#### AC-SHARED-COV-14：在活跃提案中开启分层，开关的变化本身不触发全量
+- **GIVEN** 分层未开启的项目中已有活跃提案
+- **WHEN** 执行 `openlogos layered enable`，随后执行 `openlogos verify`
+- **THEN** 开启命令不再给出「下一次验收会扩大到全量」的提示；开关写入造成的配置差异本身不作为扩大到全量的原因——这是本条唯一的普遍保证。该差异在输出中如何记录、是否给出未验证警告，与其他验收配置改动相同，按 AC-SHARED-COV-03、08、09、10 处理：配置文件没有被共享路径匹配时记为没有覆盖；被带覆盖声明的共享路径匹配时记为有覆盖并并入声明的场景，不给出未验证警告；提案起点不可用时全量且没有明细；提案声明 `shared_change: true` 时全量且不给出未验证警告。提案声明可用、`shared_change: false`、提案起点可用，且测试入口按清单执行并返回集合内结果时，该次验收未扩大到全量，`openlogos layered status` 报告已收窄
+
+#### AC-SHARED-COV-15：关闭分层后仍会回落全量时保留提示
+- **GIVEN** 已启用按模块限定范围的多模块项目，提案起点时分层已开启
+- **WHEN** 在活跃提案中执行 `openlogos layered disable`，随后执行 `openlogos verify`
+- **THEN** 关闭命令给出提示 `active_change_next_verify_full`；该次验收按未分层的规则因验收配置变化回落到全量。未启用按模块限定范围的项目、没有活跃提案、或关闭后配置与提案起点相同时，不给这条提示
+
+#### AC-SHARED-COV-16：提案没有改动共享路径与验收配置时输出不变
+- **GIVEN** 分层开启的提案，改动不涉及共享路径与验收配置
+- **WHEN** 执行 `openlogos verify --format json`
+- **THEN** 输出中没有 `layers.shared_paths`，没有本补充新增的警告，受影响场景的来源只有 `declared`、`delta`；验收报告没有「共享路径改动」一段
+
+#### AC-SHARED-COV-17：切片 checkpoint 与发布级验收
+- **GIVEN** 分层开启的多切片提案，改动了有覆盖声明的共享文件
+- **WHEN** 执行 `baseline` 范围的切片 checkpoint、`owned` 范围的切片 checkpoint、发布级验收
+- **THEN** `baseline` 范围的基线部分包含覆盖场景的用例；`owned` 范围不变；发布级验收不读取共享路径与覆盖声明，执行全部用例
+
+#### AC-SHARED-COV-18：进入本机全局安装态
+- **GIVEN** 本提案的代码已验收通过
+- **WHEN** 以 0.16.33 部署到本机测试环境
+- **THEN** 全局 `openlogos --version` 为 0.16.33；全局 CLI 在一次性项目中表现出 AC-SHARED-COV-03、04、07、08、10 的行为，`openlogos layered status` 显示覆盖声明
+
+### 非目标
+
+- 不按运行时覆盖率自动推导「文件 → 用例」。
+- 不提供调度：按日执行发布级验收由 CI 或宿主负责。
+- 不把「该提交有发布级通过结论」设为环境晋级的前置条件（另行提出）。
+- 不改未开启分层验收时按模块限定范围的回落规则。
+- 不为本仓的共享路径填写覆盖声明，不改本仓配置。
+
+### 已知限制
+
+- 没有覆盖的共享改动与验收配置改动，在提案级只由既有基础集合把关；回归要到下一次发布级验收才会被发现。发布级验收目前没有调度，也不是部署的前置条件。
+- 覆盖声明由人维护，写少了同样漏测。
+- 默认行为改变影响已开启分层验收的存量项目：升级到 0.16.33 后，不改配置，改动依赖清单、锁文件与验收配置也不再触发全量。
+- 0.16.32 及更早的 CLI 遇到对象形态的条目会丢弃整张自定义共享路径清单（缺省清单内的路径多跑，自定义路径少跑且没有提示）。使用对象形态条目要求参与该项目验收的 CLI 均不低于 0.16.33；回滚 CLI 之前先把对象条目改回字符串形态。
