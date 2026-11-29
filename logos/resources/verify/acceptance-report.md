@@ -7,10 +7,10 @@
 | Metric | Value |
 |--------|-------|
 | 级别 / Level | 提案级（分层）/ proposal (layered) |
-| Defined cases | 1324 |
+| Defined cases | 602 |
 | Manual cases (excluded) | 0 |
-| Executed cases | 1324 |
-| Passed | 1323 |
+| Executed cases | 602 |
+| Passed | 601 |
 | Failed | 0 |
 | Skipped | 1 |
 | Uncovered | 0 |
@@ -22,8 +22,8 @@
 
 - Mode: `final`
 - Attempted slice: `null`
-- Confirmed slices: `slice-01-shared-path-coverage-core`, `slice-02-layered-module-scope`, `slice-03-layered-command-follow-up`, `slice-04-shared-change-guidance-and-install`
-- Eligible tests: 1324
+- Confirmed slices: `slice-01-post-check-runtime-filter`, `slice-02-pre-upgrade-state-filter`, `slice-03-release-0-16-34-install`
+- Eligible tests: 602
 - Pending tests: 0
 - Final: true
 
@@ -35,13 +35,13 @@
 
 | 层 / Layer | 用例数 / Cases |
 |---|---|
-| 本提案用例 / Changed | 44 |
-| 受影响用例 / Affected | 1308 |
+| 本提案用例 / Changed | 13 |
+| 受影响用例 / Affected | 578 |
 | 主链路用例 / Main path | 33（上限 / limit 50） |
-| 合计（提案集合）/ Total | 1324 |
-| 本次执行集合 / Execution | 1324 |
+| 合计（提案集合）/ Total | 602 |
+| 本次执行集合 / Execution | 602 |
 
-- 受影响场景 / Affected scenarios：S09（declared）、S13（delta）、S32（declared）、S35（declared）
+- 受影响场景 / Affected scenarios：S09（declared、delta）
 - 声明状态 / Declaration：`usable`
 - 扩大级别 / Expansion：`none`
 - 集合外结果行数 / Results outside the set：0
