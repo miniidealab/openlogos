@@ -237,7 +237,7 @@ describe('S13 分层验收的开启与自检 — status 的配置、主链路与
     expect(d.cli_version).toBe(envelope.version);
     expect(d.managed_assets).toEqual({ ok: true, reason: null, paths: [], action: null, sync_stamp: 'current' });
     expect(d.config).toEqual({
-      enabled: false, main_path_max: 50, shared_paths: [...DEFAULT_LAYERED_SHARED_PATHS], shared_paths_source: 'default', invalid_fields: [],
+      enabled: false, main_path_max: 50, shared_paths: [...DEFAULT_LAYERED_SHARED_PATHS], shared_paths_source: 'default', shared_path_coverage: [], invalid_fields: [],
     });
     expect(d.main_path).toEqual({ count: 1, limit: 50, files: [S01], problems: [] });
     expect(d.last_run).toEqual({

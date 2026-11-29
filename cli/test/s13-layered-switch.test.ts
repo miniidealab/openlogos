@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import YAML from 'yaml';
 import { mainPathSection, table } from './golden/s13-layered-fixture.mjs';
 import {
   CONFIG, HISTORY_DIR, L, S01, SYNC_STAMP,
@@ -63,9 +64,10 @@ describe('S13 分层验收的开启与自检 — 就绪检查与 enable / disabl
   it('UT-S13-347: 子字段取值非法列为提示，不构成阻塞', () => {
     const root = lp({ layered: { enabled: 'yes', main_path_max: 0, shared_paths: ['/abs'] } });
     const st = layered(root, 'status');
-    const fields = ['verify.layered.enabled', 'verify.layered.main_path_max', 'verify.layered.shared_paths'];
+    // shared_paths 逐项校验（shared-path-declared-coverage）：不合法的条目被丢弃并指出条目位置，不回到缺省清单
+    const fields = ['verify.layered.enabled', 'verify.layered.main_path_max', 'verify.layered.shared_paths[0]'];
     expect(st.data.config.invalid_fields).toEqual(fields);
-    expect(st.data.config).toMatchObject({ enabled: false, main_path_max: 50, shared_paths_source: 'default' });
+    expect(st.data.config).toMatchObject({ enabled: false, main_path_max: 50, shared_paths: [], shared_paths_source: 'config', shared_path_coverage: [] });
     expect(st.data.readiness.ready).toBe(true);
     expect(st.data.readiness.items.map((i: any) => [i.severity, i.code, i.field])).toEqual(fields.map(f => ['notice', 'layered_field_invalid', f]));
 
@@ -336,43 +338,87 @@ describe('S13 分层验收的开启与自检 — 用法、提示与文本输出'
     expect(help.stdout).toContain('layered <sub>');
   });
 
-  it('UT-S13-365: 有活跃提案时的提示：只在写入后的验收配置与提案起点确有差异时给出', () => {
+  it('UT-S13-365: 有活跃提案时的提示按方向给出', () => {
     const HINT = 'active_change_next_verify_full';
-    // ① 有活跃提案，提案起点没有 verify.layered
+    /** 夹具 LP-mod：两个 launched 模块 core、web，各声明非空 paths（按模块限定范围已启用）。 */
+    const lpMod = (opts: LpOptions = {}): string => {
+      const r = lp(opts);
+      const yamlPath = join(r, 'logos/logos-project.yaml');
+      const doc = YAML.parse(readFileSync(yamlPath, 'utf8'));
+      doc.modules = [
+        { id: 'core', name: 'core', lifecycle: 'launched', paths: ['src/**'] },
+        { id: 'web', name: 'web', lifecycle: 'launched', paths: ['web/**'] },
+      ];
+      writeFileSync(yamlPath, YAML.stringify(doc));
+      return r;
+    };
+    const expectEnable = (data: any, label: string) => {
+      expect(data.changed, label).toBe(true);
+      expect(data.hints, label).toContain('runner_must_select_files');
+      expect(data.hints, label).not.toContain(HINT);
+    };
+    // ① LP（单模块，模块范围未启用），有活跃提案
     const a = lp();
     const slug = openProposalOnLp(a);
     const ea = layered(a, 'enable');
-    expect(ea.data).toMatchObject({ changed: true, active_change: slug });
-    expect(ea.data.hints).toContain(HINT);
-    expect(ea.data.hints).toContain('runner_must_select_files');
-    // 关闭后留下 { enabled: false }，与起点没有该键仍有差异
-    const da = layered(a, 'disable');
-    expect(da.data).toMatchObject({ changed: true, active_change: slug });
-    expect(da.data.hints).toEqual(['layered_narrowing_off', HINT]);
-
-    // ② 没有活跃提案
+    expect(ea.data.active_change).toBe(slug);
+    expectEnable(ea.data, '①');
+    expect(layered(a, 'disable').data.hints).toEqual(['layered_narrowing_off']);
+    // ② LP，没有活跃提案
     const b = lp();
     const eb = layered(b, 'enable');
     expect(eb.data.active_change).toBeNull();
-    expect(eb.data.hints).toContain('runner_must_select_files');
-    expect(eb.data.hints).not.toContain(HINT);
-    const db = layered(b, 'disable');
-    expect(db.data.active_change).toBeNull();
-    expect(db.data.hints).toEqual(['layered_narrowing_off']);
-
-    // ③ 提案起点显式为 { enabled: false }：往返两轮
-    const c = lp({ layered: { enabled: false } });
+    expectEnable(eb.data, '②');
+    expect(layered(b, 'disable').data.hints).toEqual(['layered_narrowing_off']);
+    // ③ LP-mod，提案起点已开启：关闭后与起点有差异 → 给出；再开启回到起点 → 不给
+    const c = lpMod({ layered: { enabled: true } });
     const slugC = openProposalOnLp(c);
-    for (let round = 1; round <= 2; round += 1) {
-      const en = layered(c, 'enable');
-      expect(en.data, `第 ${round} 轮 enable`).toMatchObject({ changed: true, active_change: slugC });
-      expect(en.data.hints, `第 ${round} 轮 enable`).toContain(HINT);
-      expect(en.data.hints, `第 ${round} 轮 enable`).toContain('runner_must_select_files');
-      const dis = layered(c, 'disable');
-      expect(dis.data, `第 ${round} 轮 disable`).toMatchObject({ changed: true, active_change: slugC });
-      // 写入之后的配置与提案起点相同：不给「下一次验收全量」
-      expect(dis.data.hints, `第 ${round} 轮 disable`).toEqual(['layered_narrowing_off']);
-    }
+    const dc = layered(c, 'disable');
+    expect(dc.data).toMatchObject({ changed: true, active_change: slugC });
+    expect(dc.data.hints).toEqual(['layered_narrowing_off', HINT]);
+    expectEnable(layered(c, 'enable').data, '③');
+    // ④ LP-mod，提案起点没有 verify.layered：关闭后留下 { enabled: false }，仍有差异 → 给出
+    const d = lpMod();
+    openProposalOnLp(d);
+    expectEnable(layered(d, 'enable').data, '④');
+    expect(layered(d, 'disable').data.hints).toEqual(['layered_narrowing_off', HINT]);
+    // ⑤ LP-mod，提案起点为 { enabled: false }：关闭使配置回到起点 → 不给
+    const e = lpMod({ layered: { enabled: false } });
+    openProposalOnLp(e);
+    expectEnable(layered(e, 'enable').data, '⑤');
+    expect(layered(e, 'disable').data.hints).toEqual(['layered_narrowing_off']);
+    // ⑥ LP-mod，已开启但没有活跃提案
+    const g = lpMod({ layered: { enabled: true } });
+    const dg = layered(g, 'disable');
+    expect(dg.data.active_change).toBeNull();
+    expect(dg.data.hints).toEqual(['layered_narrowing_off']);
+  });
+
+  it('UT-S13-389: layered status 显示覆盖声明与条目级非法字段', () => {
+    const shared = ['**/package-lock.json', { path: '**/package.json', covered_by: ['S01', 'S02'] }, { path: 'infra/**', covered_by: [] }, { path: 'docs/**', covered_by: ['S99'] }];
+    const root = lp({ layered: { shared_paths: shared } });
+    const st = layered(root, 'status');
+    expect(st.status, st.stderr).toBe(0);
+    expect(st.data.config.shared_paths).toEqual(['**/package-lock.json', '**/package.json', 'infra/**', 'docs/**']);
+    expect(st.data.config.shared_paths_source).toBe('config');
+    expect(st.data.config.shared_path_coverage).toEqual([
+      { path: '**/package.json', covered_by: ['S01', 'S02'] }, { path: 'docs/**', covered_by: ['S99'] },
+    ]);
+    expect(st.data.config.invalid_fields).toEqual(['verify.layered.shared_paths[2].covered_by']);
+    expect(st.data.readiness.ready).toBe(true);
+    expect(st.data.readiness.items.map((i: any) => [i.severity, i.code, i.field]))
+      .toContainEqual(['notice', 'layered_field_invalid', 'verify.layered.shared_paths[2].covered_by']);
+    // 未配置 shared_paths 时为空数组
+    expect(layered(lp(), 'status').data.config.shared_path_coverage).toEqual([]);
+    // 文本输出（zh）在共享路径清单中标出覆盖场景
+    const text = cli(root, ['layered', 'status']);
+    expect(text.status).toBe(0);
+    expect(text.stdout).toContain('**/package.json → 覆盖场景 S01、S02');
+    expect(text.stdout).toContain('docs/** → 覆盖场景 S99');
+    // 同一 glob 写了多条：每一行只标出它自己的覆盖场景（code-r1 F4）
+    const dup = lp({ layered: { shared_paths: [{ path: 'infra/**', covered_by: ['S01'] }, 'infra/**', { path: 'infra/**', covered_by: ['S02'] }] } });
+    const dupLines = cli(dup, ['layered', 'status']).stdout.split('\n').filter(l => l.trim().startsWith('- infra/**'));
+    expect(dupLines.map(l => l.trim())).toEqual(['- infra/** → 覆盖场景 S01', '- infra/**', '- infra/** → 覆盖场景 S02']);
   });
 
   it('UT-S13-366: 文本输出的措辞与语言', () => {

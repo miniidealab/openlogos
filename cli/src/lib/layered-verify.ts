@@ -4,7 +4,7 @@
  * 只读计算，单一事实源：verify 与切片状态派生共用这一份结果，不各自再算受影响用例。
  *   P = C ∪ A ∪ MP
  *   - C  本提案用例：经校验的测试变更集中的 UT/ST；
- *   - A  受影响用例：受影响场景 AS（声明中的已识别场景 ∪ 本提案 delta 触及的场景）的全部自动化 UT/ST；
+ *   - A  受影响用例：受影响场景 AS（声明中的已识别场景 ∪ 本提案 delta 触及的场景 ∪ 被改动共享路径声明的覆盖场景）的全部自动化 UT/ST；
  *   - MP 主链路用例：全部测试用例文档主链路小节的并集。
  * 扩大规则只扩大不缩小：全量（第 1 级）或按模块（第 2 级）。
  */
@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NormalizedLayeredConfig } from './verify-config.js';
 import {
-  SHARED_VERIFY_CONFIG_PATHS, compareSharedVerifyConfig, globToRegExp, sharedConfigOrder, moduleIdsOf, resolveProposalChangedFiles, testFileModule,
+  SHARED_VERIFY_CONFIG_PATHS, compareSharedVerifyConfig, globToRegExp, moduleIdsOf, resolveProposalChangedFiles, testFileModule,
   type GitRunner, type VerifyScopeData,
 } from './verify-scope.js';
 import { classifyRootRelativePath } from './impact-classify.js';
@@ -26,7 +26,17 @@ export type LayeredExpansionCode =
   | 'no_active_change' | 'base_ref_unavailable' | 'shared_path_changed' | 'shared_change_declared'
   | 'declaration_missing' | 'declaration_invalid' | 'assessment_unknown' | 'scenario_unknown'
   | 'module_scope_unavailable';
-export type LayeredScenarioSource = 'declared' | 'delta';
+export type LayeredScenarioSource = 'declared' | 'delta' | 'shared_path';
+
+/**
+ * 共享路径与验收配置改动的处理明细（功能规格 §2.114.2、§2.114.4、§2.114.7）。
+ * 三个数组都为空、没有活跃提案或提案起点不可用时，`layers.shared_paths` 整个键不出现。
+ */
+export interface LayeredSharedPathsData {
+  covered: Array<{ file: string; scenarios: string[] }>;
+  uncovered: Array<{ file: string; kind: 'shared_path' | 'verify_config'; detail: string }>;
+  unusable_declarations: Array<{ path: string; scenario: string; reason: 'scenario_not_found' | 'no_automated_cases' }>;
+}
 
 export interface LayeredIdSet { count: number; ids: string[] }
 
@@ -42,7 +52,10 @@ export interface VerifyLayersData {
   total: LayeredIdSet;
   execution: LayeredIdSet;
   declaration: { status: AffectedDeclarationStatus | 'none'; detail: string | null };
-  expansion: { level: LayeredExpansionLevel; reasons: Array<{ code: LayeredExpansionCode; detail: string }> };
+  /** `modules` 只在按模块、且分层口径的模块范围与 data.scope 自身结果不同时出现（§2.114.7）。 */
+  expansion: { level: LayeredExpansionLevel; modules?: string[]; reasons: Array<{ code: LayeredExpansionCode; detail: string }> };
+  /** 可选：本次共享路径与验收配置改动的处理明细（shared-path-declared-coverage）。 */
+  shared_paths?: LayeredSharedPathsData;
   outside_result_count: number;
 }
 
@@ -70,6 +83,11 @@ export interface LayeredPlanInput {
   scope: VerifyScopeData | null;
   /** §2.96 的范围内用例集 S = D_M ∪ C；scope.mode 不是 module 时为 null。 */
   scopeInScope: ReadonlySet<string> | null;
+  /**
+   * 分层口径的模块范围（§2.114.6）及其范围内用例集；与 §2.96 自身结果相同（或未启用）时省略，第 2 级取 scope / scopeInScope。
+   */
+  layeredScope?: VerifyScopeData | null;
+  layeredScopeInScope?: ReadonlySet<string> | null;
   git?: GitRunner;
 }
 
@@ -123,31 +141,54 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   const mainPathIds = mainPathRead.ids.filter(id => defined.has(id));
   const problems = mainPathRead.problems.map(p => ({ file: p.file, id: p.id, code: p.code }));
 
-  // —— 第 1 级：全量
+  // —— 第 1 级：全量（只剩没有活跃提案、提案起点不可用、提案声明要求全量三类）
+  const sharedDetail: LayeredSharedPathsData = { covered: [], uncovered: [], unusable_declarations: [] };
+  const sharedScenarioIds = new Set<string>();
+  const byScenarioNumber = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1)) || a.localeCompare(b);
   const base = resolveProposalChangedFiles(root, input.git);
   const hasProposal = base.ok || base.code !== 'no_active_change';
   if (!hasProposal) reasons.push({ code: 'no_active_change', detail: '没有活跃提案' });
   else if (!base.ok) reasons.push({ code: 'base_ref_unavailable', detail: `${base.code}：${base.detail}` });
   else {
-    const sharedRes = config.sharedPaths.map(globToRegExp);
-    // 共享路径命中按路径点名；两个共享验收配置文件按字段判断（§2.96.3.1，与模块范围同一判断），
-    // 被 shared_paths 显式列出时改按路径命中。配置文件未命中只是 detail 中没有它，不影响其他文件的原因。
-    const hits: Array<{ file: string; detail: string }> = [];
+    // 共享路径与验收配置改动不再扩大到全量（§2.114.2、§2.114.4）：逐个改动文件判断有没有覆盖。
+    const entries = config.sharedPathEntries.map(entry => ({ ...entry, re: globToRegExp(entry.path) }));
+    const unusableSeen = new Set<string>();
+    const scenarioState = (id: string): 'ok' | 'scenario_not_found' | 'no_automated_cases' => {
+      const owned = docs.filter(doc => doc.scenario === id);
+      if (owned.length === 0) return 'scenario_not_found';
+      return owned.some(doc => doc.ids.length > 0) ? 'ok' : 'no_automated_cases';
+    };
     for (const file of base.files) {
       if (classifyRootRelativePath(file) === 'lifecycle') continue;
-      if (sharedRes.some(re => re.test(file))) { hits.push({ file, detail: file }); continue; }
-      if (!SHARED_VERIFY_CONFIG_PATHS.includes(file)) continue;
-      const verdict = compareSharedVerifyConfig(root, base.baseRef, file, input.git);
-      if (verdict.kind === 'related') hits.push({ file, detail: verdict.detail });
+      const matched = entries.filter(entry => entry.re.test(file));
+      if (matched.length === 0) {
+        // 没有被 shared_paths 匹配的两份共享验收配置文件按字段判断（§2.96.3.1）：相关变化或无法判断只记为没有覆盖
+        if (!SHARED_VERIFY_CONFIG_PATHS.includes(file)) continue;
+        const verdict = compareSharedVerifyConfig(root, base.baseRef, file, input.git);
+        if (verdict.kind === 'related') sharedDetail.uncovered.push({ file, kind: 'verify_config', detail: verdict.detail });
+        continue;
+      }
+      const good = new Set<string>();
+      for (const entry of matched) {
+        for (const scenario of entry.coveredBy) {
+          const state = scenarioState(scenario);
+          if (state === 'ok') { good.add(scenario); continue; }
+          const key = `${entry.path}\u0000${scenario}`;
+          if (unusableSeen.has(key)) continue;
+          unusableSeen.add(key);
+          sharedDetail.unusable_declarations.push({ path: entry.path, scenario, reason: state });
+        }
+      }
+      if (good.size > 0) {
+        const list = Array.from(good).sort(byScenarioNumber);
+        sharedDetail.covered.push({ file, scenarios: list });
+        for (const scenario of list) sharedScenarioIds.add(scenario);
+      } else sharedDetail.uncovered.push({ file, kind: 'shared_path', detail: file });
     }
-    if (hits.length > 0) {
-      // 先按规定顺序列出命中的两份共享验收配置（logos.config.json 在前），再按路径顺序列出其余共享文件。
-      // 两条规则不能混在同一个比较函数里：夹在两份配置的路径之间的文件（如 logos/logos-shared/…）会让先后关系不一致。
-      const isConfig = (file: string) => SHARED_VERIFY_CONFIG_PATHS.includes(file);
-      const configs = hits.filter(h => isConfig(h.file)).sort((a, b) => sharedConfigOrder(a.file) - sharedConfigOrder(b.file));
-      const others = hits.filter(h => !isConfig(h.file)).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-      reasons.push({ code: 'shared_path_changed', detail: [...configs, ...others].map(h => h.detail).join('、') });
-    }
+    const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    sharedDetail.covered.sort((a, b) => byText(a.file, b.file));
+    sharedDetail.uncovered.sort((a, b) => byText(a.file, b.file));
+    sharedDetail.unusable_declarations.sort((a, b) => byText(a.path, b.path) || byText(a.scenario, b.scenario));
   }
 
   // —— 声明、受影响场景 AS、本提案用例 C
@@ -162,9 +203,11 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   // 测试变更集只读取一次：既决定本提案用例 C，也决定测试用例文档的 delta 触及按内容还是按文件名判断（§2.109.5）
   const strictSet = hasProposal ? readStrictSkipSet(root) : null;
   for (const id of proposalDir ? layeredDeltaTouchedScenarioIds(root, proposalDir, strictSet?.state ?? 'unmerged') : []) addSource(id, 'delta');
+  // 被改动的共享路径声明的、接得住的覆盖场景（§2.114.3）
+  for (const id of sharedScenarioIds) addSource(id, 'shared_path');
   const scenarios = Array.from(sources.keys())
-    .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)) || a.localeCompare(b))
-    .map(id => ({ id, sources: (['declared', 'delta'] as const).filter(s => sources.get(id)!.has(s)) }));
+    .sort(byScenarioNumber)
+    .map(id => ({ id, sources: (['declared', 'delta', 'shared_path'] as const).filter(s => sources.get(id)!.has(s)) }));
   const scenarioCases = docs.filter(doc => doc.scenario !== null && sources.has(doc.scenario)).flatMap(doc => doc.ids);
 
   const changedIds = strictSet ? Array.from(strictSet.ids).filter(id => defined.has(id)) : [];
@@ -192,7 +235,10 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
       reasons.push({ code: 'scenario_unknown', detail: declarationDetail });
     }
   }
-  const moduleScopeUsable = scope !== null && scope.mode === 'module' && scopeInScope !== null;
+  // 第 2 级取分层口径的模块范围（§2.114.6）：验收配置变化与命中共享路径的未归属文件不再使它回落
+  const levelScope = input.layeredScope !== undefined ? input.layeredScope : scope;
+  const levelInScope = input.layeredScope !== undefined ? (input.layeredScopeInScope ?? null) : scopeInScope;
+  const moduleScopeUsable = levelScope !== null && levelScope.mode === 'module' && levelInScope !== null;
   let level: LayeredExpansionLevel = 'none';
   if (fullByLevelOne) level = 'full';
   else if (moduleLevel) {
@@ -201,7 +247,7 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
       level = 'full';
       reasons.push({
         code: 'module_scope_unavailable',
-        detail: scope === null ? '按模块限定范围未启用' : `按模块限定范围为 ${scope.mode}${scope.fallback_reason ? `（${scope.fallback_reason.code}）` : ''}`,
+        detail: levelScope === null ? '按模块限定范围未启用' : `按模块限定范围为 ${levelScope.mode}${levelScope.fallback_reason ? `（${levelScope.fallback_reason.code}）` : ''}`,
       });
     }
   }
@@ -214,7 +260,7 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     totalIds = [...input.definedIds];
   } else {
     affectedIds = level === 'module'
-      ? [...input.definedIds.filter(id => scopeInScope!.has(id) && AUTOMATED_RE.test(id)), ...scenarioCases]
+      ? [...input.definedIds.filter(id => levelInScope!.has(id) && AUTOMATED_RE.test(id)), ...scenarioCases]
       : scenarioCases;
     totalIds = [...changedIds, ...affectedIds, ...mainPathIds];
   }
@@ -225,7 +271,7 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   if (scope !== null) {
     if (level === 'full' || scope.mode === 'all') commandModules = [...moduleIds];
     else {
-      const wanted = new Set<string>(level === 'module' ? scope.modules : []);
+      const wanted = new Set<string>(level === 'module' ? levelScope!.modules : []);
       let global = false;
       const totalSet = new Set(total.ids);
       const mainPathSet = new Set(mainPathIds);
@@ -253,7 +299,13 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
       total,
       execution: { count: total.count, ids: [...total.ids] },
       declaration: { status: declaration ? declaration.status : 'none', detail: declarationDetail },
-      expansion: { level, reasons },
+      expansion: {
+        level,
+        ...(level === 'module' && levelScope && (scope?.mode !== 'module' || scope.modules.join('\u0000') !== levelScope.modules.join('\u0000'))
+          ? { modules: [...levelScope.modules] } : {}),
+        reasons,
+      },
+      ...(sharedDetail.covered.length + sharedDetail.uncovered.length + sharedDetail.unusable_declarations.length > 0 ? { shared_paths: sharedDetail } : {}),
       outside_result_count: 0,
     },
     total: total.ids,
@@ -282,6 +334,17 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
   md += `- 扩大级别 / Expansion：\`${layers.expansion.level}\`\n`;
   for (const reason of layers.expansion.reasons) md += `  - \`${reason.code}\`：${cell(reason.detail)}\n`;
   md += `- 集合外结果行数 / Results outside the set：${layers.outside_result_count}\n\n`;
+  if (layers.shared_paths) {
+    const sp = layers.shared_paths;
+    md += '### 共享路径改动 / Shared Path Changes\n\n';
+    for (const item of sp.covered) md += `- 有覆盖 / covered：\`${cell(item.file)}\` → ${item.scenarios.join('、')}\n`;
+    if (sp.uncovered.length > 0) {
+      md += '- 没有被针对性验证，由发布级验收覆盖 / not specifically verified; covered by the release-level run：\n';
+      for (const item of sp.uncovered) md += `  - \`${cell(item.file)}\`（\`${item.kind}\`）${item.detail !== item.file ? `：${cell(item.detail)}` : ''}\n`;
+    }
+    for (const item of sp.unusable_declarations) md += `- 不可用的覆盖声明 / unusable declaration：\`${cell(item.path)}\` → ${item.scenario}（\`${item.reason}\`）\n`;
+    md += '\n';
+  }
   if (gateReason === 'main_path_invalid') {
     md += '### 主链路小节结构错误 / Main Path Section Invalid\n\n- Reason: `main_path_invalid`；本次未执行任何预跑命令 / no pre-run command was executed\n';
     for (const p of layers.main_path.problems) md += `- ${p.file}：\`${p.code}\`${p.id ? `（${p.id}）` : ''}\n`;

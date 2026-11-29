@@ -101,6 +101,11 @@ function failureDetail(base: string, r: GitRunResult): string {
 export interface ResolveVerifyScopeOptions {
   all?: boolean;
   git?: GitRunner;
+  /**
+   * 分层口径的模块范围（功能规格 §2.114.6）：两份共享验收配置文件不参与（不做字段比较、不产生 shared_config_changed）；
+   * 命中这些共享路径 glob、又归不到任何模块的文件不计入未归属文件。其余规则与 §2.96.3 相同。不传时为 §2.96 自身的计算。
+   */
+  layeredSharedPaths?: readonly string[];
 }
 
 /** 模块 id 按长度降序，供 `<module>-` 前缀最长匹配。 */
@@ -432,10 +437,14 @@ export function resolveVerifyScope(root: string, opts: ResolveVerifyScopeOptions
   }
 
   const matchers = modules.map(m => ({ id: m.id, res: (m.paths ?? []).filter(isValidModulePath).map(globToRegExp) }));
+  const layered = opts.layeredSharedPaths !== undefined;
+  const layeredShared = (opts.layeredSharedPaths ?? []).map(globToRegExp);
   const sharedChanged: SharedConfigVerdict[] = [];
   const unmapped: string[] = [];
   for (const file of changed.files) {
     if (classifyRootRelativePath(file) === 'lifecycle') continue;
+    // 分层口径：验收配置的变化只记入警告（§2.114.4），不使模块范围回落
+    if (layered && SHARED_VERIFY_CONFIG_PATHS.includes(file)) continue;
     if (SHARED_VERIFY_CONFIG_PATHS.includes(file)) {
       // 按字段判断（§2.96.3.1）：相关变化或无法判断 → 回落；只有无关变化 → 该文件不参与后续分类
       const verdict = compareSharedVerifyConfig(root, changed.baseRef, file, git);
@@ -447,7 +456,11 @@ export function resolveVerifyScope(root: string, opts: ResolveVerifyScopeOptions
       if (mod) { addReason(mod, 'spec', file); continue; }
     }
     const hits = matchers.filter(m => m.res.some(re => re.test(file))).map(m => m.id);
-    if (hits.length === 0) { unmapped.push(file); continue; }
+    if (hits.length === 0) {
+      // 分层口径：命中共享路径而归不到模块的文件由覆盖声明或警告处理（§2.114.2），不计入未归属文件
+      if (!(layered && layeredShared.some(re => re.test(file)))) unmapped.push(file);
+      continue;
+    }
     for (const id of hits) addReason(id, 'path', file);
   }
   if (sharedChanged.length > 0) {

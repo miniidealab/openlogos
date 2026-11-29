@@ -69,9 +69,14 @@ export interface NormalizedLayeredConfig {
   mainPathMax: number;
   /** 生效的共享路径 glob：配置值替换缺省清单（可以为空数组）。 */
   sharedPaths: string[];
+  /** 生效的共享路径条目及其覆盖声明（§2.114.1），与 `sharedPaths` 一一对应；没有声明时 `coveredBy` 为空数组。 */
+  sharedPathEntries: LayeredSharedPathEntry[];
   /** 取值非法、已按缺省值处理的字段路径（如 `verify.layered.main_path_max`）。 */
   invalid: string[];
 }
+
+/** 共享路径条目：glob 与覆盖它的场景编号（shared-path-declared-coverage）。 */
+export interface LayeredSharedPathEntry { path: string; coveredBy: string[] }
 
 export const DEFAULT_LAYERED_ENABLED = false;
 export const DEFAULT_LAYERED_MAIN_PATH_MAX = 50;
@@ -88,10 +93,18 @@ function isValidSharedGlob(entry: unknown): entry is string {
   return !entry.split('/').some(seg => seg === '..');
 }
 
+/** `covered_by` 合法性（§2.114.1）：非空数组，每项是场景编号（`S` 加数字），不重复。 */
+function isValidCoveredBy(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  if (!value.every(item => typeof item === 'string' && /^S[0-9]+$/.test(item))) return false;
+  return new Set(value).size === value.length;
+}
+
 /** 读取并归一化 `verify.layered`：整个对象可省略；非法项按缺省值处理并记录字段路径。 */
 export function normalizeLayeredConfig(raw: unknown): NormalizedLayeredConfig {
   const out: NormalizedLayeredConfig = {
-    enabled: DEFAULT_LAYERED_ENABLED, mainPathMax: DEFAULT_LAYERED_MAIN_PATH_MAX, sharedPaths: [...DEFAULT_LAYERED_SHARED_PATHS], invalid: [],
+    enabled: DEFAULT_LAYERED_ENABLED, mainPathMax: DEFAULT_LAYERED_MAIN_PATH_MAX, sharedPaths: [...DEFAULT_LAYERED_SHARED_PATHS],
+    sharedPathEntries: DEFAULT_LAYERED_SHARED_PATHS.map(path => ({ path, coveredBy: [] })), invalid: [],
   };
   if (raw === undefined) return out;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -108,8 +121,31 @@ export function normalizeLayeredConfig(raw: unknown): NormalizedLayeredConfig {
     else out.invalid.push('verify.layered.main_path_max');
   }
   if (record.shared_paths !== undefined) {
-    if (Array.isArray(record.shared_paths) && record.shared_paths.every(isValidSharedGlob)) out.sharedPaths = [...record.shared_paths];
-    else out.invalid.push('verify.layered.shared_paths');
+    if (!Array.isArray(record.shared_paths)) out.invalid.push('verify.layered.shared_paths');
+    else {
+      // 逐项校验（§2.114.1）：一个条目写错不影响其他条目；数组即来源为 config，哪怕全部被丢弃。
+      const entries: LayeredSharedPathEntry[] = [];
+      record.shared_paths.forEach((entry, i) => {
+        const at = `verify.layered.shared_paths[${i}]`;
+        if (typeof entry === 'string') {
+          if (isValidSharedGlob(entry)) entries.push({ path: entry, coveredBy: [] });
+          else out.invalid.push(at);
+          return;
+        }
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) { out.invalid.push(at); return; }
+        const obj = entry as Record<string, unknown>;
+        if (!isValidSharedGlob(obj.path)) { out.invalid.push(`${at}.path`); return; }
+        if (obj.covered_by === undefined) { entries.push({ path: obj.path, coveredBy: [] }); return; }
+        if (isValidCoveredBy(obj.covered_by)) entries.push({ path: obj.path, coveredBy: [...obj.covered_by] });
+        else {
+          // covered_by 写错：路径仍作为没有覆盖声明的共享路径保留，命中时照常给出未验证警告
+          out.invalid.push(`${at}.covered_by`);
+          entries.push({ path: obj.path, coveredBy: [] });
+        }
+      });
+      out.sharedPathEntries = entries;
+      out.sharedPaths = entries.map(e => e.path);
+    }
   }
   return out;
 }

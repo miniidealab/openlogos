@@ -192,6 +192,9 @@ export interface VerifyData {
     // layered-verification（§2.109.8、§2.109.2）：测试入口上报了提案集合之外的用例；verify.layered 有非法项
     | { code: 'layered_runner_not_narrowed'; ids: string[] }
     | { code: 'layered_config_invalid'; ids: string[]; fields: string[] }
+    // shared-path-declared-coverage（§2.114.7）：共享路径或验收配置改动没有被针对性验证；被命中的覆盖声明接不住
+    | { code: 'layered_shared_change_unverified'; ids: string[]; files: string[] }
+    | { code: 'layered_coverage_declaration_unusable'; ids: string[]; declarations: Array<{ path: string; scenario: string; reason: string }> }
   >;
   /** verify-flaky-rerun（§2.108.9）：0.16.26 起恒输出。 */
   rerun?: VerifyRerunData;
@@ -953,6 +956,29 @@ export function computeInScopeIds(root: string, scope: VerifyScopeData): Set<str
   }
   for (const id of readChangedTestIdsForScope(root)) inScope.add(id);
   return inScope;
+}
+
+/**
+ * 分层口径的模块范围（§2.114.6）。只在 §2.96 自身因验收配置变化或未归属文件回落全量时另算一次——其余情形两者相同，
+ * 省略即由分层计划沿用 §2.96 的结果。
+ */
+function layeredModuleScope(
+  root: string, scopeContext: VerifyScopeContext, sharedPaths: readonly string[],
+): { layeredScope?: VerifyScopeData | null; layeredScopeInScope?: Set<string> | null } {
+  const code = scopeContext.scope?.mode === 'fallback-full' ? scopeContext.scope.fallback_reason?.code : null;
+  if (code !== 'shared_config_changed' && code !== 'unmapped_file') return {};
+  const layeredScope = resolveVerifyScope(root, { layeredSharedPaths: sharedPaths });
+  return {
+    layeredScope,
+    layeredScopeInScope: layeredScope && layeredScope.mode === 'module' ? computeInScopeIds(root, layeredScope) : null,
+  };
+}
+
+/** 文本模式下警告的明细：按警告码取相应字段（shared-path-declared-coverage 的两条警告的 ids 为空）。 */
+function warningDetailText(w: NonNullable<VerifyData['warnings']>[number]): string {
+  if ('files' in w) return w.files.join(', ');
+  if ('declarations' in w) return w.declarations.map(d => `${d.path} → ${d.scenario} (${d.reason})`).join(', ');
+  return ('fields' in w ? w.fields : w.ids).join(', ');
 }
 
 /** 验收报告 Summary「范围」行的取值（§2.96.7）。 */
@@ -2057,6 +2083,7 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
     ? computeLayeredPlan({
       root, config: layeredCfg, definedIds: extractDefinedIndex(root).ids,
       scope: scopeContext.scope, scopeInScope: scopeContext.inScope,
+      ...layeredModuleScope(root, scopeContext, layeredCfg.sharedPaths),
     })
     : null;
   const sliceContext = release ? null
@@ -2093,8 +2120,9 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   } else if (layeredPlan?.narrowed) {
     // §2.109.8 收窄通道：未扩大到全量时把执行集合交给测试入口（变量格式与切片 checkpoint 相同）
     process.env.OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS = JSON.stringify(layeredPlan.total);
-  } else if (release) {
-    // 发布级：不注入清单，并清除父进程中的同名变量（SLICE_SCOPE 由下方统一清除）
+  } else if (release || (layeredPlan && !layeredPlan.narrowed)) {
+    // 发布级，或分层计划扩大到全量（如提案声明 shared_change: true）：不注入清单，并清除父进程中的同名变量，
+    // 否则按清单选文件的测试入口会沿用继承来的旧清单（SLICE_SCOPE 由下方统一清除；结束时照旧恢复）
     delete process.env.OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS;
   }
   // slice-verify-efficient-mode（spec/test-results.md「三个集合」）：只有 slice-checkpoint 注入验收范围；
@@ -2325,6 +2353,16 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   if (layeredCfg.invalid.length > 0 && !release) {
     data.warnings = [...(data.warnings ?? []), { code: 'layered_config_invalid', ids: [], fields: [...layeredCfg.invalid] }];
   }
+  // §2.114.7：未验证警告只在未扩大到全量时给出（全量时全部用例都执行）；不可用的声明照常提示。都不改变门禁结论。
+  const sharedPaths = data.layers?.shared_paths;
+  if (sharedPaths && !release) {
+    if (sharedPaths.uncovered.length > 0 && data.layers!.expansion.level !== 'full') {
+      data.warnings = [...(data.warnings ?? []), { code: 'layered_shared_change_unverified', ids: [], files: sharedPaths.uncovered.map(u => u.file) }];
+    }
+    if (sharedPaths.unusable_declarations.length > 0) {
+      data.warnings = [...(data.warnings ?? []), { code: 'layered_coverage_declaration_unusable', ids: [], declarations: sharedPaths.unusable_declarations.map(d => ({ ...d })) }];
+    }
+  }
   // §2.109.10 第 2 条：主链路用例被判为偶发时不按偶发放行。原因优先级：环境预检类 → test_change_set_invalid →
   // main_path_invalid → main_path_over_limit → main_path_flaky → 其余既有原因
   if (data.layers && rerunOutcome.flaky.length > 0) {
@@ -2494,7 +2532,7 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   console.log(LINE);
 
   for (const c of data.platform_skipped_cases ?? []) console.log(`  ⏭️  platform skip: ${c.id}  ${c.detail}`);
-  for (const w of data.warnings ?? []) console.log(`  ⚠️  ${w.code}: ${('fields' in w ? w.fields : w.ids).join(', ')}`);
+  for (const w of data.warnings ?? []) console.log(`  ⚠️  ${w.code}: ${warningDetailText(w)}`);
 
   if (failed_cases.length > 0) {
     console.log(`\n❌ ${t(locale, 'verify.failedCases')}`);

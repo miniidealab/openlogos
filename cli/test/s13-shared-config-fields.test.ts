@@ -18,7 +18,7 @@ import { defaultGitRunner, resolveVerifyScope, sameParsedValue, type GitRunner }
 // @ts-expect-error 夹具为 ESM .mjs（与基线生成脚本共用），无类型声明
 import { GIT_ENV, addProposal, createScopeProject, git, put, runVerify as runMsVerify } from './golden/s13-module-scope-fixture.mjs';
 import {
-  ALL_DEFAULT, P_DEFAULT, SLUG, commitAll, createLv, destroyLv, runVerify as runLvVerify,
+  P_DEFAULT, SLUG, commitAll, createLv, destroyLv, runVerify as runLvVerify,
 } from './golden/s13-layered-fixture.mjs';
 import {
   CONFIG, MS_IDS, YAML, appendYaml, corruptConfig, editConfig, msProposal, observeNotEntered, readConfig, readYaml,
@@ -49,6 +49,7 @@ const lvVerify = (f: Lv) => runLvVerify(CLI, f);
 const executedOf = (run: { calls: any[] }): string[] => Array.from(new Set(run.calls.flatMap(c => c.executed as string[]))).sort();
 const expansionReason = (data: any, code: string) => data.layers.expansion.reasons.find((r: any) => r.code === code);
 const reasonCodes = (data: any): string[] => data.layers.expansion.reasons.map((r: any) => r.code);
+const warningCodes = (data: any): string[] => (data.warnings ?? []).map((w: any) => w.code);
 /** 把当前工作区提交为新的提案起点（用于构造「提案起点中的内容」）。 */
 function rebase(f: Lv): void {
   const head = commitAll(f, 'base');
@@ -410,34 +411,37 @@ describe('S13 共享验收配置按字段判断 — 分层验收', () => {
     }
   });
 
-  it('UT-S13-289: 分层：相关字段与未列出的字段扩大到全量', () => {
-    const arms: Array<[string, (f: Lv) => void]> = [
-      [`${CONFIG}（smoke）`, f => editConfig(f.root, cfg => { cfg.smoke = { command: 'node tools/smoke.cjs' }; })],
-      [`${CONFIG}（x_custom）`, f => editConfig(f.root, cfg => { cfg.x_custom = true; })],
-      [`${YAML}（modules）`, f => writeYaml(f.root, readYaml(f.root).replace('name: core', 'name: Core'))],
+  it('UT-S13-289: 分层：相关字段与未列出的字段不扩大，列入未验证警告', () => {
+    const arms: Array<[string, string, (f: Lv) => void]> = [
+      [CONFIG, `${CONFIG}（smoke）`, f => editConfig(f.root, cfg => { cfg.smoke = { command: 'node tools/smoke.cjs' }; })],
+      [CONFIG, `${CONFIG}（x_custom）`, f => editConfig(f.root, cfg => { cfg.x_custom = true; })],
+      [YAML, `${YAML}（modules）`, f => writeYaml(f.root, readYaml(f.root).replace('name: core', 'name: Core'))],
     ];
-    for (const [detail, change] of arms) {
+    for (const [file, detail, change] of arms) {
       const f = lv();
       change(f);
       const run = lvVerify(f);
-      expect(run.data.layers.expansion.level, detail).toBe('full');
-      expect(expansionReason(run.data, 'shared_path_changed'), detail).toEqual({ code: 'shared_path_changed', detail });
-      expect(executedOf(run), detail).toEqual(ALL_DEFAULT);
+      expect(run.data.layers.expansion, detail).toEqual({ level: 'none', reasons: [] });
+      expect(run.data.layers.shared_paths.uncovered, detail).toEqual([{ file, kind: 'verify_config', detail }]);
+      expect(warningCodes(run.data), detail).toContain('layered_shared_change_unverified');
+      expect(run.calls[0].eligible, detail).toEqual(P_DEFAULT);
+      expect(executedOf(run), detail).toEqual(P_DEFAULT);
     }
-    // 两份配置都有相关变化，另有一个路径夹在两者之间的共享文件（code-r1 F3）：
-    // 同一条 shared_path_changed 明细含三项，先按规定顺序列两份配置（JSON 在 YAML 之前），再列其余共享文件
+    // 两份配置都有相关变化，另有一个路径夹在两者之间的共享文件：各自一项，按路径字典序
     const f = lv();
     editConfig(f.root, cfg => { cfg.smoke = { command: 'node tools/smoke.cjs' }; });
     writeYaml(f.root, readYaml(f.root).replace('name: core', 'name: Core'));
     put(f.root, 'logos/logos-shared/package-lock.json', '{}\n');
     const mixed = lvVerify(f);
-    expect(mixed.data.layers.expansion.reasons.filter((r: any) => r.code === 'shared_path_changed')).toEqual([{
-      code: 'shared_path_changed',
-      detail: `${CONFIG}（smoke）、${YAML}（modules）、logos/logos-shared/package-lock.json`,
-    }]);
+    expect(mixed.data.layers.expansion.level).toBe('none');
+    expect(mixed.data.layers.shared_paths.uncovered).toEqual([
+      { file: YAML, kind: 'verify_config', detail: `${YAML}（modules）` },
+      { file: 'logos/logos-shared/package-lock.json', kind: 'shared_path', detail: 'logos/logos-shared/package-lock.json' },
+      { file: CONFIG, kind: 'verify_config', detail: `${CONFIG}（smoke）` },
+    ]);
   });
 
-  it('UT-S13-290: 分层：进入比较后无法判断时扩大；配置文件未被比较时不掩盖其他原因', () => {
+  it('UT-S13-290: 分层：进入比较后无法判断时列入未验证警告；配置文件未被比较时不掩盖其他文件', () => {
     // ① 提案起点中的 logos.config.json 是损坏的 JSON，工作区有效且分层开启
     const a = lv();
     const good = readFileSync(join(a.root, CONFIG), 'utf8');
@@ -450,14 +454,17 @@ describe('S13 共享验收配置按字段判断 — 分层验收', () => {
     // ③ 删除工作区 logos-project.yaml
     const c = lv();
     rmSync(join(c.root, YAML));
-    const expected = [
-      `${CONFIG}（提案起点中的内容无法解析）`, `${YAML}（工作区中的内容无法解析）`, `${YAML}（工作区中的内容不存在）`,
+    const expected: Array<[string, string]> = [
+      [CONFIG, `${CONFIG}（提案起点中的内容无法解析）`], [YAML, `${YAML}（工作区中的内容无法解析）`], [YAML, `${YAML}（工作区中的内容不存在）`],
     ];
     [a, b, c].forEach((f, index) => {
+      const [file, detail] = expected[index];
       const run = lvVerify(f);
-      expect(run.data.scope, expected[index]).toBeUndefined();
-      expect(run.data.layers.expansion.level, expected[index]).toBe('full');
-      expect(expansionReason(run.data, 'shared_path_changed'), expected[index]).toEqual({ code: 'shared_path_changed', detail: expected[index] });
+      expect(run.data.scope, detail).toBeUndefined();
+      expect(run.data.layers.expansion.level, detail).toBe('none');
+      expect(reasonCodes(run.data), detail).not.toContain('shared_path_changed');
+      expect(run.data.layers.shared_paths.uncovered, detail).toEqual([{ file, kind: 'verify_config', detail }]);
+      expect(warningCodes(run.data), detail).toContain('layered_shared_change_unverified');
     });
     // ④ 两侧都没有 logos-project.yaml，logos.config.json 两侧相同，只改 package-lock.json
     const d = lv();
@@ -466,47 +473,58 @@ describe('S13 共享验收配置按字段判断 — 分层验收', () => {
     put(d.root, 'package-lock.json', '{}\n');
     const run = lvVerify(d);
     expect(run.data.scope).toBeUndefined();
-    expect(run.data.layers.expansion.level).toBe('full');
-    const reason = expansionReason(run.data, 'shared_path_changed');
-    expect(reason.detail).toBe('package-lock.json');
-    expect(reason.detail).not.toContain(YAML);
-    expect(reason.detail).not.toContain(CONFIG);
-    expect(executedOf(run)).toEqual(ALL_DEFAULT);
+    expect(run.data.layers.expansion.level).toBe('none');
+    expect(run.data.layers.shared_paths.uncovered).toEqual([{ file: 'package-lock.json', kind: 'shared_path', detail: 'package-lock.json' }]);
+    expect(warningCodes(run.data)).toContain('layered_shared_change_unverified');
+    expect(executedOf(run)).toEqual(P_DEFAULT);
   });
 
-  it('UT-S13-291: shared_paths 显式列出共享验收配置文件时按路径命中', () => {
+  it('UT-S13-291: shared_paths 列出共享验收配置文件时与其他共享路径同样处理', () => {
     const layered = { enabled: true, shared_paths: [CONFIG] };
-    // ① 夹具 LV
+    const asPath = [{ file: CONFIG, kind: 'shared_path', detail: CONFIG }];
+    // ① 夹具 LV：被列出时不做字段比较，无关字段的变化同样记录
     const a = lv({ layered });
     editConfig(a.root, cfg => { cfg.description = 'changed'; });
     const runA = lvVerify(a);
-    expect(runA.data.layers.expansion.level).toBe('full');
-    expect(expansionReason(runA.data, 'shared_path_changed')).toEqual({ code: 'shared_path_changed', detail: CONFIG });
+    expect(runA.data.layers.expansion.level).not.toBe('full');
+    expect(reasonCodes(runA.data)).not.toContain('shared_path_changed');
+    expect(runA.data.layers.shared_paths.uncovered).toEqual(asPath);
     // ② 夹具 LV-mod：模块范围不读取 shared_paths，description 是无关字段
     const b = lv({ mod: true, layered });
     editConfig(b.root, cfg => { cfg.description = 'changed'; });
     const runB = lvVerify(b);
-    expect(runB.data.layers.expansion.level).toBe('full');
-    expect(expansionReason(runB.data, 'shared_path_changed')).toEqual({ code: 'shared_path_changed', detail: CONFIG });
+    expect(runB.data.layers.expansion.level).not.toBe('full');
+    expect(runB.data.layers.shared_paths.uncovered).toEqual(asPath);
     expect(runB.data.scope.mode).toBe('module');
     expect(runB.data.scope.fallback_reason).toBeNull();
+    // ③ 带覆盖声明：并入 S03，P 之外的 UT-S03-02 被执行
+    const c = lv({ layered: { enabled: true, shared_paths: [{ path: CONFIG, covered_by: ['S03'] }] } });
+    editConfig(c.root, cfg => { cfg.description = 'changed'; });
+    const runC = lvVerify(c);
+    expect(runC.data.layers.expansion.level).not.toBe('full');
+    expect(runC.data.layers.shared_paths.covered).toEqual([{ file: CONFIG, scenarios: ['S03'] }]);
+    expect(runC.data.layers.affected.scenarios.find((x: any) => x.id === 'S03').sources).toContain('shared_path');
+    expect(executedOf(runC)).toContain('UT-S03-02');
+    expect(warningCodes(runC.data)).not.toContain('layered_shared_change_unverified');
   });
 
-  it('UT-S13-292: 两个范围机制对同一改动结论一致', () => {
-    // ① 相关字段：两处都点名，detail 相同
+  it('UT-S13-292: 两个范围机制对同一改动使用同一判断，结论各按自己的规则', () => {
+    // ① 相关字段：模块范围回落并点名；分层不扩大，未覆盖明细的 detail 与之逐字相同
     const a = lv({ mod: true });
     editConfig(a.root, cfg => { cfg.verify.modules.backend.pre_run_command = 'node tools/lv-runner.mjs backend extra'; });
     const runA = lvVerify(a);
     const detail = `${CONFIG}（verify）`;
     expect(runA.data.scope.fallback_reason).toEqual({ code: 'shared_config_changed', detail });
-    expect(expansionReason(runA.data, 'shared_path_changed')).toEqual({ code: 'shared_path_changed', detail });
-    // ② 无关字段：两处都不因该文件回落或扩大
+    expect(runA.data.layers.expansion.level).not.toBe('full');
+    expect(reasonCodes(runA.data)).not.toContain('shared_path_changed');
+    expect(runA.data.layers.shared_paths.uncovered).toEqual([{ file: CONFIG, kind: 'verify_config', detail }]);
+    // ② 无关字段：两处都不因该文件回落或记录
     const b = lv({ mod: true });
     editConfig(b.root, cfg => { cfg.driver = { review: { enabled: true } }; });
     const runB = lvVerify(b);
     expect(runB.data.scope.mode).toBe('module');
     expect(runB.data.scope.fallback_reason).toBeNull();
-    expect(reasonCodes(runB.data)).not.toContain('shared_path_changed');
+    expect(runB.data.layers.shared_paths).toBeUndefined();
   });
 });
 
@@ -579,21 +597,24 @@ describe('S13 共享验收配置按字段判断 — 场景测试', () => {
     expect(labels(second)).toEqual(['core@x', 'portal-web']);
   });
 
-  it('ST-S13-54: 分层项目：索引变化不再让提案级验收扩大到全量', () => {
+  it('ST-S13-54: 分层项目：索引变化与验收配置变化都不再让提案级验收扩大到全量', () => {
     const f = lv({ script: { cases: { 'UT-S03-02': 'fail' } }, verify: { rerun_failed: { enabled: false } } });
     appendYaml(f.root, 'resource_index:\n  - path: logos/resources/verify/a.md\n    desc: a\nscenarios:\n  - id: S01\n    name: demo\n');
     const first = lvVerify(f);
     expect(first.data.gate.result).toBe('PASS');
     expect(first.data.layers.expansion.level).toBe('none');
+    expect(first.data.layers.shared_paths).toBeUndefined();
     expect(executedOf(first)).toEqual(P_DEFAULT);
     expect(executedOf(first)).not.toContain('UT-S03-02');
     editConfig(f.root, cfg => { cfg.smoke = { command: 'node tools/other-smoke.cjs' }; });
     const second = lvVerify(f);
-    expect(second.data.layers.expansion.level).toBe('full');
-    expect(expansionReason(second.data, 'shared_path_changed')).toEqual({ code: 'shared_path_changed', detail: `${CONFIG}（smoke）` });
-    expect(executedOf(second)).toContain('UT-S03-02');
-    expect(second.data.gate.result).toBe('FAIL');
-    expect(second.data.gate.reason).toBe('failed_cases');
+    expect(second.data.layers.expansion.level).toBe('none');
+    expect(second.calls[0].eligible).toEqual(P_DEFAULT);
+    expect(executedOf(second)).not.toContain('UT-S03-02');
+    expect(second.data.gate.result).toBe('PASS');
+    expect(second.data.layers.shared_paths.uncovered).toEqual([{ file: CONFIG, kind: 'verify_config', detail: `${CONFIG}（smoke）` }]);
+    const warning = (second.data.warnings ?? []).find((w: any) => w.code === 'layered_shared_change_unverified');
+    expect(warning?.files).toEqual([CONFIG]);
     expect(existsSync(join(f.root, 'logos/changes', SLUG))).toBe(true);
   });
 });

@@ -13,10 +13,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLocale, t, type Locale } from '../i18n.js';
 import { atomicWriteFile } from '../lib/gitignore-managed-block.js';
-import { compareSharedVerifyConfig, resolveProposalChangedFiles } from '../lib/verify-scope.js';
+import { compareSharedVerifyConfig, moduleScopeEnabled, resolveProposalChangedFiles } from '../lib/verify-scope.js';
+import { readProjectYaml } from '../lib/project-yaml.js';
 import { makeEnvelope, makeErrorEnvelope, VERSION } from '../lib/json-output.js';
 import {
-  LAYERED_CONFIG_REL, checkSwitchProtection, probeReadiness, readLastRun, readRawLayeredConfig, runnerNotNarrowedItem,
+  LAYERED_CONFIG_REL, checkSwitchProtection, probeReadiness, sharedPathEntriesOf, readLastRun, readRawLayeredConfig, runnerNotNarrowedItem,
   type HostTemplateSources, type InstallReason, type LastRunView, type LayeredConfigView, type MainPathView,
   type ManagedAssetsReport, type ReadinessItem,
 } from '../lib/layered-check.js';
@@ -132,7 +133,12 @@ function printStatusText(locale: Locale, data: LayeredStatusData): void {
   lines.push(`  ${t(locale, 'layered.config.enabled')}: ${data.config.enabled ? yes : no}`);
   lines.push(`  main_path_max: ${data.config.main_path_max}`);
   lines.push(`  shared_paths (${t(locale, `layered.config.source.${data.config.shared_paths_source}`)}): ${data.config.shared_paths.length}`);
-  for (const glob of data.config.shared_paths) lines.push(`    - ${glob}`);
+  // 逐条目渲染（按配置顺序）：同一 glob 写了多条时，每一行只标出它自己的覆盖场景
+  for (const entry of sharedPathEntriesOf(data.config)) {
+    lines.push(entry.coveredBy.length > 0
+      ? `    - ${entry.path} → ${t(locale, 'layered.config.coveredBy')} ${entry.coveredBy.join(locale === 'zh' ? '、' : ', ')}`
+      : `    - ${entry.path}`);
+  }
   if (data.config.invalid_fields.length > 0) lines.push(`  ${t(locale, 'layered.config.invalid')}: ${data.config.invalid_fields.join(', ')}`);
   lines.push('');
   lines.push(t(locale, 'layered.section.mainPath'));
@@ -258,7 +264,11 @@ export function switchLayered(
   } else {
     hints.push('layered_narrowing_off');
   }
-  if (base.slug && base.differs) hints.push('active_change_next_verify_full');
+  // §2.114.8：开启后走分层验收，验收配置变化不再使其扩大，不给这条提示；关闭后走未分层的验收，
+  // 只在按模块限定范围已启用时 §2.96 才会因配置差异回落全量（未启用的项目关闭后本来就是全部用例）
+  if (!target && base.slug && base.differs && moduleScopeEnabled(readProjectYaml(root).data?.modules ?? [])) {
+    hints.push('active_change_next_verify_full');
+  }
   return { ok: true, data: shape(true, base.slug, hints) };
 }
 

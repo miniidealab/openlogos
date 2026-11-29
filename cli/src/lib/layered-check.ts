@@ -70,6 +70,8 @@ export interface LayeredConfigView {
   main_path_max: number;
   shared_paths: string[];
   shared_paths_source: 'default' | 'config';
+  /** 生效清单中带覆盖声明的条目（§2.114.8），按配置顺序；不检查场景是否存在。 */
+  shared_path_coverage: Array<{ path: string; covered_by: string[] }>;
   invalid_fields: string[];
 }
 
@@ -94,6 +96,15 @@ const item = (
   severity, code, field: loc.field ?? null, file: loc.file ?? null, id: loc.id ?? null,
   line: loc.line ?? null, problem: loc.problem ?? null, detail,
 });
+
+/**
+ * 文本输出用的逐条目覆盖声明（与生效清单一一对应、按配置顺序）。JSON 的 `shared_path_coverage` 只列带声明的条目，
+ * 同一 glob 写了多条时无法据此还原每一行，故另存于此，不进入 JSON（§2.114.8）。
+ */
+const SHARED_PATH_ENTRIES = new WeakMap<LayeredConfigView, Array<{ path: string; coveredBy: string[] }>>();
+export function sharedPathEntriesOf(view: LayeredConfigView): Array<{ path: string; coveredBy: string[] }> {
+  return SHARED_PATH_ENTRIES.get(view) ?? view.shared_paths.map(path => ({ path, coveredBy: [] }));
+}
 
 /**
  * §2.113.3：配置结构与主链路的只读检查。
@@ -128,8 +139,12 @@ export function probeReadiness(root: string, config: Record<string, unknown>): R
     main_path_max: normalized.mainPathMax,
     shared_paths: [...normalized.sharedPaths],
     shared_paths_source: sharedFromConfig ? 'config' : 'default',
+    shared_path_coverage: normalized.sharedPathEntries
+      .filter(entry => entry.coveredBy.length > 0)
+      .map(entry => ({ path: entry.path, covered_by: [...entry.coveredBy] })),
     invalid_fields: invalidFields,
   };
+  SHARED_PATH_ENTRIES.set(configView, normalized.sharedPathEntries.map(entry => ({ path: entry.path, coveredBy: [...entry.coveredBy] })));
 
   const mainPath = readMainPathSet(root);
   const problems = mainPath.problems

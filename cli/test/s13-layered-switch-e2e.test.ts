@@ -202,10 +202,11 @@ describe('S13 分层验收的开启与自检 — 开启后的普通提案', () =
     const first = verify(f);
     expect(first.data.layers.expansion.level).not.toBe('full');
     expect(status(f).last_run).toMatchObject({ result: 'narrowed', run_id: first.data.history.run_id });
-    // 提案期间修改一个匹配缺省 shared_paths 的文件
-    put(f.root, 'package.json', '{}\n');
+    // 改动共享路径自 shared-path-declared-coverage 起不再扩大到全量，改用声明要求全量来制造全量
+    setDeclaration(f, declarationYaml({ shared: 'true' }));
     const second = verify(f);
     expect(second.data.layers.expansion.level).toBe('full');
+    expect(second.data.layers.expansion.reasons.map((r: any) => r.code)).toEqual(['shared_change_declared']);
     const st = status(f);
     expect(st.last_run).toMatchObject({ result: 'unknown', reason: 'expanded_to_full', run_id: second.data.history.run_id });
     expect(st.last_run.summary.expansion_level).toBe('full');
@@ -219,7 +220,8 @@ describe('S13 分层验收的开启与自检 — 开启后的普通提案', () =
     const dis = layered(f, 'disable');
     expect(dis.status, dis.stderr).toBe(0);
     expect(dis.data).toMatchObject({ enabled: false, changed: true, previous_enabled: true, active_change: SLUG });
-    expect(dis.data.hints).toEqual(['layered_narrowing_off', 'active_change_next_verify_full']);
+    // 单模块项目没有按模块限定范围：关闭后本来就执行全部用例，不给「回落全量」的提示
+    expect(dis.data.hints).toEqual(['layered_narrowing_off']);
     const expected = JSON.parse(JSON.stringify(before));
     expected.verify.layered.enabled = false;
     expect(config(f)).toEqual(expected);
@@ -264,23 +266,96 @@ describe('S13 分层验收的开启与自检 — 开启后的普通提案', () =
 });
 
 describe('S13 分层验收的开启与自检 — 在活跃提案中切换与关闭后的范围', () => {
-  it('ST-S13-71: 在活跃提案中开启：该提案的验收扩大到全量', () => {
-    for (const commitConfig of [false, true]) {
-      const label = commitConfig ? '② 开启后在提案内提交' : '① 开启后不提交';
+  it('ST-S13-71: 在活跃提案中开启：开关的变化本身不使该提案的验收扩大到全量', () => {
+    const arms: Array<[string, boolean, 'false' | 'true', Record<string, unknown> | null]> = [
+      ['① 开启后不提交', false, 'false', null],
+      ['② 开启后在提案内提交', true, 'false', null],
+      ['③ 声明要求全量', false, 'true', null],
+      ['④ 配置文件已有覆盖声明', false, 'false', { shared_paths: [{ path: CONFIG, covered_by: ['S03'] }] }],
+    ];
+    for (const [label, commitConfig, shared, layeredBase] of arms) {
       // 分层未开启时先建立活跃提案
-      const f = synced();
+      const f = synced(layeredBase ? { layered: layeredBase } : {});
       openProposal(f);
+      if (shared === 'true') setDeclaration(f, declarationYaml({ shared: 'true' }));
       setScript(f, { mode: 'narrow' });
       const en = layered(f, 'enable');
       expect(en.status, `${label} ${en.stderr}`).toBe(0);
       expect(en.data, label).toMatchObject({ changed: true, active_change: SLUG });
-      expect(en.data.hints, label).toContain('active_change_next_verify_full');
+      expect(en.data.hints, label).not.toContain('active_change_next_verify_full');
       if (commitConfig) commitAll(f, 'enable inside proposal');
       const v = verify(f);
-      expect(v.data.layers.expansion.level, label).toBe('full');
       const st = status(f);
-      expect(st.last_run, label).toMatchObject({ result: 'unknown', reason: 'expanded_to_full', run_id: v.data.history.run_id });
+      if (shared === 'true') {
+        expect(v.data.layers.expansion.level, label).toBe('full');
+        expect(v.data.layers.expansion.reasons.map((r: any) => r.code), label).toEqual(['shared_change_declared']);
+        expect(v.data.layers.shared_paths.uncovered, label).toEqual([{ file: CONFIG, kind: 'verify_config', detail: `${CONFIG}（verify）` }]);
+        expect(warningCodes(v.data), label).not.toContain('layered_shared_change_unverified');
+        expect(st.last_run, label).toMatchObject({ result: 'unknown', reason: 'expanded_to_full', run_id: v.data.history.run_id });
+        continue;
+      }
+      expect(v.data.layers.expansion.level, label).not.toBe('full');
+      expect(v.calls[0].eligible, label).toEqual(v.data.layers.total.ids);
+      if (layeredBase) {
+        expect(v.data.layers.shared_paths.covered, label).toEqual([{ file: CONFIG, scenarios: ['S03'] }]);
+        expect(v.data.layers.shared_paths.uncovered, label).toEqual([]);
+        expect(v.data.layers.affected.scenarios.find((s: any) => s.id === 'S03').sources, label).toContain('shared_path');
+        const executed = v.calls.flatMap((c: any) => c.executed as string[]);
+        for (const id of ['UT-S03-01', 'UT-S03-02']) expect(executed, `${label} ${id}`).toContain(id);
+        expect(warningCodes(v.data), label).not.toContain('layered_shared_change_unverified');
+      } else {
+        expect(v.data.layers.shared_paths.uncovered, label).toEqual([{ file: CONFIG, kind: 'verify_config', detail: `${CONFIG}（verify）` }]);
+        expect(warningCodes(v.data), label).toContain('layered_shared_change_unverified');
+      }
+      expect(st.last_run, label).toMatchObject({ result: 'narrowed', run_id: v.data.history.run_id });
     }
+  });
+
+  it('ST-S13-79: 端到端：在活跃提案中开启分层并提交，随后的共享改动仍不扩大', () => {
+    const f = synced();
+    openProposal(f);
+    setScript(f, { mode: 'narrow' });
+    const en = layered(f, 'enable');
+    expect(en.status, en.stderr).toBe(0);
+    expect(en.data.hints).not.toContain('active_change_next_verify_full');
+    commitAll(f, 'enable inside proposal');
+    put(f.root, 'package.json', '{}\n');
+    const v = verify(f);
+    expect(v.data.layers.expansion.level).not.toBe('full');
+    expect(v.data.layers.shared_paths.uncovered.map((u: any) => [u.file, u.kind])).toEqual([
+      [CONFIG, 'verify_config'], ['package.json', 'shared_path'],
+    ]);
+    expect(v.calls[0].eligible).toEqual(v.data.layers.total.ids);
+    expect(status(f).last_run).toMatchObject({ result: 'narrowed', run_id: v.data.history.run_id });
+  });
+
+  it('ST-S13-80: 端到端：起点已开启、在活跃提案中关闭的多模块提案，提示与实际范围一致', () => {
+    // 多模块项目（core / backend / web 各声明路径、各有命令组），分层已开启并提交；提案只改 backend
+    const f = synced({ mod: true, layered: { enabled: true } });
+    openProposal(f, { mod: true });
+    setScript(f, { mode: 'narrow' });
+    const runners = (r: any): string[] => Array.from(new Set(r.calls.map((c: any) => c.runner as string))).sort();
+    // ① 分层验收：未扩大到全量，web 的命令组没有被启动
+    const one = verify(f);
+    expect(one.data.layers.expansion.level).not.toBe('full');
+    expect(runners(one)).not.toContain('web');
+    // ② 关闭：确会回落全量，给出提示
+    const dis = layered(f, 'disable');
+    expect(dis.data.changed).toBe(true);
+    expect(dis.data.hints).toEqual(['layered_narrowing_off', 'active_change_next_verify_full']);
+    // ③ 未分层的验收按模块限定范围回落全量，与 ② 的提示相符
+    const three = verify(f);
+    expect(three.data.layers).toBeUndefined();
+    expect(three.data.scope.mode).toBe('fallback-full');
+    expect(three.data.scope.fallback_reason.code).toBe('shared_config_changed');
+    expect(runners(three)).toEqual(['backend', 'core', 'web']);
+    // ④ 再开启：配置回到提案起点，不给提示
+    const en = layered(f, 'enable');
+    expect(en.data.hints).not.toContain('active_change_next_verify_full');
+    // ⑤ 再次按分层收窄
+    const five = verify(f);
+    expect(five.data.layers.expansion.level).not.toBe('full');
+    expect(runners(five)).not.toContain('web');
   });
 
   it('ST-S13-72: 关闭后按项目原有范围验收，不是全量', () => {
@@ -322,7 +397,7 @@ describe('S13 分层验收的开启与自检 — 在活跃提案中切换与关�
     // ① 开启：与提案起点有差异
     const en = layered(f, 'enable');
     expect(en.data).toMatchObject({ changed: true, active_change: SLUG });
-    expect(en.data.hints).toContain('active_change_next_verify_full');
+    expect(en.data.hints).not.toContain('active_change_next_verify_full');
     // ② 关闭：写入之后的配置与提案起点相同
     const dis = layered(f, 'disable');
     expect(dis.data).toMatchObject({ changed: true, active_change: SLUG });

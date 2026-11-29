@@ -107,6 +107,16 @@ this only states what each section must answer and what counts as done):
   truthfully (decision rules in the Step 6 addendum of the Chinese source).
 - **Decision Clarification** — status + reason for each of the five impact categories; every decision needs
   a choice and a reason. `status: ready` asserts that nothing is left to clarify.
+- **Affected Scenarios** — besides the proposal's own cases, which existing scenarios this change can
+  break; `assessment: unknown` when you cannot tell (never guess). `shared_change: true` means **the author
+  asks for every case in this proposal's verify**: write it when shared base code (modules, common functions,
+  middleware, data models) changes and you cannot tell which scenarios it reaches, or when you judge the change
+  risky enough to want a full run. **Do not** write `true` merely because dependencies are added, upgraded or
+  removed, or because build / run / test configuration changes — verify recognizes those files itself: a path
+  with a coverage declaration in `verify.layered.shared_paths` brings in the declared scenarios, and an
+  undeclared one is reported as not specifically verified (covered by the release-level run). When you can
+  name the affected scenarios, write `false` and list them in `scenarios`. Full rules: the「受影响场景」addendum
+  of the Chinese source.
 - **Summary** — 1-3 paragraphs on what concretely changes, enough for a reviewer to judge the approach
   without reading the deltas.
 

@@ -1,0 +1,111 @@
+{
+  "layers": {
+    "changed": {
+      "count": 1,
+      "ids": [
+        "UT-S01-03"
+      ]
+    },
+    "affected": {
+      "count": 5,
+      "ids": [
+        "UT-S01-01",
+        "UT-S01-02",
+        "UT-S01-03",
+        "UT-S03-01",
+        "UT-S03-02"
+      ],
+      "scenarios": [
+        {
+          "id": "S01",
+          "sources": [
+            "delta"
+          ]
+        }
+      ]
+    },
+    "main_path": {
+      "count": 1,
+      "ids": [
+        "UT-S03-01"
+      ],
+      "limit": 50,
+      "problems": [],
+      "flaky_ids": []
+    },
+    "total": {
+      "count": 5,
+      "ids": [
+        "UT-S01-01",
+        "UT-S01-02",
+        "UT-S01-03",
+        "UT-S03-01",
+        "UT-S03-02"
+      ]
+    },
+    "execution": {
+      "count": 5,
+      "ids": [
+        "UT-S01-01",
+        "UT-S01-02",
+        "UT-S01-03",
+        "UT-S03-01",
+        "UT-S03-02"
+      ]
+    },
+    "declaration": {
+      "status": "unknown",
+      "detail": null
+    },
+    "expansion": {
+      "level": "module",
+      "reasons": [
+        {
+          "code": "assessment_unknown",
+          "detail": "提案声明 assessment: unknown"
+        }
+      ]
+    },
+    "outside_result_count": 0
+  },
+  "scope": {
+    "mode": "module",
+    "modules": [
+      "core"
+    ],
+    "reasons": [
+      {
+        "module": "core",
+        "source": "proposal",
+        "ref": "lv-demo"
+      },
+      {
+        "module": "core",
+        "source": "delta",
+        "ref": "deltas/test/core-S01-test-cases.md"
+      },
+      {
+        "module": "core",
+        "source": "spec",
+        "ref": "logos/resources/test/core-S01-test-cases.md"
+      },
+      {
+        "module": "core",
+        "source": "path",
+        "ref": "src/core.ts"
+      }
+    ],
+    "fallback_reason": null,
+    "out_of_scope_result_count": 0
+  },
+  "runners": [
+    "core"
+  ],
+  "executed": [
+    "UT-S01-01",
+    "UT-S01-02",
+    "UT-S01-03",
+    "UT-S03-01",
+    "UT-S03-02"
+  ]
+}

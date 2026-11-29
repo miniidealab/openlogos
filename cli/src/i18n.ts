@@ -602,7 +602,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'layered.hint.runner_must_select_files': 'The test entry must select files by the case list to save time: see openlogos select-tests and the entry templates in spec/test-results.md. Run openlogos layered status after the next proposal-level verify to see whether the entry was narrowed.',
     'layered.hint.main_path_empty': 'There are no main path cases: proposal-level verification will run only the cases of the proposal and of the affected scenarios.',
     'layered.hint.layered_narrowing_off': 'Layered narrowing is off: proposal-level verification goes back to the original verification scope of this project.',
-    'layered.hint.active_change_next_verify_full': 'The verification config now differs from the starting point of the active proposal {slug}, so its next verify will be expanded to every case.',
+    'layered.hint.active_change_next_verify_full': 'After turning layered verification off, proposal-level verification follows the unlayered rules: the verification config now differs from the starting point of the active proposal {slug}, so the module-scoped verify of that proposal falls back to every case.',
     'layered.title': 'Layered verification status',
     'layered.yes': 'yes',
     'layered.no': 'no',
@@ -623,6 +623,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'layered.config.source.default': 'default list',
     'layered.config.source.config': 'project config',
     'layered.config.invalid': 'invalid fields (defaults used)',
+    'layered.config.coveredBy': 'covered by',
     'layered.mainPath.count': 'cases / limit',
     'layered.lastRun.narrowed': 'narrowed: the last verify received no results outside the verification set',
     'layered.lastRun.notNarrowed': 'not narrowed: the last verify received results outside the verification set',
@@ -1241,7 +1242,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'layered.hint.runner_must_select_files': '测试入口要按清单选文件才省时：参见 openlogos select-tests 与 spec/test-results.md 的入口模板。下一次提案级验收之后，用 openlogos layered status 查看入口是否收窄。',
     'layered.hint.main_path_empty': '当前没有主链路用例：提案级验收集合只含本提案用例与受影响用例。',
     'layered.hint.layered_narrowing_off': '分层收窄已关闭：提案级验收恢复为项目原有的验收范围。',
-    'layered.hint.active_change_next_verify_full': '验收配置与活跃提案 {slug} 的起点相比已有差异，该提案的下一次验收会扩大到全部用例。',
+    'layered.hint.active_change_next_verify_full': '关闭分层后提案级验收按未分层的规则执行：验收配置与活跃提案 {slug} 的起点相比已有差异，该提案按模块限定范围的验收会回落到全部用例。',
     'layered.title': '分层验收状态',
     'layered.yes': '是',
     'layered.no': '否',
@@ -1262,6 +1263,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'layered.config.source.default': '缺省清单',
     'layered.config.source.config': '项目配置',
     'layered.config.invalid': '取值非法、已按缺省值处理的字段',
+    'layered.config.coveredBy': '覆盖场景',
     'layered.mainPath.count': '条数 / 上限',
     'layered.lastRun.narrowed': '已收窄：上一次验收没有收到集合外的结果',
     'layered.lastRun.notNarrowed': '未收窄：上一次验收收到了集合外的结果',
@@ -1413,7 +1415,7 @@ defaults: []
 \`\`\`yaml
 schema: openlogos/affected-scenarios@1
 assessment: pending          # pending（未评估）| assessed（已逐个评估）| unknown（无法评估）
-shared_change: false         # 本次是否涉及共享代码、配置或依赖
+shared_change: false         # 写 true 表示要求本次提案级验收执行全部用例
 scenarios: []                # 每项 { id: "S13", reason: "<为什么受波及>" }
 \`\`\`
 
@@ -1501,7 +1503,7 @@ defaults: []
 \`\`\`yaml
 schema: openlogos/affected-scenarios@1
 assessment: pending          # pending (not assessed) | assessed | unknown (cannot assess)
-shared_change: false         # does this change touch shared code, configuration or dependencies
+shared_change: false         # true = run every case in this proposal's verify
 scenarios: []                # each item { id: "S13", reason: "<why it is affected>" }
 \`\`\`
 

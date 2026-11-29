@@ -65,9 +65,8 @@ function history(f: Lv, args: string[] = []) {
   return { status: r.status, stderr: r.stderr ?? '', data: line ? JSON.parse(line).data : null };
 }
 
-/** 各扩大情形（UT-S13-225～233 的代表臂），供 UT-S13-234 复用。 */
+/** 各扩大情形（UT-S13-226～233 的代表臂），供 UT-S13-234 复用。共享路径改动自 shared-path-declared-coverage 起不再扩大。 */
 const EXPANSION_ARMS: Array<{ name: string; opts?: Record<string, unknown>; after?: (f: Lv) => void; code: string }> = [
-  { name: '共享路径改动', opts: { changes: { 'package.json': '{}\n' } }, code: 'shared_path_changed' },
   { name: '声明共享改动', opts: { declaration: declarationYaml({ shared: 'true' }) }, code: 'shared_change_declared' },
   { name: '声明缺失', opts: { declaration: null }, code: 'declaration_missing' },
   { name: '声明未填写', opts: { declaration: declarationYaml({ assessment: 'pending' }) }, code: 'declaration_invalid' },
@@ -101,9 +100,10 @@ describe('S13 分层验收 — 配置与未开启', () => {
       expect(Boolean(run.data.layers), field).toBe(enabled);
       if (enabled) expect(run.data.layers.main_path.limit, field).toBe(50);
     }
-    // shared_paths 非法时按缺省清单处理：改动 package.json 仍扩大到全量
+    // shared_paths 非法时按缺省清单处理：package.json 仍是共享路径（shared-path-declared-coverage 起只列入未覆盖，不扩大）
     const fallback = verify(lv({ layered: { enabled: true, shared_paths: 'x' }, changes: { 'package.json': '{}\n' } }));
-    expect(reasonCodes(fallback.data)).toContain('shared_path_changed');
+    expect(fallback.data.layers.expansion.level).toBe('none');
+    expect(fallback.data.layers.shared_paths.uncovered.map((u: any) => u.file)).toEqual(['package.json']);
   });
 
   it('UT-S13-218: 未开启时与引入前一致', () => {
@@ -201,29 +201,32 @@ describe('S13 分层验收 — 三层集合与受影响场景', () => {
 });
 
 describe('S13 分层验收 — 扩大规则', () => {
-  it('UT-S13-225: 共享路径改动扩大到全量', () => {
-    const arms: Array<[string, Record<string, unknown>, ((f: Lv) => void) | null]> = [
-      ['package.json', { changes: { 'package.json': '{}\n' } }, null],
-      ['tools/package-lock.json', { changes: { 'tools/package-lock.json': '{}\n' } }, null],
-      // 第三组改与验收相关的字段（verify；分层仍开启）。只改 description 时保持收窄见 UT-S13-288
+  it('UT-S13-225: 共享路径与验收配置改动不扩大到全量', () => {
+    const arms: Array<[string, Record<string, unknown>, ((f: Lv) => void) | null, string, string]> = [
+      ['package.json', { changes: { 'package.json': '{}\n' } }, null, 'shared_path', 'package.json'],
+      ['tools/package-lock.json', { changes: { 'tools/package-lock.json': '{}\n' } }, null, 'shared_path', 'tools/package-lock.json'],
+      // 第三组改与验收相关的字段（verify；分层仍开启）。只改 description 时没有记录与警告见 UT-S13-288
       ['logos/logos.config.json', {}, f => {
         const path = join(f.root, 'logos/logos.config.json');
         const cfg = JSON.parse(readFileSync(path, 'utf8'));
         cfg.verify.layered = { ...cfg.verify.layered, main_path_max: 40 };
         writeFileSync(path, JSON.stringify(cfg, null, 2));
-      }],
+      }, 'verify_config', 'logos/logos.config.json（verify）'],
     ];
-    for (const [file, opts, after] of arms) {
+    for (const [file, opts, after, kind, detail] of arms) {
       const f = lv(opts);
       after?.(f);
       const run = verify(f);
-      expect(run.data.layers.expansion.level, file).toBe('full');
-      const reason = run.data.layers.expansion.reasons.find((r: any) => r.code === 'shared_path_changed');
-      expect(reason?.detail, file).toBe(file === 'logos/logos.config.json' ? 'logos/logos.config.json（verify）' : file);
-      expect(executedOf(run), file).toEqual(ALL_DEFAULT);
-      expect(run.calls[0].eligible, file).toBeNull();
-      expect(run.data.summary.defined_count, file).toBe(9);
+      expect(run.data.layers.expansion, file).toEqual({ level: 'none', reasons: [] });
+      expect(reasonCodes(run.data), file).not.toContain('shared_path_changed');
+      expect(run.data.layers.total.ids, file).toEqual(P_DEFAULT);
+      expect(run.calls[0].eligible, file).toEqual(P_DEFAULT);
+      expect(executedOf(run), file).toEqual(P_DEFAULT);
+      expect(run.data.layers.shared_paths, file).toEqual({ covered: [], uncovered: [{ file, kind, detail }], unusable_declarations: [] });
+      const warning = (run.data.warnings ?? []).find((w: any) => w.code === 'layered_shared_change_unverified');
+      expect(warning?.files, file).toEqual([file]);
       expect(run.data.gate.result, file).toBe('PASS');
+      expect(run.status, file).toBe(0);
     }
   });
 
@@ -236,23 +239,29 @@ describe('S13 分层验收 — 扩大规则', () => {
 
   it('UT-S13-227: 自定义共享路径替换缺省清单', () => {
     const custom = { enabled: true, shared_paths: ['shared/**'] };
+    const none = { level: 'none', reasons: [] };
+    // ① 命中自定义路径：不扩大，列入未覆盖
     const a = verify(lv({ layered: custom, changes: { 'shared/util.ts': 'export {};\n' } }));
-    expect(a.data.layers.expansion.level).toBe('full');
-    expect(a.data.layers.expansion.reasons[0]).toMatchObject({ code: 'shared_path_changed' });
-    expect(a.data.layers.expansion.reasons[0].detail).toContain('shared/util.ts');
+    expect(a.data.layers.expansion).toEqual(none);
+    expect(a.data.layers.shared_paths.uncovered).toEqual([{ file: 'shared/util.ts', kind: 'shared_path', detail: 'shared/util.ts' }]);
+    // ② package.json 不在生效清单中：没有明细，没有警告
     const b = verify(lv({ layered: custom, changes: { 'package.json': '{}\n' } }));
-    expect(b.data.layers.expansion).toEqual({ level: 'none', reasons: [] });
-    // ③ shared_paths 为空时，共享验收配置的字段判断照常生效（不依赖 shared_paths）：改 modules → 扩大
+    expect(b.data.layers.expansion).toEqual(none);
+    expect(b.data.layers.shared_paths).toBeUndefined();
+    expect(warningCodes(b.data)).not.toContain('layered_shared_change_unverified');
+    // ③ shared_paths 为空时，共享验收配置的字段判断照常生效（不依赖 shared_paths）：改 modules → 列入未覆盖
     const yamlPath = (x: Lv) => join(x.root, 'logos/logos-project.yaml');
     const f = lv({ layered: { enabled: true, shared_paths: [] } });
     writeFileSync(yamlPath(f), readFileSync(yamlPath(f), 'utf8').replace('name: core', 'name: Core'));
     const c = verify(f);
-    expect(c.data.layers.expansion.level).toBe('full');
-    expect(c.data.layers.expansion.reasons[0]).toEqual({ code: 'shared_path_changed', detail: 'logos/logos-project.yaml（modules）' });
-    // ④ 只在末尾追加注释：解析后的取值没有变化 → 不扩大
+    expect(c.data.layers.expansion).toEqual(none);
+    expect(c.data.layers.shared_paths.uncovered).toEqual([{ file: 'logos/logos-project.yaml', kind: 'verify_config', detail: 'logos/logos-project.yaml（modules）' }]);
+    // ④ 只在末尾追加注释：解析后的取值没有变化 → 没有明细
     const g = lv({ layered: { enabled: true, shared_paths: [] } });
     writeFileSync(yamlPath(g), `${readFileSync(yamlPath(g), 'utf8')}# touched\n`);
-    expect(verify(g).data.layers.expansion).toEqual({ level: 'none', reasons: [] });
+    const d = verify(g);
+    expect(d.data.layers.expansion).toEqual(none);
+    expect(d.data.layers.shared_paths).toBeUndefined();
   });
 
   it('UT-S13-228: 声明缺失退回按模块', () => {

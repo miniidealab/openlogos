@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.33] - 2026-11-29
+
+本机全局发布（未发布到 npm）。
+
+### Changed
+
+- 分层验收：提案改动命中 `verify.layered.shared_paths`、或改动 `logos/logos.config.json` / `logos/logos-project.yaml` 的相关字段，**不再扩大到全量**。没有覆盖声明的改动给出警告 `layered_shared_change_unverified`，并写入验收报告「共享路径改动」。扩大原因 `shared_path_changed` 不再产生（旧记录中照常可读）。
+- 分层验收：声明为缺失、非法、无法评估或引用了不存在的场景而扩大到按模块时，验收配置变化与命中共享路径的文件不再使其回落到全量。
+- `verify.layered.shared_paths` 改为逐项校验：写错的条目单独处理并在 `layered_config_invalid` 中指出位置（如 `verify.layered.shared_paths[2].covered_by`），不再使整张清单回到缺省值。
+- 提案「受影响场景」段的 `shared_change`：含义改为「作者要求本次提案级验收执行全部用例」；依赖的新增、升级或移除，以及构建、运行、测试配置的改动不必因此写 `true`。`openlogos change` 脚手架注释与 change-writer 的填报规则同步修订。
+- `openlogos layered enable` 不再给出 `active_change_next_verify_full`；`openlogos layered disable` 只在项目已启用按模块限定范围、且关闭后的验收配置与提案起点有差异时给出。
+
+### Added
+
+- `verify.layered.shared_paths` 的条目可以写成 `{ "path": "<glob>", "covered_by": ["S13", …] }`，为共享路径声明覆盖它的场景；提案改动该路径时，这些场景的自动化用例并入提案级验收。声明的场景不存在或没有自动化用例时，给出警告 `layered_coverage_declaration_unusable`，不扩大到全量。
+- verify JSON：`layers.shared_paths`（`covered` / `uncovered` / `unusable_declarations`）、`layers.expansion.modules`、受影响场景来源 `shared_path`；警告 `layered_shared_change_unverified`、`layered_coverage_declaration_unusable`。
+- `openlogos layered status` 的 `config.shared_path_coverage`，文本输出在共享路径清单中标出覆盖场景。
+
+### 升级提示
+
+- 已开启分层验收的项目升级后不改配置也会受影响：改动依赖清单、锁文件与验收配置不再触发全量。建议按日执行 `openlogos verify --release`，并在发布前用 `openlogos verify --release --check --commit <sha>` 确认目标提交有发布级通过的结论。
+- 对象形态的 `shared_paths` 条目要求参与该项目验收的 CLI 均不低于 0.16.33；0.16.32 及更早的版本读到对象条目会丢弃整张自定义清单。回滚 CLI 之前，先把对象条目改回字符串形态。
+- 升级后在各项目执行一次 `openlogos sync`，更新 change-writer Skill 的填报规则。
+
 ## [0.16.32] - 2026-11-28
 
 本机全局发布（未发布到 npm）。
