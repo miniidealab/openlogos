@@ -1239,6 +1239,11 @@ function buildVerifyConsistency(params: {
  * 调用方在全部门禁（smoke 覆盖预检、沙箱裁决）之后以最终 gate 渲染；渲染结果的字节同时写共用报告与报告快照。
  */
 const acceptanceReportRenderers = new WeakMap<VerifyData, (gate: 'PASS' | 'FAIL') => string>();
+/**
+ * layered-status-enable（§2.113.5，评审 code-r1 F4）：本次执行集合内实际收到结果的用例数（按编号去重）。
+ * 只供历史摘要使用，不进 verify 的输出。不取 `summary.executed_count`：后者为了暴露账本不一致，刻意计入未知编号的结果行。
+ */
+const insideResultCounts = new WeakMap<VerifyData, number>();
 
 /** 以最终门禁渲染共用验收报告的字节（不写盘）。 */
 export function renderAcceptanceReport(data: VerifyData): string | null {
@@ -1577,6 +1582,7 @@ export function collectVerifyData(
   }
   if (!opts.release) applySmokePrecheck(root, data);
   acceptanceReportRenderers.set(data, renderReport);
+  insideResultCounts.set(data, coveredCount);
   // 发布级不触碰提案相关的诊断与共用报告（§2.109.11）
   if (opts.release) return data;
   // 直接调用方（未延迟）在 smoke 覆盖预检之后以最终 gate 写共用报告；verify 主流程延迟到沙箱裁决之后写（§2.104.5）
@@ -2429,6 +2435,21 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
     skippedIds: data.skipped_cases,
     uncoveredIds: data.uncovered_cases,
     flakyIds: (data.flaky_cases ?? []).map(c => c.id),
+    // layered-status-enable（§2.113.5）：分层开启的提案级验收写摘要；执行前判 FAIL 时两个结果计数为 0。
+    // 环境预检失败时 verify 的输出没有 layers（输出契约不变），摘要取本次已算出的分层计划（评审 code-r1 F5）。
+    layers: release ? null : data.layers ? {
+      expansion_level: data.layers.expansion.level,
+      execution_count: data.layers.execution.count,
+      inside_result_count: noResultsRead ? 0 : (insideResultCounts.get(data) ?? 0),
+      outside_result_count: noResultsRead ? 0 : data.layers.outside_result_count,
+    } : layeredPlan ? {
+      expansion_level: layeredPlan.layers.expansion.level,
+      execution_count: sliceVerification?.manifest_status === 'valid' && sliceVerification.verify_mode === 'slice-checkpoint'
+        ? sliceVerification.eligible_test_ids.length
+        : layeredPlan.total.length,
+      inside_result_count: 0,
+      outside_result_count: 0,
+    } : null,
     ...historyIdentity(),
     resultSource,
     resultPath: noResultsRead ? null : resultPath,

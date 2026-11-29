@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.32] - 2026-11-28
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- `openlogos layered status [--format json]`：只读报告分层验收的生效配置（是否开启、主链路上限、`shared_paths` 清单与来源、非法字段）、主链路小节（条数、上限、结构问题）、上一次验收的测试入口是否收窄，以及就绪问题清单（阻塞项与提示）。
+- `openlogos layered enable` / `openlogos layered disable`：只把 `logos/logos.config.json` 的 `verify.layered.enabled` 写为 `true` / `false`，其他内容不变；已是目标值时不写文件。`enable` 在配置结构错误、主链路小节写错或超过上限时拒绝并列出问题。两条命令都要求所在项目已用当前 CLI 执行过 `openlogos sync`，否则拒绝并提示先同步。关闭后提案级验收恢复为项目原有的验收范围（配置了按模块限定范围的项目仍按模块执行）。
+- 验收历史记录的可选字段 `layers`（扩大级别、执行集合条数、集合内收到结果的用例数、集合外结果行数），由分层开启且完成的提案级验收写入。
+
+### Changed
+
+- guard：`openlogos layered enable` / `disable` 成为受限命令。Claude Code 与 Cursor 由宿主对这一次调用弹出原生审批；qoder / workbuddy / zcode 适配层一律拒绝，由用户在终端执行。`openlogos layered status` 不受限。
+- 生成指令（AGENTS.md / CLAUDE.md）「openlogos CLI 规则」一节新增分层验收开关的说明，任何生命周期的项目都生成。
+
+### 升级提示
+
+- 升级到 0.16.32 后，每个项目在第一次使用 `openlogos layered enable` / `disable` 之前，先在该项目执行一次 `openlogos sync`。
+
 ## [0.16.31] - 2026-11-28
 
 本机全局发布（未发布到 npm）。

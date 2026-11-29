@@ -559,9 +559,38 @@ function manualAcceptDenial(event) {
   return deny('人工验收结果只能由人记录：' + 'openlogos accept 不能经 AI 执行（本宿主无法保证原生审批）。请在终端执行，或在 RunLogos 界面逐条记录；不要由 AI 代记。');
 }
 
+// layered-status-enable（功能规格 §2.113.8；spec/pretooluse-guard.md「分层验收开关命令受限」）：本宿主不能保证可靠的原生审批，
+// 分层验收开关命令（openlogos layered enable / disable，任何形态）在任何提前放行之前一律拒绝；layered status 不在此列。
+// 按 shell 命令段的词识别实际调用（评审 code-r1 F1）：引号与控制操作符（; & | ( ) < > 反引号、换行）都是词的边界，
+// 因此受限调用无论在组合的首尾、分隔符两侧有没有空白都能识别。只看词序列，不区分是否在引号内：只会多拦。
+function layeredSwitchInCommand(cmd) {
+  const words = String(cmd).split(/[\s;&|()<>`"']+/).filter(Boolean);
+  const skipOptions = (index) => {
+    let i = index;
+    while (i < words.length && words[i].startsWith('-')) i += words[i] === '--format' ? 2 : 1;
+    return i;
+  };
+  for (let i = 0; i < words.length; i += 1) {
+    if (!/(^|[\\/])openlogos(\.(c?js|cmd|exe|ps1))?$/i.test(words[i])) continue;
+    const at = skipOptions(i + 1);
+    if (words[at] !== 'layered') continue;
+    const sub = words[skipOptions(at + 1)];
+    if (sub === 'enable' || sub === 'disable') return true;
+  }
+  return false;
+}
+function layeredSwitchDenial(event) {
+  const input = (event && event.toolInput) || {};
+  const cmd = typeof input.command === 'string' ? input.command : (typeof input.cmd === 'string' ? input.cmd : '');
+  if (!cmd || !layeredSwitchInCommand(cmd)) return null;
+  return deny('分层验收开关须由用户确认后修改：' + '本宿主无法保证原生审批，openlogos layered enable / disable 不能经 AI 执行。请在终端执行。');
+}
+
 function decideGuard(root, event) {
   const acceptDenial = manualAcceptDenial(event);
   if (acceptDenial) return acceptDenial;
+  const layeredDenial = layeredSwitchDenial(event);
+  if (layeredDenial) return layeredDenial;
   if (READ_TOOLS.has(event.toolName)) return allow('已知只读工具');
   if (!WRITE_TOOLS.has(event.toolName)) return deny('未知或间接写工具无法证明只读，按 fail-closed 阻断');
   if (!isLaunched(root)) return allow('initial 生命周期不启用变更硬门禁');

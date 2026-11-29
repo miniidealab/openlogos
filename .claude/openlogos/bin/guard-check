@@ -1502,7 +1502,8 @@ ps_git_target_check() {
 # 受限命令：openlogos exempt add|remove、openlogos ignore add|remove（list 不受限）；部署审批类命令
 # （environment-promotion-approval，决策 C05）：openlogos approve（任何参数形态，含 --help）与带 --force-promote 的
 # openlogos deploy（不带 --force-promote 的 deploy 不受限）；人工验收记录命令（smoke-manual-acceptance）：openlogos accept
-# （任何参数形态，含 --help）。任何 lifecycle、任何提案
+# （任何参数形态，含 --help）；分层验收开关命令（layered-status-enable，功能规格 §2.113.8）：openlogos layered enable /
+# openlogos layered disable（任何参数形态，含 --help、--format json；layered status 与其他子命令不受限）。任何 lifecycle、任何提案
 # 状态、git 判据与非 git 回落两种模式下都先于安全白名单与其他判定识别：
 #   独立调用（只允许 `cd <目录> &&` 前缀段）→ 按 hook 输入 permission_mode：default / acceptEdits 输出
 #     permissionDecision: ask（exit 0，由宿主对这一次调用弹出原生审批）；其他值、字段缺失、未知值 → exit 2；
@@ -1528,7 +1529,8 @@ scope_block() {
 }
 
 # classify_scope_command <command> — 输出 none | standalone:<类别> | compound:<类别>，类别为 scope（exempt / ignore）、
-# approve（openlogos approve）或 force（带 --force-promote 的 openlogos deploy），取第一处受限命令的类别。
+# approve（openlogos approve）、force（带 --force-promote 的 openlogos deploy）、accept（openlogos accept）或
+# layered-enable / layered-disable（openlogos layered enable / disable），取第一处受限命令的类别。
 # node 主路径：引号感知切分（单 / 双引号内的字面量不参与识别；双引号内的 $( ) 与反引号按代码处理）；
 # node 不可用时退化为纯 bash 正则：文本中出现受限命令字样即按复合形态处理（只会多拦）。
 classify_scope_command() {
@@ -1583,6 +1585,11 @@ const kindOf = (ws, depth = 0) => {
     if ((rest[0] === '\''exempt'\'' || rest[0] === '\''ignore'\'') && (rest[1] === '\''add'\'' || rest[1] === '\''remove'\'')) return '\''scope'\'';
     if (rest[0] === '\''approve'\'') return '\''approve'\'';
     if (rest[0] === '\''accept'\'') return '\''accept'\'';
+    // layered-status-enable（§2.113.8）：openlogos layered enable / disable，任何参数形态；status 与其他子命令不受限
+    if (rest[0] === '\''layered'\'') {
+      const sub = rest.slice(1).find(x => x !== '\''json'\'' && x !== '\''text'\'');
+      if (sub === '\''enable'\'' || sub === '\''disable'\'') return '\''layered-'\'' + sub;
+    }
     if (rest[0] === '\''deploy'\'' && ws.slice(i + 1).some(x => x === '\''--force-promote'\'' || x.startsWith('\''--force-promote='\''))) return '\''force'\'';
   }
   return null;
@@ -1600,15 +1607,18 @@ process.stdout.write((standalone ? '\''standalone:'\'' : '\''compound:'\'') + ki
   fi
   case "$out" in
     none|standalone:scope|standalone:approve|standalone:force|standalone:accept|compound:scope|compound:approve|compound:force|compound:accept) printf '%s' "$out"; return 0 ;;
+    standalone:layered-enable|standalone:layered-disable|compound:layered-enable|compound:layered-disable) printf '%s' "$out"; return 0 ;;
   esac
   local re='openlogos[^;&|]*[[:space:]](exempt|ignore)[[:space:]]+[^;&|]*(add|remove)'
   local re_approve='openlogos[^;&|]*[[:space:]]approve([[:space:]]|$)'
   local re_force='openlogos[^;&|]*[[:space:]]deploy[[:space:]][^;&|]*--force-promote'
   local re_accept='openlogos[^;&|]*[[:space:]]accept([[:space:]]|$)'
+  local re_layered='openlogos[^;&|]*[[:space:]]layered[[:space:]]+([^;&|]*[[:space:]])?(enable|disable)([[:space:]]|$)'
   if [[ "$cmd" =~ $re ]]; then printf 'compound:scope'
   elif [[ "$cmd" =~ $re_approve ]]; then printf 'compound:approve'
   elif [[ "$cmd" =~ $re_force ]]; then printf 'compound:force'
   elif [[ "$cmd" =~ $re_accept ]]; then printf 'compound:accept'
+  elif [[ "$cmd" =~ $re_layered ]]; then printf 'compound:layered-%s' "${BASH_REMATCH[2]}"
   else printf 'none'; fi
 }
 
@@ -1642,6 +1652,13 @@ scope_change_check() {
 
 请拆成单独的调用后重试。"
       ;;
+    compound:layered-enable|compound:layered-disable)
+      scope_block "⛔ 分层验收开关命令必须单独执行：一次调用只能包含一条 openlogos layered enable 或 openlogos layered disable，只允许 \`cd <目录> &&\` 前缀，不能与其他命令组合。
+
+命令：${cmd}
+
+请拆成单独的调用后重试。"
+      ;;
     compound:*)
       scope_block "⛔ 部署审批类命令必须单独执行：一次调用只能包含一条 openlogos approve 或带 --force-promote 的 openlogos deploy，只允许 \`cd <目录> &&\` 前缀，不能与其他命令组合。
 
@@ -1659,6 +1676,12 @@ scope_change_check() {
     accept)
       ask_reason="该命令会记录人工验收结果（${cmd}），人工验收结果只能由人记录，需要您确认后执行"
       what="⛔ 人工验收结果只能由人记录：该命令会写入人工验收结果（openlogos accept）。请在终端以 \`! <命令原文>\` 记录，或在 RunLogos 界面逐条记录；不要由 AI 代记。" ;;
+    layered-enable)
+      ask_reason="该命令会开启分层验收（提案级验收将只执行本提案、受影响与主链路用例）（${cmd}），需要您确认后执行"
+      what="⛔ 分层验收开关需要用户在宿主界面批准：该命令会开启分层验收（提案级验收将只执行本提案、受影响与主链路用例）。" ;;
+    layered-disable)
+      ask_reason="该命令会关闭分层验收（提案级验收将恢复为项目原有的验收范围）（${cmd}），需要您确认后执行"
+      what="⛔ 分层验收开关需要用户在宿主界面批准：该命令会关闭分层验收（提案级验收将恢复为项目原有的验收范围）。" ;;
     force)
       ask_reason="该命令会越过晋级检查（${cmd}），需要您确认后执行"
       what="⛔ 越过晋级检查需要用户在宿主界面批准：该命令会以 --force-promote 越过晋级检查，只能由人决定。" ;;

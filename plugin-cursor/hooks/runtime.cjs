@@ -985,6 +985,11 @@ function classifyScopeCommand(cmd) {
       if (rest[0] === 'approve') return 'approve';
       // smoke-manual-acceptance：人工验收记录命令（任何参数形态）
       if (rest[0] === 'accept') return 'accept';
+      // layered-status-enable（§2.113.8）：openlogos layered enable / disable，任何参数形态；status 与其他子命令不受限
+      if (rest[0] === 'layered') {
+        const sub = rest.slice(1).find(x => x !== 'json' && x !== 'text');
+        if (sub === 'enable' || sub === 'disable') return 'layered-' + sub;
+      }
       if (rest[0] === 'deploy' && ws.slice(i + 1).some(x => x === '--force-promote' || x.startsWith('--force-promote='))) return 'force';
     }
     return null;
@@ -1019,6 +1024,18 @@ const SCOPE_CATEGORY_TEXT = {
     deny: '人工验收结果只能由人记录：该命令会写入人工验收结果（openlogos accept）。请在终端执行或在 RunLogos 界面逐条记录；不要由 AI 代记。',
     user: '该命令会记录人工验收结果，人工验收结果只能由人记录，需要您确认后执行',
     agent: '该命令记录人工验收结果（只能由人记录）',
+  },
+  'layered-enable': {
+    compound: '分层验收开关命令必须单独执行：一次调用只能包含一条 openlogos layered enable 或 openlogos layered disable',
+    deny: '分层验收开关需要用户在宿主界面批准：该命令会开启分层验收（提案级验收将只执行本提案、受影响与主链路用例）。',
+    user: '该命令会开启分层验收（提案级验收将只执行本提案、受影响与主链路用例），需要您确认后执行',
+    agent: '该命令开启分层验收',
+  },
+  'layered-disable': {
+    compound: '分层验收开关命令必须单独执行：一次调用只能包含一条 openlogos layered enable 或 openlogos layered disable',
+    deny: '分层验收开关需要用户在宿主界面批准：该命令会关闭分层验收（提案级验收将恢复为项目原有的验收范围）。',
+    user: '该命令会关闭分层验收（提案级验收将恢复为项目原有的验收范围），需要您确认后执行',
+    agent: '该命令关闭分层验收',
   },
   force: {
     compound: '部署审批类命令必须单独执行：一次调用只能包含一条 openlogos approve 或带 --force-promote 的 openlogos deploy',

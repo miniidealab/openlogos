@@ -2272,6 +2272,8 @@ After the first cycle is complete, run \`openlogos launch\` to activate change m
   changeMgmt = applyMixedLifecycle(changeMgmt, view, mixedExemptionSection(locale, view),
     locale === 'zh' ? '### 变更流程' : '### Change Workflow', AGENTS_MIXED_REPLACEMENTS[locale]);
 
+  // layered-status-enable（spec/agents-md.md「分层验收开关的生成指令」）：本节在 initial / launched / mixed 三种视图都生成，
+  // 末尾一段是分层验收开关的做法——Codex / OpenCode 没有命令拦截，这段文字是它们唯一的约束。文案与规范逐字一致。
   const cliRule = locale === 'zh'
     ? `## ⚠️ openlogos CLI 规则
 
@@ -2282,6 +2284,8 @@ After the first cycle is complete, run \`openlogos launch\` to activate change m
 \`\`\`bash
 cd <项目根目录> && openlogos <command>
 \`\`\`
+
+开启或关闭分层验收（\`logos/logos.config.json\` 的 \`verify.layered.enabled\`）不需要立案，也不要直接编辑配置文件：在 Claude Code 与 Cursor 中直接执行 \`openlogos layered enable\` / \`openlogos layered disable\`，由宿主对这次命令弹出原生审批、用户批准后执行；guard 提示当前权限模式下宿主不会弹出审批时，请用户在终端自行执行，不得以对话中的口头同意替代。在其他宿主（Qoder、WorkBuddy、ZCode、Codex、OpenCode 等）中宿主不会弹出审批，AI 不得执行这两条命令，请用户在终端自行执行。命令提示需要先同步时，先在本项目执行 \`openlogos sync\`。查看状态用 \`openlogos layered status\`（不受限）。
 `
     : `## ⚠️ openlogos CLI Rule
 
@@ -2292,6 +2296,8 @@ Correct usage:
 \`\`\`bash
 cd <project-root> && openlogos <command>
 \`\`\`
+
+Turning layered verification (\`verify.layered.enabled\` in \`logos/logos.config.json\`) on or off does not need a change proposal, and the config file must not be edited directly: in Claude Code and Cursor, run \`openlogos layered enable\` / \`openlogos layered disable\` directly; the host shows its native approval prompt for that command and it runs only after the user approves. If the guard reports that the current permission mode will not show an approval prompt, ask the user to run the command in a terminal; a verbal "yes" in the conversation never replaces the approval. In any other host (Qoder, WorkBuddy, ZCode, Codex, OpenCode, etc.) no approval prompt is shown, so AI must not run these two commands — ask the user to run them in a terminal. If the command reports that a sync is required, run \`openlogos sync\` in this project first. Use \`openlogos layered status\` (unrestricted) to inspect the state.
 `;
 
   content += `

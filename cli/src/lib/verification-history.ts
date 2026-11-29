@@ -34,6 +34,27 @@ export function currentPlatform(): string {
   return `${process.platform}-${process.arch}`;
 }
 
+/** layered-status-enable（§2.113.5）：验收历史记录中的分层摘要。 */
+export interface HistoryLayersSummary {
+  expansion_level: 'none' | 'module' | 'full';
+  /** 本次执行集合 E 的条数。 */
+  execution_count: number;
+  /** E 内收到结果的用例数（按用例编号去重）。 */
+  inside_result_count: number;
+  /** 集合外结果行数，同 verify data.layers.outside_result_count。 */
+  outside_result_count: number;
+}
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+
+/** 分层摘要的值类型契约：三种扩大级别之一，三个计数为非负整数；四个子字段都必须存在。 */
+export function isValidLayersSummary(value: unknown): value is HistoryLayersSummary {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  if (v.expansion_level !== 'none' && v.expansion_level !== 'module' && v.expansion_level !== 'full') return false;
+  return isCount(v.execution_count) && isCount(v.inside_result_count) && isCount(v.outside_result_count);
+}
+
 export interface HistoryCounts {
   defined: number | null;
   executed: number | null;
@@ -75,6 +96,12 @@ export interface VerificationRun {
    */
   level?: HistoryLevel;
   platform?: string | null;
+  /**
+   * layered-status-enable（§2.113.5）：分层验收的摘要，只供 `openlogos layered status` 判读入口是否收窄。
+   * 0.16.32 起，分层开启、提案级、outcome 为 completed 的 verify 记录写入；未开启、发布级、aborted 与 smoke 记录不写。
+   * 存在但不合约定时整条按损坏记录跳过；没有该字段的记录照常读取。
+   */
+  layers?: HistoryLayersSummary;
   /** verify-self-sufficient-cases（§2.104.3 修改）：none = 环境预检类原因判 FAIL，既未执行命令也未读取结果。 */
   result_source: 'executed' | 'reused' | 'none';
   commit: { head: string | null; dirty: boolean | null };
@@ -121,6 +148,11 @@ export interface HistoryFinish {
   flakyIds?: string[];
   /** layered-verification：验收级别（只对 verify 记录写入；缺省 proposal）。 */
   level?: HistoryLevel;
+  /**
+   * layered-status-enable（§2.113.5）：分层摘要。调用方只在分层开启的提案级 verify 的 completed 记录上给出；
+   * 构造记录时再按 kind / level / outcome 把关一次，不满足即不写。
+   */
+  layers?: HistoryLayersSummary | null;
   /** layered-verification：发布级验收在执行前固定的提交身份；给出时不在写入时重新读取 HEAD。 */
   commit?: { head: string | null; dirty: boolean | null };
   resultSource: 'executed' | 'reused' | 'none';
@@ -240,10 +272,22 @@ export function buildRunRecord(ctx: HistoryRunContext, finish: HistoryFinish, co
     uncovered_ids: sortedIds(finish.uncoveredIds),
     ...(ctx.kind === 'verify' ? { flaky_ids: sortedIds(finish.flakyIds) } : {}),
     ...(ctx.kind === 'verify' ? { level: finish.level === 'release' ? 'release' as const : 'proposal' as const, platform: currentPlatform() } : {}),
+    ...(layersOf(ctx, finish) ? { layers: layersOf(ctx, finish)! } : {}),
     result_source: finish.resultSource === 'executed' ? 'executed' : finish.resultSource === 'none' ? 'none' : 'reused',
     commit: { head: commit.head, dirty: commit.dirty },
     cli_version: VERSION,
     raw_location: rawLocationOf(ctx),
+  };
+}
+
+/** §2.113.5 写入条件：verify、提案级、completed，且调用方给出了合约内的摘要；其余一律不写。 */
+function layersOf(ctx: HistoryRunContext, finish: HistoryFinish): HistoryLayersSummary | null {
+  if (ctx.kind !== 'verify' || finish.level === 'release' || finish.outcome !== 'completed') return null;
+  if (!isValidLayersSummary(finish.layers)) return null;
+  const l = finish.layers;
+  return {
+    expansion_level: l.expansion_level, execution_count: l.execution_count,
+    inside_result_count: l.inside_result_count, outside_result_count: l.outside_result_count,
   };
 }
 
@@ -401,6 +445,8 @@ function validRecord(value: unknown, fileRunId: string): value is VerificationRu
   // layered-verification：level / platform 可选；存在时取值必须合法
   if ('level' in v && v.level !== 'proposal' && v.level !== 'release') return false;
   if ('platform' in v && !isStrOrNull(v.platform)) return false;
+  // layered-status-enable（§2.113.5）：layers 可选；存在时必须是合约内的摘要对象
+  if ('layers' in v && !isValidLayersSummary(v.layers)) return false;
   if (v.result_source !== 'executed' && v.result_source !== 'reused' && v.result_source !== 'none') return false;
   if (!isObj(v.commit) || !isStrOrNull(v.commit.head) || !(v.commit.dirty === null || typeof v.commit.dirty === 'boolean')) return false;
   if (!isStr(v.cli_version)) return false;

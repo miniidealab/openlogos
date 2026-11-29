@@ -120,6 +120,9 @@ Commands:
                        list [--module <m>] [--tag <t>] / show <KXX> / refs <KXX|KXX-Rn>
   select-tests       Print the test files that contain the cases verify asked for (read-only; list comes from
                        OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS): --include <glob> [--exclude <glob>] [--format json]
+  layered <sub>      Layered verification: status (read-only self-check: effective config, main path sections,
+                       whether the last proposal-level verify was narrowed, readiness list) / enable / disable
+                       (only write verify.layered.enabled; need host approval when run by an AI agent): [--format json]
   history <sub>      Verification history of verify / smoke runs (read-only): list [--kind verify|smoke] [--slug <s>]
                        [--result pass|fail|aborted] [--module <id>] [--level proposal|release]
                        [--commit <sha>] [--limit <n>] / show <run_id>
@@ -495,6 +498,13 @@ async function main() {
       // 企业知识直接录入与检索（knowledge-direct-intake，功能规格 §2.103）
       const { knowledgeCommand } = await import('./commands/knowledge.js');
       knowledgeCommand(args.slice(1), format);
+      break;
+    }
+    case 'layered': {
+      // 分层验收的开启与自检（layered-status-enable，功能规格 §2.113）。命令自己解析全部参数：
+      // 未知子命令、未知选项与非法的 --format 取值一律按用法错误以 1 退出。
+      const { layeredCommand } = await import('./commands/layered.js');
+      layeredCommand(args.slice(1));
       break;
     }
     case 'history': {
