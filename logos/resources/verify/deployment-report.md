@@ -2134,3 +2134,41 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - 宿主配置（`aiTool`）含未知取值时，安装检查以既有原因 `guard_asset_drift`（路径指向 `logos/logos.config.json`）拒绝，没有新增专门的原因代码（代码评审第二轮；新增取值需要修订已合并规格）。
 - 未取得的证据：三个适配层与 Cursor 的判定只以函数层调用与构造的 hook 输入验证过，没有在真实的 Qoder、WorkBuddy、ZCode、Cursor 宿主里执行；Claude Code 的宿主审批弹窗以 guard 输出的 `permissionDecision: ask` 核对，没有人工点过。
 - 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-385～392 由新增的 `scripts/smoke-layered-status-enable.js` 承担，其中 386～392 的用例本体已在实现阶段以本地构建为入口在一次性项目中跑通，385（版本、制品身份与命令在位）依赖本次回执，尚未执行。
+
+## 部署记录 2026-11-29T07:06:57.465Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: c882eacc-dda5-40ba-91e4-d0a554131af8
+- ref_requested: a8b104799e5f2717b6519ac5ef3865a4039c4995（HEAD）
+- ref: a8b104799e5f2717b6519ac5ef3865a4039c4995
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 61358 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/c882eacc-dda5-40ba-91e4-d0a554131af8.log
+- previous_ref: 5d84d44ff8b2bdcde40015cb003f847cde2cc26e
+
+### 部署报告（OpenLogos 0.16.33 本机测试环境发布，shared-path-declared-coverage）
+
+- 版本：全局 `openlogos --version` = `0.16.33`，等于回执 `candidate_version` 与源码候选版本（`cli/src/lib/local-release-candidate.ts` 的 CANDIDATE）；本次批准的目标版本即 `0.16.33`。部署前全局为 `0.16.32`。
+- 部署：deploy_id `c882eacc-dda5-40ba-91e4-d0a554131af8`，ref `a8b104799e5f2717b6519ac5ef3865a4039c4995`，结果 `done`。部署前按「规格合并 → 代码 → 验收报告」补提交：规格 `e9f15ba`，代码 `152db83`，验收报告与验收历史 `a8b1047`；提交后工作区干净。`openlogos env check` 未发现问题，`openlogos deploy --env test --dry-run` 全部检查通过。
+- 升版前检查：`cli/package.json` 为 `0.16.32`，`npm view @miniidealab/openlogos@0.16.33 version` 返回 E404；之后由 `cli/scripts/bump-version.mjs 0.16.33` 更新全部版本载体与候选 / 回滚常量并重算 `cli/asset-manifest.json`，没有手改常量与 manifest。
+- 验收：final verify 运行 `20261129T065943911Z-verify-73f890`，Gate PASS（定义 1324，执行 1324，通过 1323，失败 0，跳过 1，未覆盖 0），分层摘要 `expansion_level: none`、集合外结果 0。该次验收由部署前的全局 CLI（0.16.32）执行。
+- 全局复核：入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，等于回执 `entry_realpath`；入口 SHA-256 `da0b3f14a9e8fda7b4a3da0481998131cc87f2dda7b263cbfadbf222e62955e0`，读回文件重算后等于回执 `candidate_entry_sha256`。回执的 `previous_entry_sha256` 与之相同：`dist/index.js` 本身在两个版本之间没有变化，版本差异在其余 dist 文件与 `package.json`，以全局 `--version` 与候选 tarball 区分。
+- 制品（取自回执）：候选 tarball `logos/.openlogos-runtime/local-install/candidates/c882eacc-dda5-40ba-91e4-d0a554131af8.tgz`，SHA-256 `3515a59d5290427ab0dbce3fa2a5f10357bcc2a024b4b85dbe899ea0375d8fd8`；回滚制品 `logos/.openlogos-runtime/local-install/rollback/c882eacc-dda5-40ba-91e4-d0a554131af8.tgz`，SHA-256 `cbf1e5c047d504a9335c680d1e95381496bf5c068f9d2ce6f78c0d8314360b7c`（即 0.16.32 的候选 tarball，与上一版部署记录一致）。
+- 回滚身份（三项分列）：
+  - 源码回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.32`，由 `bump-version.mjs` 产生，与规划值一致。
+  - 部署脚本失败回装依据：回执 `previous_version` = `0.16.32`，`previous_entry_sha256` = `da0b3f14a9e8fda7b4a3da0481998131cc87f2dda7b263cbfadbf222e62955e0`。
+  - 显式回退目标：部署后 `openlogos env show test --format json` 的 `data.previous_ref` = `5d84d44ff8b2bdcde40015cb003f847cde2cc26e`（0.16.32），与规划值一致；`data.current_ref` = `a8b104799e5f2717b6519ac5ef3865a4039c4995`（本次部署的提交）。
+  - 审计：部署前读到的 `data.current_ref` = `5d84d44ff8b2bdcde40015cb003f847cde2cc26e`（0.16.32，deploy `92eae1a1`），与写提案时的观测值一致，期间没有其他部署。
+- 部署后、sync 之前在本仓根目录执行全局 `openlogos layered status --format json`（只读）：`cli_version` 为 `0.16.33`，`config.shared_path_coverage` 为空数组（本仓没有覆盖声明），`managed_assets` 为 `ok: false`、`reason: "stamp_stale"`；sync 之后为 `ok: true`、`sync_stamp: "current"`。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.33）执行。
+  - 读回 `logos/spec/` 下的 `test-results.md`、`cli-json-output.md`、`change-management.md`，与根 `spec/` 同名文件逐字节一致（其中只有 `cli-json-output.md` 的托管副本受版本控制，其余不入库）。
+  - 读回 `logos/skills/change-writer/SKILL.md`：与 `skills/change-writer/SKILL.md` 逐字节一致，`shared_change` 的填报规则为新口径（含「作者要求本次提案级验收执行全部用例」）。
+  - `logos/logos.config.json` 不在 sync 的改动中，`verify.layered` 未变；部署与 sync 过程没有执行分层开关命令。
+  - sync 改动了 `.claude/settings.json`（新增一个 SessionStart 分组并改写事后检查命令的写法），按前几版部署记录同样还原。还原后 `managed_assets.ok` 仍为 `true`。
+- 本仓验收历史的兼容：升版后 `openlogos history list --limit 200` 照常读取本仓既有记录（含 0.16.32 及更早写出的），`warnings` 为空。
+- 本仓受到的行为变化（与部署方案的出入）：方案写的是「本仓 `shared_paths` 使用缺省清单」，实际本仓 `logos/logos.config.json` 配置了一份自定义的字符串清单（根 `package-lock.json` 与 `website/**`、`examples/**` 下的依赖清单与锁文件），没有覆盖声明，也不含 `cli/package.json`、`cli/package-lock.json`。因此：
+  - 部署 0.16.33 之后，本仓提案改动这份清单所列文件或验收配置的相关字段，不再扩大到全量，只给出未验证警告；
+  - 方案「部署前置与版本」第 3 条预计「验收本提案时按旧规则扩大到全量」并未发生：升版改动的 `cli/package.json` 与 `cli/package-lock.json` 不在本仓清单中，final verify 实际为 `expansion_level: none`（1324 条），未扩大。
+- 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-393～399 由 `scripts/smoke-shared-path-coverage.js` 执行，部署前只写出带原因的显式 skip，真实结果待经授权执行 `openlogos smoke --env test` 后取得。
