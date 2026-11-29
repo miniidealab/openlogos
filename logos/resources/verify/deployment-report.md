@@ -2206,3 +2206,41 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - sync 改动了 `.claude/settings.json`（新增一个重复的 SessionStart 分组），按前几版部署记录同样还原；sync 没有产生其他受版本控制的改动。
 - 本仓受到的行为变化：本仓 `.gitignore` 以 `/logos/*` 整体忽略 `logos/` 下的未跟踪内容，原本就不受此缺陷影响，部署后行为不变（与方案一致）。
 - 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-400～403 由 `scripts/smoke-guard-runtime-state-exempt.js` 执行，部署前只写出带原因的显式 skip，真实结果待经授权执行 `openlogos smoke --env test` 后取得。
+
+## 部署记录 2026-11-29T17:46:28.791Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: b254337d-c750-4962-8170-fbaaaa936849
+- ref_requested: 1e3ff752df216530a953955a59d111e115f2e088（HEAD）
+- ref: 1e3ff752df216530a953955a59d111e115f2e088
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 21070 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/b254337d-c750-4962-8170-fbaaaa936849.log
+- previous_ref: 85b9494b55e617c04e117f317201a21b1b52be43
+
+### 部署报告（OpenLogos 0.16.35 本机测试环境发布，release-gate-and-shared-coverage）
+
+- 版本：全局 `openlogos --version` = `0.16.35`，等于回执 `candidate_version` 与源码候选版本（`cli/src/lib/local-release-candidate.ts` 的 CANDIDATE）；本次批准的目标版本即 `0.16.35`（AC-REL-GATE-11）。部署前全局为 `0.16.34`。
+- 部署：deploy_id `b254337d-c750-4962-8170-fbaaaa936849`，ref `1e3ff752df216530a953955a59d111e115f2e088`，结果 `done`。部署前按「规格合并 → 代码 → 验收报告」补提交：规格 `c8b9d78b`，代码 `dceea76b`，验收报告与验收历史 `1e3ff752`；提交后工作区干净。`openlogos env check` 未发现问题，`openlogos deploy --env test --dry-run` 全部检查通过。补提交时一次 `git add` 因 `.claude` 路径被忽略而报错，但其余文件已被暂存并误并入验收报告提交；该提交未推送，已以 `git reset --soft` 撤回并重新拆分为代码与验收报告两个提交，内容未变。
+- 升版前检查：`cli/package.json` 为 `0.16.34`，`npm view @miniidealab/openlogos@0.16.35 version` 返回 E404；之后由 `cli/scripts/bump-version.mjs 0.16.35` 更新全部版本载体与候选 / 回滚常量并重算 `cli/asset-manifest.json`，没有手改。部署前复核 registry 仍为 E404。
+- 验收：final verify 运行 `20261129T172919731Z-verify-540a2b`，Gate PASS（定义 1178，执行 1178，通过 1177，失败 0，跳过 1，未覆盖 0），分层摘要 `expansion_level: none`。该次验收由部署前的全局 CLI（0.16.34）执行，晚于代码评审 r1、r2 的全部修复。
+- 源码回归（部署方案「源码回归范围」）：部署前在提交前的源码上复跑 `npm run lint`（0 error）、`npx tsc --noEmit`、`npm run build`、`npm test`（293 个测试文件，3741 通过，6 条按平台跳过，0 失败）。
+- 全局复核：入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，等于回执 `entry_realpath`；入口 SHA-256 `da0b3f14a9e8fda7b4a3da0481998131cc87f2dda7b263cbfadbf222e62955e0`，读回文件重算后等于回执 `candidate_entry_sha256`（`dist/index.js` 在两个版本之间没有变化，版本差异在其余 dist 文件与 `package.json`）。
+- 制品（取自回执）：候选 tarball `logos/.openlogos-runtime/local-install/candidates/b254337d-c750-4962-8170-fbaaaa936849.tgz`，SHA-256 `142d7532732bb7573b999a848f447ff5774b142fee81e3aadbe70b7710ecd623`；回滚制品 `logos/.openlogos-runtime/local-install/rollback/b254337d-c750-4962-8170-fbaaaa936849.tgz`，SHA-256 `ed62f6b2f4ea8cff422892b1918d2946de8d9055231c7fc0148fb13af2c8e3cb`（即 0.16.34 的候选 tarball，与上一版部署记录一致）。
+- 回滚身份（三项分列）：
+  - 源码回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.34`，由 `bump-version.mjs` 产生，与规划值一致。
+  - 部署脚本失败回装依据：回执 `previous_version` = `0.16.34`，`previous_entry_sha256` = `da0b3f14a9e8fda7b4a3da0481998131cc87f2dda7b263cbfadbf222e62955e0`。
+  - 显式回退目标：部署后 `openlogos env show test --format json` 的 `data.previous_ref` = `85b9494b55e617c04e117f317201a21b1b52be43`（0.16.34），与规划值一致；`data.current_ref` = `1e3ff752df216530a953955a59d111e115f2e088`（本次部署的提交）。
+  - 审计：部署前读到的 `data.current_ref` = `85b9494b55e617c04e117f317201a21b1b52be43`（0.16.34，deploy `18c521c0`），与写提案时的观测值一致，期间没有其他部署。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.35）执行。
+  - 读回 `logos/spec/environments.md`，与根 `spec/environments.md` 逐字节一致；受版本控制的 `logos/spec/cli-json-output.md` 随本记录提交。
+  - `CLAUDE.md`、`AGENTS.md` 各新增一行发布级验收硬红线（`DEPLOY_RELEASE_UNVERIFIED`），无其他变化，随本记录提交。
+  - sync 改动了 `.claude/settings.json`，按前几版部署记录同样还原。
+- 应用本仓发布声明（部署方案第 3 步）：执行 `node scripts/release-gate.mjs apply` 与 `preflight`，均成功。
+  - 登记表：prod 补齐 `deploy`（`mode: agent`，`plan_section: 本仓 prod 发布（release-gate-and-shared-coverage）`）与 `require_release_pass: true`；test 条目未变。YAML 库重写时把行内数组的书写改为 `[ 本地, … ]`（只多了空格，取值不变）。
+  - 项目配置：`verify.layered.shared_paths` 由本仓旧的 11 项清单迁移为空清单；`verify.layered.enabled` 仍为 `true`，测试入口等其他字段未变。
+  - 读回：`openlogos env show prod --format json` 输出 `require_release_pass: true`、`deploy.mode: agent`；`openlogos layered status --format json` 的 `config.shared_paths` 为 `[]`、来源 `config`。
+  - 这两个文件不受版本控制（`.gitignore` 的 `/logos/*`），只在本机生效。此后本仓 `deploy-done --env prod` 将被拒绝，prod 发布须按部署方案「本仓 prod 发布（release-gate-and-shared-coverage）」执行。登记表已成为门禁策略来源：之后一次 Bash 调用因命令文本提到登记表路径即被 guard 阻断，门禁保护已生效。
+- 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-404～407 由 `scripts/smoke-release-gate-and-shared-coverage.js` 执行，部署前只写出带原因的显式 skip，真实结果待经授权执行 `openlogos smoke --env test` 后取得。
