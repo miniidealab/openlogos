@@ -16,11 +16,13 @@ import { makeEnvelope, makeErrorEnvelope, type OutputFormat } from '../lib/json-
 import { detectProposalStepViaFlow, type CmdGateEval } from '../lib/flow-derive.js';
 import { FlowError } from '../lib/flow.js';
 import {
-  DEPLOY_LOCKS_REL, DEPLOY_PENDING_REL, ENV_REGISTRY_REL, isGatedEnvironment, loadEnvironmentRegistry, pidAlive, previousRefOf,
+  DEPLOY_LOCKS_REL, DEPLOY_PENDING_REL, ENV_REGISTRY_REL, hasPromotionOrApprovalGate, loadEnvironmentRegistry, requiresReleasePass, pidAlive, previousRefOf,
   readDeploymentLedger, resolveEnvironment,
   type DeployConfig, type DeployLedgerRecord, type DeployMode, type EnvironmentDef,
 } from '../lib/environments.js';
 import { appendLedgerLine } from '../lib/deployment-ledger.js';
+import { currentPlatform, readAllRuns } from '../lib/verification-history.js';
+import { evaluateReleaseCheck } from './verify-release.js';
 import { runDeployScript, makeSecretMasker } from '../lib/deploy-runner.js';
 import { withAsyncStdio } from '../lib/stdio-blocking.js';
 import { removeTree } from '../lib/fs-remove.js';
@@ -432,6 +434,31 @@ function checkPromotion(
   });
 }
 
+/**
+ * 发布级验收门禁的留痕字段（release-gate-and-shared-coverage，spec/environments.md §16.4）：只在目标环境
+ * require_release_pass 为 true 时写入记录、未决记录与 JSON 输出；--rollback 时为 null。
+ */
+interface ReleaseFields {
+  release_run_id: string | null;
+}
+
+/**
+ * 发布级验收检查（spec/environments.md §16.2）：以 verify --release --check 的同一实现（evaluateReleaseCheck）判定
+ * 请求 commit 在本机平台上有效的发布级结论为 PASS；满足时返回所依据的运行，否则 DEPLOY_RELEASE_UNVERIFIED（零执行、零写入）。
+ */
+function checkReleasePass(root: string, locale: Locale, envId: string, requested: string): string {
+  const platform = currentPlatform();
+  const check = evaluateReleaseCheck(readAllRuns(root).runs, requested, platform);
+  if (check.valid && check.latest) return check.latest.run_id;
+  const verifyCommand = 'openlogos verify --release';
+  fail(locale, 'DEPLOY_RELEASE_UNVERIFIED', 'deploy.error.releaseUnverified', {
+    environment: envId, requested, platform, reason: check.reason ?? 'no_conclusive_run', command: verifyCommand,
+  }, {
+    environment: envId, requested, platform, reason: check.reason ?? 'no_conclusive_run',
+    latest_run_id: check.latest?.run_id ?? null, verify_command: verifyCommand,
+  });
+}
+
 function approvalRequired(locale: Locale, envId: string, requested: string): never {
   const command = `openlogos approve --env ${envId} --ref ${requested}`;
   fail(locale, 'DEPLOY_APPROVAL_REQUIRED', 'deploy.error.approvalRequired', { environment: envId, requested, command }, {
@@ -444,11 +471,15 @@ function approvalRequired(locale: Locale, envId: string, requested: string): nev
  * 与审批检查。原审批已被其他部署使用时改选该 commit 的另一份未使用审批，没有则以 DEPLOY_APPROVAL_REQUIRED
  * 零执行结束；晋级同理（调用方的 finally 释放环境锁）。
  */
-function recheckGate(root: string, locale: Locale, env: EnvironmentDef, requested: string, gate: GateFields | undefined): void {
-  if (!gate) return;
+function recheckGate(
+  root: string, locale: Locale, env: EnvironmentDef, requested: string, gate: GateFields | undefined, release?: ReleaseFields,
+): void {
+  if (!gate && !release) return;
   const ledger = readDeploymentLedger(root);
-  if (gate.promoted_from !== null) checkPromotion(locale, env.id, gate.promoted_from, requested, ledger);
-  if (env.gate?.require_approval !== true) return;
+  // 顺序与锁外相同（§16.3）：晋级 → 发布级验收 → 审批；release_run_id 为 null 表示 --rollback，不检查
+  if (gate && gate.promoted_from !== null) checkPromotion(locale, env.id, gate.promoted_from, requested, ledger);
+  if (release && release.release_run_id !== null) release.release_run_id = checkReleasePass(root, locale, env.id, requested);
+  if (!gate || env.gate?.require_approval !== true) return;
   const approvalId = openApprovalFor(root, env.id, requested, ledger);
   if (approvalId === null) approvalRequired(locale, env.id, requested);
   gate.approval_id = approvalId;
@@ -575,6 +606,8 @@ interface DeployIdentity {
   observed: { head: string | null; dirty: boolean | null };
   /** 受门环境的审批与晋级字段；未配置门的环境为 undefined（记录与输出不含这三个字段）。 */
   gate?: GateFields;
+  /** 发布级验收门禁字段（§16.4）；未要求的环境为 undefined（记录与输出不含该字段）。 */
+  release?: ReleaseFields;
 }
 
 interface FinishContext {
@@ -621,6 +654,8 @@ interface PendingRecord {
   approval_id?: string | null;
   promoted_from?: string | null;
   promotion_override_reason?: string | null;
+  /** 要求发布级验收的环境（release-gate-and-shared-coverage，§16.3）：--complete 写出的记录携带该字段。 */
+  release_run_id?: string | null;
 }
 
 const pendingFile = (root: string, envId: string) => join(root, DEPLOY_PENDING_REL, `${envId}.json`);
@@ -660,6 +695,7 @@ function readPending(root: string, envId: string): PendingRecord | null {
     plan_section: str(o.plan_section),
     executed: str(o.executed) ?? '-', previous_ref: str(o.previous_ref),
     ...(GATE_KEYS.some(k => k in o) ? Object.fromEntries(GATE_KEYS.map(k => [k, str(o[k])])) : {}),
+    ...('release_run_id' in o ? { release_run_id: str(o.release_run_id) } : {}),
   };
 }
 
@@ -669,6 +705,11 @@ const GATE_KEYS = ['approval_id', 'promoted_from', 'promotion_override_reason'] 
 function pendingGate(p: PendingRecord): GateFields | undefined {
   if (!GATE_KEYS.some(k => k in p)) return undefined;
   return { approval_id: p.approval_id ?? null, promoted_from: p.promoted_from ?? null, promotion_override_reason: p.promotion_override_reason ?? null };
+}
+
+/** 未决记录携带的发布级验收字段（出现 release_run_id 即视为要求发布级验收的环境的未决记录）。 */
+function pendingRelease(p: PendingRecord): ReleaseFields | undefined {
+  return 'release_run_id' in p ? { release_run_id: p.release_run_id ?? null } : undefined;
 }
 
 function gitTop(root: string, locale: Locale): string {
@@ -765,8 +806,9 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
 
   // 晋级检查与审批检查（§12.3～§12.5）：版本解析之后、密钥与脚本 / CI 检查之前依次执行。锁外检查只用于提前报错。
   // --rollback 不做晋级检查但仍做审批检查；--force-promote 留痕越过晋级检查
+  // 发布级验收检查（§16.2、§16.3）在晋级检查之后、审批检查之前；--rollback 不检查；--force-promote 不越过它
   let gate: GateFields | undefined;
-  if (isGatedEnvironment(env)) {
+  if (hasPromotionOrApprovalGate(env)) {
     gate = { approval_id: null, promoted_from: null, promotion_override_reason: null };
     const from = env.gate!.promote_from;
     if (from !== null && !opts.rollback) {
@@ -777,9 +819,13 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
         gate.promoted_from = from;
       }
     }
-    if (env.gate!.require_approval) {
-      gate.approval_id = openApprovalFor(root, env.id, requested, ledger) ?? approvalRequired(locale, env.id, requested);
-    }
+  }
+  let release: ReleaseFields | undefined;
+  if (requiresReleasePass(env)) {
+    release = { release_run_id: opts.rollback ? null : checkReleasePass(root, locale, env.id, requested) };
+  }
+  if (gate && env.gate!.require_approval) {
+    gate.approval_id = openApprovalFor(root, env.id, requested, ledger) ?? approvalRequired(locale, env.id, requested);
   }
 
   const missing = env.secrets.filter(name => process.env[name] === undefined);
@@ -836,6 +882,8 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
           : gate.promotion_override_reason !== null ? { override_reason: gate.promotion_override_reason } : null,
       };
     }
+    // 要求发布级验收的环境：plan 给出将依据的运行（§16.3）；dry-run 不取锁、不复核
+    if (release) data.plan = { ...data.plan, release_run_id: release.release_run_id };
     output(format, locale, data);
     return;
   }
@@ -848,7 +896,7 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
     hooks.beforeAcquire?.();
     const lockPath = acquireLock(root, env.id, deployId, 'agent', startedAt, locale);
     try {
-      recheckGate(root, locale, env, requested, gate);
+      recheckGate(root, locale, env, requested, gate, release);
       writePending(root, {
         deploy_id: deployId, environment: env.id, mode: 'agent', provider: null, channel, slug: channel === 'proposal' ? active!.slug : null,
         ref_input: refInput, ref_requested: requested, rollback: opts.rollback === true, rollback_from: rollbackFrom,
@@ -856,12 +904,13 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
         workflow: null, dispatch_ref: null, status_script: null, plan_section: config.plan_section,
         executed: executedText(config, null), previous_ref: currentRef,
         ...gate,
+        ...release,
       });
     } finally {
       releaseLock(lockPath);
     }
     const data = baseData(env.id, deployId, channel, 'agent', refInput, requested, opts.rollback === true, rollbackFrom);
-    Object.assign(data, { status: 'awaiting-agent', plan: agentPlan(root, config), ...gate });
+    Object.assign(data, { status: 'awaiting-agent', plan: agentPlan(root, config), ...gate, ...release });
     output(format, locale, data);
     return;
   }
@@ -875,11 +924,11 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
   const identity: DeployIdentity = {
     envId: env.id, deployId, channel, mode: config.mode, slug: channel === 'proposal' ? active!.slug : null,
     refInput, requested, rollback: opts.rollback === true, rollbackFrom, logRel,
-    executed: executedText(config, dispatchRef), previousRef: currentRef, observed, gate,
+    executed: executedText(config, dispatchRef), previousRef: currentRef, observed, gate, release,
   };
   // 本地锁覆盖执行与记录全程（§11.8），结论写完后释放；ci 结果未知时由未决记录继续占用
   try {
-    recheckGate(root, locale, env, requested, gate);
+    recheckGate(root, locale, env, requested, gate, release);
     const exec: ExecuteInput = {
       root, repoRoot, env, config, requested, deployId, channel, logPath: join(root, logRel), echo: format !== 'json', warnings, locale,
     };
@@ -896,6 +945,7 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
         workflow: config.workflow, dispatch_ref: dispatchRef, status_script: config.status_script, plan_section: null,
         executed: identity.executed, previous_ref: currentRef,
         ...gate,
+        ...release,
       };
       // ci 执行阶段（触发、轮询、观察超时）为运行期异步区间（S16 EX-2.8）；内层 runDeployScript 嵌套其中
       outcome = await withAsyncStdio(() => executeCi(exec, pending, dispatchRef));
@@ -955,6 +1005,7 @@ function buildRecord(id: DeployIdentity, o: Outcome, reconciled: boolean): Deplo
     log_path: id.logRel,
     reconciled,
     ...id.gate,
+    ...id.release,
   };
 }
 
@@ -982,7 +1033,7 @@ function finish(ctx: FinishContext, id: DeployIdentity, o: Outcome): void {
   const data = baseData(id.envId, id.deployId, id.channel, id.mode, id.refInput, id.requested, id.rollback, id.rollbackFrom);
   Object.assign(data, {
     status: ctx.successStatus, ref: o.ref, ref_source: o.refSource, duration_ms: o.durationMs, log_path: id.logRel,
-    output_tail: o.outputTail, ci: o.ci, warnings, ...id.gate,
+    output_tail: o.outputTail, ci: o.ci, warnings, ...id.gate, ...id.release,
   });
 
   const active = id.channel === 'proposal' ? ctx.active : null;
@@ -1374,7 +1425,7 @@ async function runPendingOperationLocked(
     envId: env.id, deployId: pending.deploy_id, channel: pending.channel, mode: pending.mode, slug: pending.slug,
     refInput: pending.ref_input, requested: pending.ref_requested, rollback: pending.rollback, rollbackFrom: pending.rollback_from,
     logRel: pending.log_path, executed: pending.executed, previousRef: pending.previous_ref, observed: observeWorkspace(root),
-    gate: pendingGate(pending),
+    gate: pendingGate(pending), release: pendingRelease(pending),
   };
   const ci = (conclusion: string | null): CiInfo | null => (pending.mode === 'ci'
     ? { provider: pending.provider ?? 'github-actions', run_id: pending.run_id, run_url: pending.run_url, conclusion, reported_ref: null }
@@ -1402,7 +1453,7 @@ async function runPendingOperationLocked(
     }
     removePending(pendingPath, pending.deploy_id);
     const data = baseData(env.id, pending.deploy_id, pending.channel, pending.mode, pending.ref_input, pending.ref_requested, pending.rollback, pending.rollback_from);
-    Object.assign(data, { status: 'abandoned', log_path: pending.log_path, ledger_written: true, ci: ci(null), ...identity.gate });
+    Object.assign(data, { status: 'abandoned', log_path: pending.log_path, ledger_written: true, ci: ci(null), ...identity.gate, ...identity.release });
     output(format, locale, data);
     return;
   }
@@ -1623,6 +1674,8 @@ function output(format: OutputFormat, locale: Locale, data: DeployData): void {
   if (gate.promoted_from) console.log(`  ${t(locale, 'deploy.text.promotedFrom', { from: gate.promoted_from })}`);
   if (gate.promotion_override_reason) console.log(`  ${t(locale, 'deploy.text.promotionOverride', { reason: gate.promotion_override_reason })}`);
   if (gate.approval_id) console.log(`  ${t(locale, 'deploy.text.approval', { id: gate.approval_id })}`);
+  const release = data as DeployData & Partial<ReleaseFields>;
+  if (release.release_run_id) console.log(`  ${t(locale, 'deploy.text.releaseRun', { id: release.release_run_id })}`);
   if (data.plan) {
     if (data.plan.plan_path !== undefined) {
       console.log(`  ${t(locale, 'deploy.text.planAgent', { path: String(data.plan.plan_path), section: String(data.plan.plan_section ?? '-') })}`);

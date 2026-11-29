@@ -2060,6 +2060,10 @@
           ],
           "description": "条目写有 promote_from 或 require_approval 时输出（spec/environments.md §7.1，environment-promotion-approval）：登记表中该环境的 promote_from，未配置为 null。"
         },
+        "require_release_pass": {
+          "type": "boolean",
+          "description": "条目写有 require_release_pass 时输出（spec/environments.md §16.4，release-gate-and-shared-coverage）：登记表中该环境的 require_release_pass。"
+        },
         "require_approval": {
           "type": "boolean",
           "description": "条目写有 promote_from 或 require_approval 时输出：登记表中该环境的 require_approval，未配置为 false。"

@@ -11,7 +11,7 @@
     "preview": "astro preview",
     "smoke:releases": "node scripts/smoke-releases.mjs",
     "test": "node --test test/*.test.mjs",
-    "deploy": "npm run build && npx wrangler pages deploy dist --project-name openlogos"
+    "deploy": "node ../scripts/release-gate.mjs deploy-website --commit HEAD"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.38.2",

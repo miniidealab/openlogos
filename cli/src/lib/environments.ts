@@ -9,7 +9,7 @@
  */
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument } from 'yaml';
 import { TEST_ID_ANCHORED_RE } from './test-id.js';
 
 export const ENV_REGISTRY_REL = 'logos/environments.yaml';
@@ -26,7 +26,7 @@ const COMMIT_RE = /^[0-9a-f]{40}$/;
 const TOP_FIELDS = new Set(['schema_version', 'environments', 'proposal_default_env']);
 /** 顶层「提案默认部署环境」字段（spec/environments.md §13，proposal-default-environment）。 */
 export const PROPOSAL_DEFAULT_ENV_FIELD = 'proposal_default_env';
-const ENV_FIELDS = new Set(['id', 'name', 'tier', 'aliases', 'description', 'health', 'version', 'secrets', 'deploy', 'promote_from', 'require_approval', 'manual_acceptance']);
+const ENV_FIELDS = new Set(['id', 'name', 'tier', 'aliases', 'description', 'health', 'version', 'secrets', 'deploy', 'promote_from', 'require_approval', 'manual_acceptance', 'require_release_pass']);
 /** 人工验收开关字段（smoke-manual-acceptance，spec/environments.md §15.2）。 */
 export const MANUAL_ACCEPTANCE_FIELD = 'manual_acceptance';
 const MANUAL_ACCEPTANCE_KEYS = new Set(['enabled', 'regression']);
@@ -195,11 +195,29 @@ export interface EnvironmentDef {
    * （不影响 isGatedEnvironment、deploy-done 与审批）。
    */
   manualAcceptance?: { enabled: boolean; regression: string[] };
+  /**
+   * 发布级验收门禁（release-gate-and-shared-coverage，spec/environments.md §16.1）：条目写有 require_release_pass
+   * （含 false）时才出现，未写时既有结构不变。
+   */
+  releaseGate?: { require_release_pass: boolean };
 }
 
-/** 受门环境（spec/environments.md §12.1）：配置了 promote_from，或 require_approval 为 true。 */
-export function isGatedEnvironment(env: EnvironmentDef): boolean {
+/** 晋级或审批门禁（spec/environments.md §12.1）：配置了 promote_from，或 require_approval 为 true。 */
+export function hasPromotionOrApprovalGate(env: EnvironmentDef): boolean {
   return env.gate !== undefined && (env.gate.promote_from !== null || env.gate.require_approval);
+}
+
+/** 部署前要求发布级验收通过（spec/environments.md §16.1）：require_release_pass 为 true。 */
+export function requiresReleasePass(env: EnvironmentDef): boolean {
+  return env.releaseGate?.require_release_pass === true;
+}
+
+/**
+ * 受门环境（spec/environments.md §12.1，按 §16.1 扩展）：配置了 promote_from，或 require_approval 为 true，
+ * 或 require_release_pass 为 true。
+ */
+export function isGatedEnvironment(env: EnvironmentDef): boolean {
+  return hasPromotionOrApprovalGate(env) || requiresReleasePass(env);
 }
 
 /** 登记表校验问题：code 为稳定错误码，params 供文案插值，environment / field / value 供机器定位。 */
@@ -231,6 +249,31 @@ function isHttpUrl(v: unknown): v is string {
   try { new URL(v); return true; } catch { return false; }
 }
 
+/**
+ * 每个环境条目的「解析后的键名 → 该键节点的原文」，供「门禁字段须以普通键名书写」逐键判定（§12.1、§16.1，code-r1 F5、code-r2 F5）：
+ * 只看门禁字段自己那个键节点的原文，另一个环境或同一条目中其他键（如名称含字段名的扩展键）的写法都不能为它作保。
+ * 无法取得时返回空表（按未以普通键名书写处理）。
+ */
+function entryKeySources(text: string): Array<Map<string, string>> {
+  try {
+    const envs = parseDocument(text).get('environments', true);
+    if (!isSeq(envs)) return [];
+    return envs.items.map(item => {
+      const sources = new Map<string, string>();
+      if (!isMap(item)) return sources;
+      for (const pair of item.items) {
+        if (isScalar(pair.key) && pair.key.range) sources.set(String(pair.key.value), text.slice(pair.key.range[0], pair.key.range[1]));
+      }
+      return sources;
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** 门禁字段的键节点原文含字段名字面量（普通键或不含转义的引号键）。 */
+const writtenPlainly = (keySources: Map<string, string>, field: string): boolean => (keySources.get(field) ?? '').includes(field);
+
 /** 加载并校验登记表（spec/environments.md §2）。文件不存在返回 absent。 */
 export function loadEnvironmentRegistry(root: string): RegistryLoad {
   const file = join(root, ENV_REGISTRY_REL);
@@ -260,7 +303,9 @@ export function loadEnvironmentRegistry(root: string): RegistryLoad {
   }
 
   const environments: EnvironmentDef[] = [];
+  const keySourcesByEntry = entryKeySources(text);
   doc.environments.forEach((raw, index) => {
+    const keySources = keySourcesByEntry[index] ?? new Map<string, string>();
     const label = isRecord(raw) && typeof raw.id === 'string' && raw.id !== '' ? raw.id : `#${index}`;
     const bad = (field: string, reason: string) => errors.push({ code: 'ENV_FIELD_INVALID', environment: label, field, reason });
     if (!isRecord(raw)) { bad('(item)', 'environment entry must be a mapping'); return; }
@@ -280,8 +325,9 @@ export function loadEnvironmentRegistry(root: string): RegistryLoad {
     const secrets = raw.secrets ?? [];
     if (!Array.isArray(secrets) || secrets.some(s => typeof s !== 'string' || !SECRET_RE.test(s))) bad('secrets', 'secrets must be environment variable names (^[A-Za-z_][A-Za-z0-9_]*$)');
     const deploy = raw.deploy === undefined || raw.deploy === null ? null : validateDeployConfig(raw.deploy, label, errors, warnings);
-    const gate = validateGateFields(raw, text, raw.deploy !== undefined && raw.deploy !== null, bad);
-    const manualAcceptance = validateManualAcceptance(raw, text, label, bad, warnings);
+    const gate = validateGateFields(raw, keySources, raw.deploy !== undefined && raw.deploy !== null, bad);
+    const manualAcceptance = validateManualAcceptance(raw, keySources, label, bad, warnings);
+    const releaseGate = validateReleaseGate(raw, keySources, raw.deploy !== undefined && raw.deploy !== null, bad);
     if (errors.length !== before) return;
     environments.push({
       id: raw.id as string,
@@ -295,6 +341,7 @@ export function loadEnvironmentRegistry(root: string): RegistryLoad {
       ...(deploy ? { deploy } : {}),
       ...(gate ? { gate } : {}),
       ...(manualAcceptance ? { manualAcceptance } : {}),
+      ...(releaseGate ? { releaseGate } : {}),
     });
   });
   validateGateReferences(environments, errors);
@@ -321,12 +368,12 @@ export function loadEnvironmentRegistry(root: string): RegistryLoad {
  * （解析出门禁字段而登记表原文不含字段名字面量即非法，review delta-r1 F2）。条目未写两个字段时返回 null。
  */
 function validateGateFields(
-  raw: Record<string, unknown>, text: string, deployConfigured: boolean, bad: (field: string, reason: string) => void,
+  raw: Record<string, unknown>, keySources: Map<string, string>, deployConfigured: boolean, bad: (field: string, reason: string) => void,
 ): EnvironmentDef['gate'] | null {
   const present = GATE_FIELDS.filter(field => has(raw, field));
   if (present.length === 0) return null;
   for (const field of present) {
-    if (!text.includes(field)) bad(field, `${field} must be written as a plain key; escaped or continued key spellings are rejected`);
+    if (!writtenPlainly(keySources, field)) bad(field, `${field} must be written as a plain key; escaped or continued key spellings are rejected`);
     if (!deployConfigured) bad(field, `${field} is only allowed on environments that configure deploy`);
   }
   if (has(raw, 'promote_from') && (typeof raw.promote_from !== 'string' || raw.promote_from.trim() === '')) {
@@ -340,16 +387,31 @@ function validateGateFields(
 }
 
 /**
+ * 发布级验收门禁字段校验（release-gate-and-shared-coverage，spec/environments.md §16.1）：与 §12.1 的门禁字段同一规则
+ * ——布尔、只在配置了 deploy 的环境上合法、须以普通键名书写。条目未写该字段时返回 null。
+ */
+function validateReleaseGate(
+  raw: Record<string, unknown>, keySources: Map<string, string>, deployConfigured: boolean, bad: (field: string, reason: string) => void,
+): EnvironmentDef['releaseGate'] | null {
+  const field = 'require_release_pass';
+  if (!has(raw, field)) return null;
+  if (!writtenPlainly(keySources, field)) bad(field, `${field} must be written as a plain key; escaped or continued key spellings are rejected`);
+  if (!deployConfigured) bad(field, `${field} is only allowed on environments that configure deploy`);
+  if (typeof raw[field] !== 'boolean') bad(field, `${field} must be a boolean`);
+  return { require_release_pass: raw[field] === true };
+}
+
+/**
  * 人工验收字段校验（smoke-manual-acceptance，spec/environments.md §15.2）：必须是对象，只认 enabled（布尔）与
  * regression（UT-/ST-/SMOKE- 前缀、首格 ID 格式合法、不重复的字符串数组）；其他键出 ENV_UNKNOWN_FIELD 警告；
  * 须以普通键名书写（与门禁字段同一规则）。条目未写该字段时返回 null。regression 指向的用例是否存在、是否为人工用例
  * 不在这里判定，由 smoke 在已部署版本上解析（§15.4）。
  */
 function validateManualAcceptance(
-  raw: Record<string, unknown>, text: string, label: string, bad: (field: string, reason: string) => void, warnings: RegistryIssue[],
+  raw: Record<string, unknown>, keySources: Map<string, string>, label: string, bad: (field: string, reason: string) => void, warnings: RegistryIssue[],
 ): EnvironmentDef['manualAcceptance'] | null {
   if (!has(raw, MANUAL_ACCEPTANCE_FIELD)) return null;
-  if (!text.includes(MANUAL_ACCEPTANCE_FIELD)) {
+  if (!writtenPlainly(keySources, MANUAL_ACCEPTANCE_FIELD)) {
     bad(MANUAL_ACCEPTANCE_FIELD, `${MANUAL_ACCEPTANCE_FIELD} must be written as a plain key; escaped or continued key spellings are rejected`);
   }
   const value = raw[MANUAL_ACCEPTANCE_FIELD];
@@ -495,6 +557,8 @@ export interface DeployLedgerRecord {
   approval_id?: string | null;
   promoted_from?: string | null;
   promotion_override_reason?: string | null;
+  /** 要求发布级验收的环境的 deploy 记录另含（release-gate-and-shared-coverage，§16.4）；其他环境的记录不含。 */
+  release_run_id?: string | null;
 }
 
 export interface SmokeLedgerRecord {
@@ -617,7 +681,7 @@ export function validateLedgerRecord(value: unknown): LedgerRecord | null {
   if (o.kind === 'deploy') {
     if (!isNonEmptyString(o.deploy_id)) return null;
     // 受门环境的可选字段（§5.4）：出现时为字符串或 null
-    if (!['approval_id', 'promoted_from', 'promotion_override_reason'].every(k => optional(o, k, isStringOrNull))) return null;
+    if (!['approval_id', 'promoted_from', 'promotion_override_reason', 'release_run_id'].every(k => optional(o, k, isStringOrNull))) return null;
     if (has(o, 'channel')) {
       // openlogos deploy 写出的扩展记录（environment-deploy）
       if (!(DEPLOY_RESULTS as readonly unknown[]).includes(o.result)) return null;
@@ -919,6 +983,8 @@ export interface EnvView {
   require_approval?: boolean;
   open_approvals?: ApprovalView[];
   promotion?: { from: string; candidate_ref: string | null } | null;
+  /** 只在该环境登记表条目写有 require_release_pass 时输出（release-gate-and-shared-coverage，§16.4）。 */
+  require_release_pass?: boolean;
   /** 只在该环境登记表条目写有 manual_acceptance 时输出（smoke-manual-acceptance，§15.7）。 */
   manual_acceptance?: { enabled: boolean; regression: string[]; waiting: { deploy_id: string; remaining: string[] } | null };
 }
@@ -973,10 +1039,13 @@ function projectDeployHistory(r: DeployLedgerRecord, deployEnabled: boolean): De
   };
 }
 
-/** 受门环境的 deploy 记录可带审批与晋级字段（environment-promotion-approval）；未配置门的记录不含、输出不变。 */
+/**
+ * 受门环境的 deploy 记录可带审批与晋级字段（environment-promotion-approval）与发布级验收字段
+ * （release-gate-and-shared-coverage，§16.4）；未配置门的记录不含、输出不变。
+ */
 function gateRecordFields(r: DeployLedgerRecord): Record<string, string | null> {
   const out: Record<string, string | null> = {};
-  for (const k of ['approval_id', 'promoted_from', 'promotion_override_reason'] as const) {
+  for (const k of ['approval_id', 'promoted_from', 'promotion_override_reason', 'release_run_id'] as const) {
     if (r[k] !== undefined) out[k] = r[k] ?? null;
   }
   return out;
@@ -1087,7 +1156,9 @@ export function buildEnvView(env: EnvironmentDef, ledger: LedgerSnapshot, option
   const manual = env.manualAcceptance
     ? { manual_acceptance: { enabled: env.manualAcceptance.enabled, regression: env.manualAcceptance.regression, waiting: waitingStateOf(state) } }
     : {};
-  if (!options.deployEnabled) return { ...base, ...tail, ...gate, ...manual };
+  // release-gate-and-shared-coverage（§16.4）：只在条目写有 require_release_pass 时输出，未写的环境视图逐字不变
+  const release = env.releaseGate ? { require_release_pass: env.releaseGate.require_release_pass } : {};
+  if (!options.deployEnabled) return { ...base, ...tail, ...gate, ...release, ...manual };
   return {
     ...base,
     previous_ref: previousRefOf(state),
@@ -1095,6 +1166,7 @@ export function buildEnvView(env: EnvironmentDef, ledger: LedgerSnapshot, option
     deploy_in_progress: options.root ? readDeployInProgress(options.root, env.id) : null,
     ...tail,
     ...gate,
+    ...release,
     ...manual,
   };
 }

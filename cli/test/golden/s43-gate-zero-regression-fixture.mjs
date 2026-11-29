@@ -134,10 +134,11 @@ function envelope(raw, norm) {
 /**
  * 在全部夹具上执行既有命令，返回可逐字比较的观测结果。
  * @param {string} cliEntry  CLI 入口（dist/index.js）
+ * @param {Array} [fixtures]  夹具清单，缺省为本文件的三种未配置门禁夹具（release-gate-and-shared-coverage UT-S43-22 另传入含晋级与审批门禁的夹具）
  */
-export function observeDeployGateFixtures(cliEntry) {
+export function observeDeployGateFixtures(cliEntry, fixtures = FIXTURES) {
   const result = {};
-  for (const fixture of FIXTURES) {
+  for (const fixture of fixtures) {
     const root = mkdtempSync(join(tmpdir(), 'ol-s43-gate-zero-'));
     try {
       buildProject(root, fixture);

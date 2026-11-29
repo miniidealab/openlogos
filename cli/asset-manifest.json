@@ -1,6 +1,6 @@
 {
   "schema": "openlogos/asset-manifest@1",
-  "version": "0.16.34",
+  "version": "0.16.35",
   "planContractVersion": "1.4.0",
   "skills": [
     {
@@ -29,11 +29,11 @@
     },
     {
       "path": "skills/deployment-designer/SKILL.md",
-      "sha256": "b22c507226c1df4c01edd897bb792d6ace158bcd0a16f1d4a95febaa40c7653f"
+      "sha256": "21e91c27807cc7ea664e1223056f6e7e9064f256d2507e0a653da2d8712f0a46"
     },
     {
       "path": "skills/deployment-executor/SKILL.md",
-      "sha256": "2bc4fdf73322d00d1fb64ff71f2eea3fac269186ebdfc8adac2f4fb627657da5"
+      "sha256": "d534ed07f30c993574850f0c2c21bf26919b1d7ca053ac39dc5e2ecd2b2d75e1"
     },
     {
       "path": "skills/test-writer/SKILL.md",
@@ -47,7 +47,7 @@
   "templates": [
     {
       "path": "dist/i18n.js",
-      "sha256": "1cc5a5b4244a6d49a073644c0a3b0809600d5e0ad3aa555a13f06d9d31db2f50"
+      "sha256": "8ad517e070feb56a4658458687fc5d5ddf03308132662696d4369dc4f27c44f6"
     }
   ],
   "schemas": [
@@ -61,7 +61,7 @@
     },
     {
       "path": "spec/schema/status.schema.json",
-      "sha256": "d5d6b721451b7a3d35434e1be7a9307b2b5467fb8ff82242492cf00e75ce3e79"
+      "sha256": "3fd04b71c9a16f00d4cb7732355ef8809380762f044d49e1262d30918efac3e7"
     },
     {
       "path": "spec/schema/merge-transaction.schema.json",
@@ -71,11 +71,11 @@
   "plugins": [
     {
       "path": "claude-plugin-template/.claude-plugin/plugin.json",
-      "sha256": "23b8feacb11c55d5caa77902f71442d61fec392a105f4bd421dc99f43c881721"
+      "sha256": "fe77960edf027e568c552333626ec225ec38af3f937d4ac8c610db628795accf"
     },
     {
       "path": "claude-plugin-template/bin/guard-check",
-      "sha256": "aea8ca613c78ec7dc6554f50ed17569ba1cbbb7df34adf95af0737f74e0bcd37"
+      "sha256": "2faaf4f256c4fc072354bdee2a42780b827d30ccf7fd7eddb4709621373598aa"
     },
     {
       "path": "claude-plugin-template/bin/guard-post-check.cjs",
@@ -99,11 +99,11 @@
     },
     {
       "path": "claude-plugin-template/skills/deployment-designer/SKILL.md",
-      "sha256": "f149fa3457a32638f08f94f072282856a8a2229bb05ecddd60f169aaffc1f091"
+      "sha256": "59ff7996333989e3a0ce36c560f2c4f231ce733959773d9b0002d05f52606244"
     },
     {
       "path": "claude-plugin-template/skills/deployment-executor/SKILL.md",
-      "sha256": "ca8eef15f478cf5a830df500141fb71f82686e7843c9729315ec3ccadfef749a"
+      "sha256": "c17bcda29af097b72c2506df6655631db0531a2ae0749ef5ca79821a026b9590"
     },
     {
       "path": "claude-plugin-template/skills/test-writer/SKILL.md",
@@ -114,5 +114,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "f64847e132626861e34b35e816b6e99d77ab840a9792ed6826e7363ccd2fe25e"
+  "payloadHash": "365f52b2e5ef3d6cf86e8df7bafc0e4e771f83d79509f06ea4fbc777607d7881"
 }

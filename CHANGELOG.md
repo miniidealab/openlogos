@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.35] - 2026-11-29
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- 登记表门禁字段 `require_release_pass`：写为 `true` 的环境，`openlogos deploy` 在部署前要求请求提交在本机平台上有发布级验收 PASS（与 `openlogos verify --release --check` 同一判据），否则以 `DEPLOY_RELEASE_UNVERIFIED` 零执行停下；锁外检查、取得环境锁后复核，顺序为晋级 → 发布级验收 → 审批；部署记录与输出带 `release_run_id`；没有越过参数，`deploy-done` 对该环境拒绝，guard 保护写有该字段的登记表，`--auto` 下为硬停点。
+- `openlogos verify --release` 向测试命令注入 `OPENLOGOS_VERIFY_LEVEL=release`（提案级运行不注入），项目可据此在发布级运行中按锁文件安装依赖。
+- 本仓发布入口（`scripts/release-gate.mjs`）：npm 发布前核验注释 tag 携带的发布级证据，官网从已核验提交的隔离检出构建上传，本仓 prod 门禁与共享路径清单改为入库声明并由 `apply` 应用。
+
+### 升级提示
+
+- 未写 `require_release_pass` 的项目不受影响。要启用时，确认实际执行部署的 CLI 不低于 0.16.35（`openlogos env show <id> --format json` 输出 `require_release_pass`）；旧版 CLI 上该字段只得警告、不生效。
+
 ## [0.16.34] - 2026-11-29
 
 本机全局发布（未发布到 npm）。

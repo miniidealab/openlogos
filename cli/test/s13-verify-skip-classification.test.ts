@@ -425,7 +425,10 @@ fs.writeFileSync('logos/resources/verify/test-results.jsonl', results.map(r => J
 
   it('code-r2 F4：干净检出由 pretest 把可共享声明应用到真实配置（不入库本机路径、不覆盖本机配置）', async () => {
     const pkg = JSON.parse(readFileSync(join(CLI_ROOT, 'package.json'), 'utf8'));
-    expect(pkg.scripts.pretest).toBe('node ../scripts/apply-repo-verify-requirements.mjs');
+    // release-gate-and-shared-coverage（C05）：pretest 改由 cli-pretest.mjs 承担，发布级运行先按锁文件安装依赖，
+    // 之后照旧把可共享声明应用到真实配置
+    expect(pkg.scripts.pretest).toBe('node ../scripts/cli-pretest.mjs');
+    expect(readFileSync(join(REPO, 'scripts/cli-pretest.mjs'), 'utf8')).toContain('applyRepoVerifyRequirements(root)');
     const decl = JSON.parse(readFileSync(join(REPO, 'scripts/repo-verify-requirements.json'), 'utf8'));
     expect(decl.checks).toEqual([
       { name: 'linux-nondump-cc', command: 'node scripts/linux-nondump-cc.mjs' },

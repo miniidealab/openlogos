@@ -1707,7 +1707,7 @@ scope_change_check() {
 
 # ── 已配置门禁的环境登记表（environment-promotion-approval，决策 C11，D14；spec/pretooluse-guard.md
 #    「保护范围变更的宿主原生审批（C14）」中的「已配置门禁的环境登记表」）─────────────────────────────
-# logos/environments.yaml 内容出现 promote_from / require_approval / manual_acceptance（smoke-manual-acceptance）字段名或反斜杠字符即视为已配置门禁（不解析 YAML，
+# logos/environments.yaml 内容出现 promote_from / require_approval / manual_acceptance（smoke-manual-acceptance）/ require_release_pass（release-gate-and-shared-coverage）字段名或反斜杠字符即视为已配置门禁（不解析 YAML，
 # 误判只会多拦；加载器拒绝以非普通键名书写的门禁字段，CLI 认定的门禁必被识别）。已配置门禁时它是部署门禁策略来源：
 # 不适用内置默认与显式 guard.exempt，不以活跃提案放行，任何 lifecycle 下结论相同。
 #   Edit / Write / MultiEdit / NotebookEdit → default / acceptEdits 返回 ask，其他模式、字段缺失、未知值 exit 2；
@@ -1720,11 +1720,11 @@ GATED_WRITE_ERE='(^|[;&|(`[:space:]])["'"'"']?([^[:space:];&|(`"'"'"']*[/\\])?(r
 
 registry_has_gates() {
   [ -f "$GATED_REGISTRY_REL" ] || return 1
-  grep -qF -e promote_from -e require_approval -e manual_acceptance -e '\' "$GATED_REGISTRY_REL" 2>/dev/null
+  grep -qF -e promote_from -e require_approval -e manual_acceptance -e require_release_pass -e '\' "$GATED_REGISTRY_REL" 2>/dev/null
 }
 
 gated_registry_shell_block() {
-  scope_block "⛔ 部署门禁配置受保护：${GATED_REGISTRY_REL} 已配置晋级 / 审批门禁或人工验收开关（promote_from / require_approval / manual_acceptance），是部署门禁策略来源，不允许经 ${TOOL_NAME} 写入、移动或删除（不适用 guard.exempt，活跃提案也不能放行）。
+  scope_block "⛔ 部署门禁配置受保护：${GATED_REGISTRY_REL} 已配置晋级 / 审批 / 发布级验收门禁或人工验收开关（promote_from / require_approval / require_release_pass / manual_acceptance），是部署门禁策略来源，不允许经 ${TOOL_NAME} 写入、移动或删除（不适用 guard.exempt，活跃提案也不能放行）。
 
 命令：$(printf '%s' "$1" | head -c 200)
 
@@ -1749,7 +1749,7 @@ gated_registry_check() {
           ;;
       esac
       if [ -z "$mode" ]; then mode_label="未知：hook 输入缺少 permission_mode 字段"; else mode_label="$mode"; fi
-      scope_block "⛔ 部署门禁配置受保护：${GATED_REGISTRY_REL} 已配置晋级 / 审批门禁或人工验收开关（promote_from / require_approval / manual_acceptance），是部署门禁策略来源，修改须由用户在宿主界面批准（不适用 guard.exempt，活跃提案也不能放行）。
+      scope_block "⛔ 部署门禁配置受保护：${GATED_REGISTRY_REL} 已配置晋级 / 审批 / 发布级验收门禁或人工验收开关（promote_from / require_approval / require_release_pass / manual_acceptance），是部署门禁策略来源，修改须由用户在宿主界面批准（不适用 guard.exempt，活跃提案也不能放行）。
 
 目标文件：${fp}
 

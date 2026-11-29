@@ -1077,7 +1077,7 @@ function scopeChangeVerdict(trimmed, askPolicy) {
 }
 
 // ── 已配置门禁的环境登记表（environment-promotion-approval，决策 C11；spec/pretooluse-guard.md
-//    「已配置门禁的环境登记表」）：内容出现 promote_from / require_approval 字段名或反斜杠字符即视为已配置门禁；
+//    「已配置门禁的环境登记表」）：内容出现 promote_from / require_approval / manual_acceptance / require_release_pass 字段名或反斜杠字符即视为已配置门禁；
 //    beforeShellExecution 对可确定写入或删除该文件的命令 deny：① 文本含该文件且有写入信号（命令名可带路径前缀与引号，
 //    review code-r1 F1，只会多拦）；② 非 Windows 下经事后检查引擎 writeTargets 解析出的写入目标为该文件，
 //    不适用 guard.exempt、不以活跃提案放行。文件编辑为事后报告（Cursor 既有限制）。
@@ -1086,7 +1086,7 @@ const GATED_REGISTRY_REL = 'logos/environments.yaml';
 function registryHasGates(root) {
   try {
     const text = fs.readFileSync(path.join(root, ...GATED_REGISTRY_REL.split('/')), 'utf8');
-    return text.includes('promote_from') || text.includes('require_approval') || text.includes('manual_acceptance') || text.includes('\\');
+    return text.includes('promote_from') || text.includes('require_approval') || text.includes('manual_acceptance') || text.includes('require_release_pass') || text.includes('\\');
   } catch {
     return false;
   }

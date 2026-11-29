@@ -151,6 +151,10 @@ function printView(view: EnvView & { aliases?: string[]; modules?: string[] }, l
       console.log(`        ${t(locale, 'env.view.openApproval', { id: a.approval_id, ref: shortRef(a.ref, locale), approver: a.approver ?? '-', time: a.recorded_at })}`);
     }
   }
+  // 发布级验收门禁只在条目写有 require_release_pass 时出现（spec/environments.md §16.4）；未写时文本输出逐字不变
+  if (view.require_release_pass !== undefined) {
+    console.log(`      ${t(locale, view.require_release_pass ? 'env.view.releasePassRequired' : 'env.view.releasePassNotRequired')}`);
+  }
 }
 
 function printLedgerCorrupt(ledger: LedgerSnapshot, locale: Locale): void {
@@ -240,6 +244,8 @@ export function envShow(input: string | undefined, format: OutputFormat = 'text'
       ...(env.gate
         ? { promote_from: view.promote_from, require_approval: view.require_approval, open_approvals: view.open_approvals, promotion: view.promotion }
         : {}),
+      // release-gate-and-shared-coverage（§16.4）：只在条目写有 require_release_pass 时输出
+      ...(view.require_release_pass !== undefined ? { require_release_pass: view.require_release_pass } : {}),
       // smoke-manual-acceptance（§15.7）：只在条目写有 manual_acceptance 时输出
       ...(view.manual_acceptance ? { manual_acceptance: view.manual_acceptance } : {}),
       history,

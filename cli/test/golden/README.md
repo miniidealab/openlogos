@@ -149,6 +149,17 @@
 
 ---
 
+
+# `s43-release-gate-zero-regression-baseline.json`（release-gate-and-shared-coverage 切片 1）
+
+**发布级验收门禁引入之前**（0.16.34，`cli/src` 最后一次提交 `27aa29e`）的实测输出，用于 UT-S43-22 的零回归举证：没有任何环境写
+`require_release_pass` 的四种项目（`s43-gate-zero-regression-baseline.json` 的三种夹具，加上 ④ 已启用部署执行且 prod 只配置
+`promote_from: staging` 与 `require_approval: true`）上，与上一基线相同的命令序列的 JSON 输出、退出码、账本字节与提案目录文件。
+
+重新生成：以引入前的 CLI（本机全局安装的 0.16.34 即可）执行
+`node cli/test/golden/s43-release-gate-zero-regression-fixture.mjs <变更前 dist/index.js 的绝对路径> cli/test/golden/s43-release-gate-zero-regression-baseline.json`。
+入口必须是绝对路径（夹具在一次性目录中运行 CLI）。夹具定义在 `s43-release-gate-zero-regression-fixture.mjs`，执行与规范化复用
+`s43-gate-zero-regression-fixture.mjs`。
 # `s41-proposal-default-env-baseline.json`（proposal-default-environment）
 
 **提案默认部署环境引入之前**（提交 `3ea21ff`，0.16.5）的实测输出，用于 ST-S41-06 ④ 的旧读取方兼容举证：

@@ -165,7 +165,7 @@ environments:
 - `deployment_gates.<module>.environments` 中的每一项必须能按 id 或别名解析到登记表中的环境。
 - **多模块项目（module-scoped-env-smoke，`spec/environments.md` §14）**：`deployment_gates.<module>.environments` 同时是「环境归属哪个模块」的唯一来源。产出或更新登记表时，为每个要用登记环境的模块在该字段声明自己的环境（按 id 或别名）；一旦有模块声明，即启用按模块区分——未声明环境的模块按「没有登记表」处理（`deploy-done` / `smoke` 的 `--env` 只作标签，不写部署账本），声明了环境的模块只能部署与 smoke 到自己的环境，否则 `ENV_MODULE_MISMATCH`。须在部署方案中提示用户这一点；删除或改名环境、别名时同步修正声明，否则该模块的命令会报 `ENV_GATE_REFERENCE_UNKNOWN` 拒绝，不会降级。`proposal_default_env` 只对其环境属于的模块生效（change-writer 按提案模块判断）。模块有独立的 smoke 入口时，在 `logos.config.json` 的 `smoke.modules.<id>` 配置该模块的 `command`。
 - 只登记部署方案确实涉及的环境，不臆造；部署方案没有环境划分时不产出登记表（登记表是 opt-in）。
-- 登记表属于 `guard.exempt` 内置默认，修改不需立案；但只要任一环境配置了 `promote_from` 或 `require_approval`，它就成为门禁策略来源，AI 对它的修改须经宿主弹窗由用户批准，无人值守模式下被阻断（来源变更 environment-promotion-approval，决策 C11）。
+- 登记表属于 `guard.exempt` 内置默认，修改不需立案；但只要任一环境配置了 `promote_from`、`require_approval` 或 `require_release_pass`，它就成为门禁策略来源，AI 对它的修改须经宿主弹窗由用户批准，无人值守模式下被阻断（来源变更 environment-promotion-approval，决策 C11）。
 
 **选择执行方式**：
 
@@ -188,7 +188,8 @@ environments:
 
 - `promote_from: <上游环境 id>`：部署某个 commit 到该环境前，要求上游环境已对该 commit 以 smoke 验证通过（`verified=true`）。只填登记表中已有环境的 `id`（不填别名），不得指向自身或成环；只在配置了 `deploy` 的环境上合法。
 - `require_approval: true`：部署前必须有人执行 `openlogos approve --env <id> --ref <版本>`，一次审批只放行该版本的一次成功部署。
-- 对 `tier: prod` 的环境，在部署方案的「九、门禁结论」中**提示**用户可选配置这两个字段，并说明其效果（`--auto` 全自动运行遇到它们会停下等人）；**不自动开启**，由用户决定是否写入登记表。门禁一旦写入，之后对登记表的修改须经用户确认，建议在用户确认方案后一次性写好。
+- `require_release_pass: true`（来源变更 release-gate-and-shared-coverage，见 `spec/environments.md` §16）：部署某个提交前，要求它在本机平台上已有 `openlogos verify --release` 的 PASS；没有时以 `DEPLOY_RELEASE_UNVERIFIED` 停下，没有越过参数。只在配置了 `deploy` 的环境上合法；分层验收把全量回归交给发布级验收的项目，适合为生产环境开启。确认实际执行部署的 CLI 能识别该字段（`openlogos env show <id> --format json` 输出 `require_release_pass`），旧版 CLI 上它不生效。
+- 对 `tier: prod` 的环境，在部署方案的「九、门禁结论」中**提示**用户可选配置这几个字段，并说明其效果（`--auto` 全自动运行遇到它们会停下等人）；**不自动开启**，由用户决定是否写入登记表。门禁一旦写入，之后对登记表的修改须经用户确认，建议在用户确认方案后一次性写好。
 - 设计阶段不得执行 `openlogos approve` 或带 `--force-promote` 的部署；这两类动作只能由人执行。
 
 **提案默认部署环境（可选，来源变更 proposal-default-environment，见 `spec/environments.md` §13）**：

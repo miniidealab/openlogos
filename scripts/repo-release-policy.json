@@ -1,0 +1,34 @@
+{
+  "$comment": "本仓 prod 发布门禁与共享路径清单的可共享声明（release-gate-and-shared-coverage 决策 C02、C03）。根目录 logos/ 按 .gitignore 只留本机、不入库；由 scripts/release-gate.mjs apply 把这里的声明应用到本机 logos/environments.yaml 与 logos/logos.config.json（缺失补齐、冲突报错不改写、从不削弱门禁）。修改本文件须经提案。",
+  "release_platform": "darwin-arm64",
+  "verify": {
+    "$comment": "本仓发布级验收使用的测试入口（code-r1 F2）：本机配置缺少任何测试命令时由 apply 补齐，已有测试命令时不改写。",
+    "result_path": "logos/resources/verify/test-results.jsonl",
+    "pre_run_command": "cd cli && npm test"
+  },
+  "website_branch": "master",
+  "prod": {
+    "id": "prod",
+    "name": "生产环境",
+    "tier": "prod",
+    "deploy": {
+      "mode": "agent",
+      "plan_section": "本仓 prod 发布（release-gate-and-shared-coverage）"
+    },
+    "require_release_pass": true
+  },
+  "shared_paths": [],
+  "legacy_shared_paths": [
+    "package-lock.json",
+    "website/**/package.json",
+    "website/**/package-lock.json",
+    "website/**/pnpm-lock.yaml",
+    "website/**/Cargo.toml",
+    "website/**/Cargo.lock",
+    "examples/**/package.json",
+    "examples/**/package-lock.json",
+    "examples/**/pnpm-lock.yaml",
+    "examples/**/Cargo.toml",
+    "examples/**/Cargo.lock"
+  ]
+}

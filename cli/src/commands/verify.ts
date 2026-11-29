@@ -580,6 +580,22 @@ export function selectVerifyCommandGroups(config: NormalizedVerifyConfig, module
 }
 
 /**
+ * 发布级运行实际会执行的命令组（release-gate-and-shared-coverage code-r2 F2）：发布级前置检查、环境预检与执行共用的选择规则——
+ * 有已登记模块时按全部模块选择命令组（单模块项目同样应用 verify.modules.<id> 的覆盖），否则取项目级命令（含旧字段 test_command
+ * 经归一化后的取值）。返回空数组表示没有可执行的命令（RELEASE_VERIFY_NO_COMMAND）。本仓发布准备（scripts/release-gate.mjs apply）
+ * 以同一函数判断是否需要补齐测试入口。
+ */
+export function releaseVerifyCommandGroups(root: string): VerifyCommandGroup[] {
+  const config = readVerifyConfig(root, { release: true });
+  const modules = moduleIdsOf(root);
+  if (modules.length > 0) return selectVerifyCommandGroups(config, modules);
+  const { preRunCommand, regressionCommand, incrementalCommand } = config;
+  return preRunCommand || regressionCommand || incrementalCommand
+    ? [{ modules: [], ...(preRunCommand ? { preRunCommand } : {}), ...(regressionCommand ? { regressionCommand } : {}), ...(incrementalCommand ? { incrementalCommand } : {}) }]
+    : [];
+}
+
+/**
  * 模块范围已启用（或 --all）时的预跑：逐命令组执行，组内两阶段优先，每阶段先清空结果文件后收集，
  * 全部内容按同 ID 去重全序规则合并（与两阶段同一机制）。每条命令注入 OPENLOGOS_VERIFY_MODULES。
  * 未启用模块范围时不调用本函数（现有 runVerifyPreRunWithSandbox 逐字不变）。
@@ -2050,11 +2066,7 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   if (release) {
     // 命令组选择与下方的环境预检、执行共用（code-r1 F1）：有已登记模块时按全部模块选择命令组（等同 --all，
     // 单模块项目同样应用 verify.modules.<id> 的覆盖）；没有已登记模块时取项目级命令。
-    const releaseConfig = readVerifyConfig(root, { release: true });
-    const releaseModules = moduleIdsOf(root);
-    const hasCommand = releaseModules.length > 0
-      ? selectVerifyCommandGroups(releaseConfig, releaseModules).length > 0
-      : Boolean(releaseConfig.preRunCommand || releaseConfig.regressionCommand || releaseConfig.incrementalCommand);
+    const hasCommand = releaseVerifyCommandGroups(root).length > 0;
     const pre = checkReleasePreconditions(root, hasCommand);
     if (!pre.ok) {
       if (format === 'json') {
@@ -2115,6 +2127,11 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   }
   const previousEligible = process.env.OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS;
   const previousSliceScope = process.env.OPENLOGOS_VERIFY_SLICE_SCOPE;
+  const previousLevel = process.env.OPENLOGOS_VERIFY_LEVEL;
+  // release-gate-and-shared-coverage（spec/test-results.md「发布级运行的级别变量」，C05）：发布级运行向全部测试命令
+  // （pre_run / regression / incremental / 模块命令组，含复跑）注入 OPENLOGOS_VERIFY_LEVEL=release，覆盖宿主同名值；
+  // 提案级运行不注入、不改动宿主环境（同名变量原样传递）。结束时恢复。
+  if (release) process.env.OPENLOGOS_VERIFY_LEVEL = 'release';
   if (sliceVerification?.eligible_test_ids) {
     process.env.OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS = JSON.stringify(sliceVerification.eligible_test_ids);
   } else if (layeredPlan?.narrowed) {
@@ -2222,6 +2239,10 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
     else process.env.OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS = previousEligible;
     if (previousSliceScope === undefined) delete process.env.OPENLOGOS_VERIFY_SLICE_SCOPE;
     else process.env.OPENLOGOS_VERIFY_SLICE_SCOPE = previousSliceScope;
+    if (release) {
+      if (previousLevel === undefined) delete process.env.OPENLOGOS_VERIFY_LEVEL;
+      else process.env.OPENLOGOS_VERIFY_LEVEL = previousLevel;
+    }
   }
   const preRun = preRunResult.preRun;
   const sandbox = preRunResult.sandbox;

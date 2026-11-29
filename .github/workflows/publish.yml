@@ -48,6 +48,14 @@ jobs:
       - name: Build
         run: npm run build
 
+      # release-gate-and-shared-coverage（决策 C02）：npm 发布等任何外部写入之前，核验注释 tag 携带的发布级证据——
+      # tag 指向的提交须在 scripts/repo-release-policy.json 声明的发布平台上有发布级 PASS；不合格时本步骤失败、不发布。
+      - name: Verify release-level evidence on tag
+        working-directory: .
+        run: |
+          git fetch --no-tags --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          node scripts/release-gate.mjs check-tag --tag "${GITHUB_REF_NAME}" --commit "${GITHUB_SHA}"
+
       - name: Validate release version
         working-directory: .
         run: |
