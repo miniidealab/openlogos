@@ -36,6 +36,8 @@ const os = require('os');
 const cp = require('child_process');
 
 const RUNTIME_REL = 'logos/.openlogos-runtime';
+// OpenLogos 运行时状态（guard-runtime-state-exempt，功能规格 §2.115）：archive-watch 在 Windows 上写协议文件的目录
+const OWN_RUNTIME_REL = 'logos/.runtime';
 const CONFIG_REL = 'logos/logos.config.json';
 const GUARD_FILE_REL = 'logos/.openlogos-guard';
 const RESOURCES_REL = 'logos/resources';
@@ -1415,6 +1417,8 @@ function scanProject(pctx, cacheIn) {
       };
     }
     if (!i.protected) continue;
+    // 运行时状态不进入受保护状态（快照条目、比对与报告都看不到它）；原始字节基线缓存照旧维护
+    if (isOwnRuntimeState(pctx, i.rel)) continue;
     let digest;
     let recoverable;
     if (i.type === 'dir') { digest = 'dir'; recoverable = false; }
@@ -1433,6 +1437,30 @@ function scanProject(pctx, cacheIn) {
   }
   return { states, cache: next, cacheChanged: changed };
 }
+
+/**
+ * 事后检查筛去的 OpenLogos 运行时状态（§2.115.2）：字面路径 logos/.runtime 或其后代，
+ * 但保护范围来源（任意层级 .gitignore、git 目录下 info/exclude、项目内 core.excludesFile）与 git 元数据除外——
+ * 它们按受保护判定第 3、4 步照常采集与报告。只用于事后环节；共用候选采集与事前判定不调用它。
+ */
+function isOwnRuntimeState(ctx, rel) {
+  if (typeof rel !== 'string' || (rel !== OWN_RUNTIME_REL && !rel.startsWith(`${OWN_RUNTIME_REL}/`))) return false;
+  if (rel.split('/').pop() === '.gitignore') return false;
+  for (const gd of (ctx && ctx.gitDirsRel) || []) {
+    if (rel === gd || rel.startsWith(`${gd}/`)) return false;
+  }
+  if (ctx && ctx.excludesRel && rel === ctx.excludesRel) return false;
+  // 项目内 core.hooksPath 目录同属 git 元数据（快照覆盖范围第 5 条），照常采集与报告（code-r1 F1）
+  if (ctx && ctx.hooksPathRel && (rel === ctx.hooksPathRel || rel.startsWith(`${ctx.hooksPathRel}/`))) return false;
+  return true;
+}
+
+/**
+ * 持锁操作中的运行时状态筛除只使用调用方已成功解析的 git 上下文，不在操作中途重新查询（code-r2 F1）：
+ * 没有上下文（git 查询失败）时不做任何筛除——无从识别例外（保护范围来源、项目内 core.hooksPath 等元数据）时
+ * 待判项与去重条目原样保留，待之后取得上下文的持锁操作再判定。
+ */
+const canFilterRuntime = ctx => !!(ctx && Array.isArray(ctx.gitDirsRel));
 
 /** 单路径当前状态（不写对象库）：用于覆盖范围之外的路径与 restore 前置校验。 */
 function statePath(root, rel) {
@@ -1691,7 +1719,7 @@ function acquireLock(root, waitMs = lockWaitMs()) {
  * 持锁后的整理（spec「共享状态的并发与中断」）：清理过期临时文件（持锁时其他进程的 *.tmp-* 必为残留）、
  * 把 pending-spill/ 合并进 pending-reports.jsonl 后删除；会话开始时同时清理墓碑。
  */
-function housekeep(root, opts = {}) {
+function housekeep(root, opts = {}, gctx = null) {
   for (const dir of [rtPath(root), rtPath(root, 'guard-records'), rtPath(root, SPILL_DIR)]) {
     let names;
     try { names = fs.readdirSync(dir); } catch { continue; }
@@ -1707,7 +1735,7 @@ function housekeep(root, opts = {}) {
       }
     }
   }
-  mergeSpills(root);
+  mergeSpills(root, gctx);
 }
 
 /** 溢出文件：pending-spill/<pid>-<时间戳>.json，以 O_EXCL 创建（拿不到锁时调用，不经锁）。 */
@@ -1740,15 +1768,24 @@ function readSpills(root) {
 }
 
 /** 锁内合并溢出项：与去重表、现有待报告项比对后追加，合并后删除溢出文件。 */
-function mergeSpills(root) {
+function mergeSpills(root, gctx = null) {
   const spills = readSpills(root);
   if (!spills.length) return 0;
   const reported = loadReported(root);
   const pending = readJsonl(pendingFile(root));
+  // 合并写盘前筛去运行时状态（§2.115.3，code-r1 F2）：升级前留下的溢出项不进入待报告队列
+  const rtCtx = canFilterRuntime(gctx) ? gctx : null;
+  // 没有可用的 git 上下文而溢出项含运行时目录路径：无从识别例外，整批溢出文件原样保留，待之后取得上下文的持锁操作合并（code-r2 F1）
+  if (!rtCtx && spills.some(sp => sp.items.some(it => it && typeof it.path === 'string'
+    && (it.path === OWN_RUNTIME_REL || it.path.startsWith(`${OWN_RUNTIME_REL}/`))))) {
+    trace({ op: 'spill-merge-deferred', files: spills.length });
+    return 0;
+  }
   let added = 0;
   for (const sp of spills) {
     for (const it of sp.items) {
       if (!it || !it.path || isDuplicate(it, reported, pending)) continue;
+      if (rtCtx && isOwnRuntimeState(rtCtx, it.path)) continue;
       pending.push(it);
       added += 1;
     }
@@ -1855,7 +1892,11 @@ function loadReported(root) {
   return m;
 }
 
-function saveReported(root, m) {
+function saveReported(root, m, gctx = null) {
+  // 持锁保存时清除运行时状态条目（§2.115.3）：所有调用方（检查点、快照补查、提案边界）共用这一处（code-r1 F3）；
+  // 只用调用方已解析的上下文，没有上下文时原样保留（code-r2 F1）
+  const ctx = canFilterRuntime(gctx) ? gctx : null;
+  if (ctx) for (const p of [...m.keys()]) if (isOwnRuntimeState(ctx, p)) m.delete(p);
   writeJsonl(reportedFile(root), [...m.values()]);
 }
 
@@ -1998,6 +2039,8 @@ function findNew(ctx, normal, cur, states, reported, pending) {
   const byPath = new Map();
   for (const rec of normal) {
     for (const ch of diffStates(ctx.root, rec.entries || {}, states, memo)) {
+      // 基线与当前状态的路径并集中筛去运行时状态（§2.115.3）
+      if (isOwnRuntimeState(ctx, ch.path)) continue;
       if (!byPath.has(ch.path)) byPath.set(ch.path, { ...ch, base_id: rec.id });
     }
   }
@@ -2211,7 +2254,7 @@ function cmdSnapshot(argv, input) {
   const release = acquireLock(root);
   if (!release) return 1; // 拿不到锁：整体状态采集失败，guard-check 按非 git 回落判定
   try {
-    housekeep(root);
+    housekeep(root, {}, gctx);
     const recs = loadOpenRecords(root);
     const normal = recs.filter(r => !r.rebase_only);
     if (rebaseOnly && !normal.length) return 0;
@@ -2224,7 +2267,7 @@ function cmdSnapshot(argv, input) {
       const pending = readJsonl(pendingFile(root));
       const found = findNew(pctx, normal, null, states, reported, pending);
       if (found.length) writeJsonl(pendingFile(root), [...pending, ...found]);
-      saveReported(root, reported);
+      saveReported(root, reported, gctx);
     }
     const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
     const ts = nowNs();
@@ -2303,7 +2346,11 @@ function cmdCheck(argv, input) {
   const hasRecords = listRecordIds(root).length > 0;
   if (!ev.shell && ev.post && !hasRecords) return 0; // 后台查询 / 终止类工具只处理后台记录的关闭判定
   if (!hasRecords && !fileNonEmpty(pendingFile(root)) && !dirNonEmpty(rtPath(root, SPILL_DIR))
-    && !(ev.event === 'SessionStart' && dirNonEmpty(rtPath(root, 'guard-records')))) return 0;
+    && !(ev.event === 'SessionStart' && dirNonEmpty(rtPath(root, 'guard-records')))) {
+    // 快速返回之前（§2.115.3）：去重表若含旧引擎写下的运行时状态条目，取锁清除后再返回——只清理，不比对、不报告
+    if (fileContains(reportedFile(root), OWN_RUNTIME_REL)) cleanupRuntimeDedupe(root);
+    return 0;
+  }
   const gctx = gitContext(root);
   if (!gctx) return 0;
   const host = hostOf(argv, input);
@@ -2325,6 +2372,61 @@ function cmdCheck(argv, input) {
   if (result.emitted) return 2; // 反馈已在锁内、送达状态落盘之前写出
   if (result.text) { process.stdout.write(`${result.text}\n`); return 0; } // SessionStart 注入上下文
   return 0;
+}
+
+function fileContains(file, needle) {
+  try { return fs.readFileSync(file, 'utf-8').includes(needle); } catch { return false; }
+}
+
+/** 从待报告项与去重表中筛去运行时状态（§2.115.3）；返回 { pending, changed }。reported 原地修改。 */
+function dropRuntimeState(gctx, pending, reported) {
+  const kept = pending.filter(it => !(it && isOwnRuntimeState(gctx, it.path)));
+  let changed = kept.length !== pending.length;
+  for (const p of [...reported.keys()]) {
+    if (isOwnRuntimeState(gctx, p)) { reported.delete(p); changed = true; }
+  }
+  return { pending: kept, changed };
+}
+
+/** 快速返回路径上的清理：取锁后只清除去重表中的运行时状态条目，状态文件格式不变；拿不到锁时留到之后的检查点。 */
+/** 快速返回路径清理的最长等待：过期锁判定时限加常规等锁时限（测试接缝 OPENLOGOS_GUARD_TEST_CLEANUP_DEADLINE_MS）。 */
+function cleanupDeadlineMs() {
+  const v = process.env.OPENLOGOS_GUARD_TEST_CLEANUP_DEADLINE_MS;
+  return v && /^\d+$/.test(v) ? Number(v) : LOCK_STALE_MS + lockWaitMs();
+}
+
+/**
+ * 竞争时的优先级（code-r2 F4，§2.115.3）：状态锁合同优先——不在锁外改写去重表。存活进程持锁超过最长等待时，
+ * 清理延至之后任一次持锁保存（saveReported），本次只读命令照常以 0 结束、不阻断，并在 stderr 说明延期。
+ */
+function cleanupRuntimeDedupe(root) {
+  const gctx = gitContext(root);
+  if (!gctx) return;
+  const file = reportedFile(root);
+  // 返回前确认清理已落盘（code-r1 F4）：等待超过常规锁时限，直到本进程取锁清理，或观察到持锁方已清理；
+  // 上限取过期锁判定时限加常规等待，期间持锁方若已死亡，过期锁会被回收
+  const deadline = Date.now() + cleanupDeadlineMs();
+  for (;;) {
+    const raw = (() => { try { return fs.readFileSync(file, 'utf-8'); } catch { return ''; } })();
+    if (!raw.includes(OWN_RUNTIME_REL)) return;
+    const reported = new Map();
+    for (const e of readJsonl(file)) if (e && e.path) reported.set(e.path, e);
+    if (![...reported.keys()].some(p => isOwnRuntimeState(gctx, p))) return; // 只剩例外条目（保护范围来源 / 元数据）
+    const release = acquireLock(root, Math.min(lockWaitMs(), 200));
+    if (release) {
+      try {
+        saveReported(root, loadReported(root), gctx);
+        trace({ op: 'runtime-dedupe-cleaned' });
+      } finally {
+        release();
+      }
+      return;
+    }
+    if (Date.now() >= deadline) {
+      process.stderr.write(`openlogos guard：状态锁持续被占用，${RUNTIME_REL}/reported.jsonl 中的运行时状态条目将在之后的检查点清除。\n`);
+      return;
+    }
+  }
 }
 
 /** 不持锁的检查：只读状态、计算新发现并写入溢出文件；不关闭记录、不改基线与去重表、不写缓存。返回溢出项数。 */
@@ -2357,11 +2459,17 @@ function spillCheck(gctx, ev, input) {
 function checkLocked(gctx, ev, input, host) {
   const root = gctx.root;
   const { event } = ev;
-  housekeep(root, { sessionStart: event === 'SessionStart' });
+  housekeep(root, { sessionStart: event === 'SessionStart' }, gctx);
   const recs = loadOpenRecords(root);
   const proposal = guardFileExists(root);
   const reported = loadReported(root);
   let pending = readJsonl(pendingFile(root));
+  // 升级前留下的状态（§2.115.3）：已排队的待报告项（housekeep 已把溢出项并入）与去重表中的运行时状态在此筛去；
+  // 从队列移除不产生新报告，去重表随下方的 saveReported 落盘
+  {
+    const dropped = dropRuntimeState(gctx, pending, reported);
+    if (dropped.pending.length !== pending.length) { pending = dropped.pending; writeJsonl(pendingFile(root), pending); }
+  }
   let states = null;
   let cache = null;
   let cacheChanged = false;
@@ -2419,7 +2527,7 @@ function checkLocked(gctx, ev, input, host) {
   let emitted = false;
   if (event === 'PreToolUse' || event === 'SessionStart' || !ev.shell && ev.post) {
     if (found.length) { pending = [...pending, ...found]; writeJsonl(pendingFile(root), pending); }
-    saveReported(root, reported);
+    saveReported(root, reported, gctx);
     if (event === 'SessionStart' && pending.length) {
       text = [
         'OpenLogos guard：存在尚未送达的受保护内容变化（来自上一会话或会话之间仍在运行的后台调用）。',
@@ -2438,7 +2546,7 @@ function checkLocked(gctx, ev, input, host) {
       for (const it of deliver) reported.set(it.path, dedupeEntry(it, reported));
       writeJsonl(pendingFile(root), []);
     }
-    saveReported(root, reported);
+    saveReported(root, reported, gctx);
   }
   // 关闭放在送达状态落盘之后：中途中断时记录仍打开，之后的检查重新发现（多报不漏报）
   for (const id of toClose) closeRecord(root, id);
@@ -2461,7 +2569,7 @@ function cmdBoundary(name) {
     return 1;
   }
   try {
-    housekeep(root);
+    housekeep(root, {}, gctx);
     const normal = loadOpenRecords(root).filter(r => !r.rebase_only);
     if (!normal.length) { out({ status: 'ok', records: 0 }); return 0; }
     const { states, cache } = scanProject(makeProtectCtx(gctx));
@@ -2471,7 +2579,7 @@ function cmdBoundary(name) {
     if (name === 'boundary-start') {
       const found = findNew(gctx, normal, null, states, reported, pending);
       if (found.length) writeJsonl(pendingFile(root), [...pending, ...found]);
-      saveReported(root, reported);
+      saveReported(root, reported, gctx);
       out({ status: 'ok', records: normal.length, pending_added: found.map(f => f.path) });
       return 0;
     }
@@ -2487,7 +2595,7 @@ function cmdBoundary(name) {
       updateRecord(root, r);
     }
     for (const p of changedPaths) reported.delete(p);
-    saveReported(root, reported);
+    saveReported(root, reported, gctx);
     out({ status: 'ok', records: normal.length, rebased: [...changedPaths].sort() });
     return 0;
   } finally {
@@ -2548,10 +2656,12 @@ function cmdRestore(argv) {
     process.stderr.write(`openlogos guard restore：路径不在项目根之内（或父目录含逃逸到项目外的符号链接）：${target}\n`);
     return 1;
   }
+  // 锁外解析 git 上下文供持锁合并与保存使用；取不到时不筛除运行时状态（code-r2 F1）
+  const gctx = gitContext(root);
   const release = acquireLock(root);
   if (!release) { process.stderr.write('openlogos guard restore：状态锁被占用，请稍后重试。\n'); return 1; }
   try {
-    housekeep(root);
+    housekeep(root, {}, gctx);
     const reported = loadReported(root);
     const entry = reported.get(rel);
     if (!entry || entry.record_id !== recordId) {
@@ -2590,7 +2700,7 @@ function cmdRestore(argv) {
       updateRecord(root, r);
     }
     reported.delete(rel);
-    saveReported(root, reported);
+    saveReported(root, reported, gctx);
     const pending = readJsonl(pendingFile(root));
     if (pending.some(i => i.path === rel)) writeJsonl(pendingFile(root), pending.filter(i => i.path !== rel));
     const cache = loadCache(root);
@@ -2666,13 +2776,13 @@ function main(argv) {
 }
 
 module.exports = {
-  RUNTIME_REL, WHITELIST_PREFIXES, BUILTIN_EXEMPT, MAX_RETAIN_BYTES, entryRelOfRoot, cpTargets, sameState,
+  RUNTIME_REL, OWN_RUNTIME_REL, isOwnRuntimeState, WHITELIST_PREFIXES, BUILTIN_EXEMPT, MAX_RETAIN_BYTES, entryRelOfRoot, cpTargets, sameState,
   parseShell, independentCall, restoreCall, readOnlyCall, writeTargets, runtimeHits, compoundGitOrOpenlogos,
   loadExempt, exemptMatches, exemptInvalidReason, protectVerdict, makeProtectCtx, gitContext, relOfRoot,
   collectCandidates, scanProject, statePath, diffStates, entryOf, eventKey, isDuplicate, dedupeEntry,
   renderFeedback, restoreCommand, findNew, rebaseFrom, applyRebase, loadCache, main,
   acquireLock, lockStale, lockIdentity, housekeep, writeAtomic, writeJsonl, readJsonl, writeSpill, readSpills, mergeSpills,
-  saveRecord, updateRecord, closeRecord, loadRecord, loadOpenRecords, isClosed, loadReported,
+  saveRecord, updateRecord, closeRecord, loadRecord, loadOpenRecords, isClosed, loadReported, saveReported,
   backgroundTaskIdOf, backgroundEndOf, taskStatusOf, backgroundTasksOf, closableByBackgroundTasks, recordExpired, RECORD_EXPIRE_MS,
   mlgContext, mlgInitialOwned, mlgLoadModel, mlgOwnership, mlgParseProject,
 };

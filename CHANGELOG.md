@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.34] - 2026-11-29
+
+本机全局发布（未发布到 npm）。
+
+### Fixed
+
+- guard 事后检查不再把 OpenLogos 运行时目录 `logos/.runtime/`（archive-watch 在 Windows 上的协议目录）下的写入报告为越界，也不再给会破坏 watcher 的 `restore` 建议；只读命令期间后台 watcher 的写入不再触发 blocking error。同一次命令期间其他受保护内容的变化照常报告。
+- 升级前已排队的此类待报告项与溢出项不再送达，去重表中的旧条目在第一次命令结束时清除；未关闭的旧执行记录同样不再报告该目录。
+- 该目录下作为 git 排除规则生效的文件（`.gitignore`、`core.excludesFile` 指向的文件）与 git 元数据照常受检。受保护判定、事前判定与按模块生命周期的目录归属判定都不变。
+
+### 升级提示
+
+- 升级后在各项目执行一次 `openlogos sync`，更新托管的 guard 引擎副本；sync 之前误报照旧。
+
 ## [0.16.33] - 2026-11-29
 
 本机全局发布（未发布到 npm）。
