@@ -7,10 +7,10 @@
 | Metric | Value |
 |--------|-------|
 | 级别 / Level | 提案级（分层）/ proposal (layered) |
-| Defined cases | 602 |
+| Defined cases | 1178 |
 | Manual cases (excluded) | 0 |
-| Executed cases | 602 |
-| Passed | 601 |
+| Executed cases | 1178 |
+| Passed | 1177 |
 | Failed | 0 |
 | Skipped | 1 |
 | Uncovered | 0 |
@@ -22,8 +22,8 @@
 
 - Mode: `final`
 - Attempted slice: `null`
-- Confirmed slices: `slice-01-post-check-runtime-filter`, `slice-02-pre-upgrade-state-filter`, `slice-03-release-0-16-34-install`
-- Eligible tests: 602
+- Confirmed slices: `slice-01-deploy-release-gate`, `slice-02-release-level-locked-deps`, `slice-03-repo-release-entries`, `slice-04-release-0-16-35-install`
+- Eligible tests: 1178
 - Pending tests: 0
 - Final: true
 
@@ -35,16 +35,21 @@
 
 | 层 / Layer | 用例数 / Cases |
 |---|---|
-| 本提案用例 / Changed | 13 |
-| 受影响用例 / Affected | 578 |
+| 本提案用例 / Changed | 22 |
+| 受影响用例 / Affected | 1160 |
 | 主链路用例 / Main path | 33（上限 / limit 50） |
-| 合计（提案集合）/ Total | 602 |
-| 本次执行集合 / Execution | 602 |
+| 合计（提案集合）/ Total | 1178 |
+| 本次执行集合 / Execution | 1178 |
 
-- 受影响场景 / Affected scenarios：S09（declared、delta）
+- 受影响场景 / Affected scenarios：S09（declared）、S13（declared、delta）、S41（declared）、S42（declared）、S43（declared、delta）
 - 声明状态 / Declaration：`usable`
 - 扩大级别 / Expansion：`none`
 - 集合外结果行数 / Results outside the set：0
+
+### 共享路径改动 / Shared Path Changes
+
+- 没有被针对性验证，由发布级验收覆盖 / not specifically verified; covered by the release-level run：
+  - `website/package.json`（`shared_path`）
 
 > 提案级通过不等于可以发布；发布前须有该提交的发布级全量结论 / A proposal-level pass does not mean the product can be released; a release-level full run for this commit is required before release
 

@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261129T172919731Z-verify-540a2b",
+  "kind": "verify",
+  "started_at": "2026-11-29T17:29:19.731Z",
+  "finished_at": "2026-11-29T17:34:33.285Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "release-gate-and-shared-coverage",
+    "run_dir": "verify-runs/20261129T172919731Z-verify-540a2b"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 1178,
+    "executed": 1178,
+    "passed": 1177,
+    "failed": 0,
+    "skipped": 1,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [
+    "ST-S09-219"
+  ],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "expansion_level": "none",
+    "execution_count": 1178,
+    "inside_result_count": 1178,
+    "outside_result_count": 0
+  },
+  "result_source": "executed",
+  "commit": {
+    "head": "8d34d0c6bc446c6037407599da3fadea88336043",
+    "dirty": true
+  },
+  "cli_version": "0.16.34",
+  "raw_location": "proposal"
+}
