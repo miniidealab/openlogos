@@ -2172,3 +2172,37 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - 部署 0.16.33 之后，本仓提案改动这份清单所列文件或验收配置的相关字段，不再扩大到全量，只给出未验证警告；
   - 方案「部署前置与版本」第 3 条预计「验收本提案时按旧规则扩大到全量」并未发生：升版改动的 `cli/package.json` 与 `cli/package-lock.json` 不在本仓清单中，final verify 实际为 `expansion_level: none`（1324 条），未扩大。
 - 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-393～399 由 `scripts/smoke-shared-path-coverage.js` 执行，部署前只写出带原因的显式 skip，真实结果待经授权执行 `openlogos smoke --env test` 后取得。
+
+## 部署记录 2026-11-29T15:04:16.461Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: 18c521c0-5cae-4039-a39f-57be41c28d22
+- ref_requested: 85b9494b55e617c04e117f317201a21b1b52be43（HEAD）
+- ref: 85b9494b55e617c04e117f317201a21b1b52be43
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 23859 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/18c521c0-5cae-4039-a39f-57be41c28d22.log
+- previous_ref: a8b104799e5f2717b6519ac5ef3865a4039c4995
+
+### 部署报告（OpenLogos 0.16.34 本机测试环境发布，guard-runtime-state-exempt）
+
+- 版本：全局 `openlogos --version` = `0.16.34`，等于回执 `candidate_version` 与源码候选版本（`cli/src/lib/local-release-candidate.ts` 的 CANDIDATE）；本次批准的目标版本即 `0.16.34`（AC-GUARD-RT-08）。部署前全局为 `0.16.33`。
+- 部署：deploy_id `18c521c0-5cae-4039-a39f-57be41c28d22`，ref `85b9494b55e617c04e117f317201a21b1b52be43`，结果 `done`。部署前按「规格合并 → 代码 → 验收报告」补提交：规格 `24cfad0`，代码 `27aa29e`，验收报告与验收历史 `85b9494`；提交后工作区干净。`openlogos env check` 未发现问题，`openlogos deploy --env test --dry-run` 全部检查通过。
+- 升版前检查：`cli/package.json` 为 `0.16.33`，`npm view @miniidealab/openlogos@0.16.34 version` 返回 E404；之后由 `cli/scripts/bump-version.mjs 0.16.34` 更新全部版本载体与候选 / 回滚常量并重算 `cli/asset-manifest.json`，没有手改常量与 manifest。部署前复核 registry 仍为 E404。
+- 验收：final verify 运行 `20261129T145304241Z-verify-16f8e9`，Gate PASS（定义 602，执行 602，通过 601，失败 0，跳过 1，未覆盖 0），分层摘要 `expansion_level: none`。该次验收由部署前的全局 CLI（0.16.33）执行，晚于代码评审 r1、r2 与 delta r5 的全部修复。
+- 源码回归（部署方案「源码回归范围」）：部署前在提交后的源码上复跑 `npm run lint`（0 error）、`npx tsc --noEmit`、`npm run build`、`npm test`（289 个测试文件，3717 通过，6 条按平台跳过，0 失败）。
+- 全局复核：入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，等于回执 `entry_realpath`；入口 SHA-256 `da0b3f14a9e8fda7b4a3da0481998131cc87f2dda7b263cbfadbf222e62955e0`，读回文件重算后等于回执 `candidate_entry_sha256`。回执的 `previous_entry_sha256` 与之相同：`dist/index.js` 在两个版本之间没有变化，本次改动在随包引擎中。全局包内随包引擎 `claude-plugin-template/bin/guard-post-check.cjs` 与源码 `plugin/bin/guard-post-check.cjs` 逐字节相同。
+- 制品（取自回执）：候选 tarball `logos/.openlogos-runtime/local-install/candidates/18c521c0-5cae-4039-a39f-57be41c28d22.tgz`，SHA-256 `ed62f6b2f4ea8cff422892b1918d2946de8d9055231c7fc0148fb13af2c8e3cb`；回滚制品 `logos/.openlogos-runtime/local-install/rollback/18c521c0-5cae-4039-a39f-57be41c28d22.tgz`，SHA-256 `3515a59d5290427ab0dbce3fa2a5f10357bcc2a024b4b85dbe899ea0375d8fd8`（即 0.16.33 的候选 tarball，与上一版部署记录一致）。
+- 回滚身份（三项分列）：
+  - 源码回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.33`，由 `bump-version.mjs` 产生，与规划值一致。
+  - 部署脚本失败回装依据：回执 `previous_version` = `0.16.33`，`previous_entry_sha256` = `da0b3f14a9e8fda7b4a3da0481998131cc87f2dda7b263cbfadbf222e62955e0`。
+  - 显式回退目标：部署后 `openlogos env show test --format json` 的 `data.previous_ref` = `a8b104799e5f2717b6519ac5ef3865a4039c4995`（0.16.33），与规划值一致；`data.current_ref` = `85b9494b55e617c04e117f317201a21b1b52be43`（本次部署的提交）。
+  - 审计：部署前读到的 `data.current_ref` = `a8b104799e5f2717b6519ac5ef3865a4039c4995`（0.16.33，deploy `c882eacc`），与写提案时的观测值一致，期间没有其他部署。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.34）执行。
+  - 读回 `.claude/openlogos/bin/guard-post-check.cjs`，与 `plugin/bin/guard-post-check.cjs` 逐字节一致。
+  - 读回 `logos/spec/pretooluse-guard.md`，与根 `spec/pretooluse-guard.md` 逐字节一致。
+  - sync 改动了 `.claude/settings.json`（新增一个重复的 SessionStart 分组），按前几版部署记录同样还原；sync 没有产生其他受版本控制的改动。
+- 本仓受到的行为变化：本仓 `.gitignore` 以 `/logos/*` 整体忽略 `logos/` 下的未跟踪内容，原本就不受此缺陷影响，部署后行为不变（与方案一致）。
+- 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-400～403 由 `scripts/smoke-guard-runtime-state-exempt.js` 执行，部署前只写出带原因的显式 skip，真实结果待经授权执行 `openlogos smoke --env test` 后取得。
