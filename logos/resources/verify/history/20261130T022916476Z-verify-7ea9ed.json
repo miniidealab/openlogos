@@ -1,0 +1,49 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261130T022916476Z-verify-7ea9ed",
+  "kind": "verify",
+  "started_at": "2026-11-30T02:29:16.476Z",
+  "finished_at": "2026-11-30T02:29:37.285Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "verify-precheck-not-loop-iter",
+    "run_dir": "verify-runs/20261130T022916476Z-verify-7ea9ed"
+  },
+  "module_scope": null,
+  "verify_mode": "slice-checkpoint",
+  "attempted_slice_id": "slice-03-release-0-16-36-install",
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 24,
+    "executed": 24,
+    "passed": 24,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "expansion_level": "none",
+    "execution_count": 24,
+    "inside_result_count": 24,
+    "outside_result_count": 0
+  },
+  "result_source": "executed",
+  "commit": {
+    "head": "0d081445b771773a773ac13bd6a755789aeae592",
+    "dirty": true
+  },
+  "cli_version": "0.16.35",
+  "raw_location": "proposal"
+}
