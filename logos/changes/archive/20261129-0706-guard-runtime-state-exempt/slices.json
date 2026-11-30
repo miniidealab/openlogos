@@ -1,0 +1,25 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-post-check-runtime-filter",
+      "task_text": "切片1：事后检查筛去 OpenLogos 运行时状态——命令执行期间 logos/.runtime/ 下普通文件的变化不报告、不给 restore 建议，同期其他受保护变化照常报告，该目录下的保护范围来源与 git 元数据照常报告（功能规格 §2.115.1～§2.115.5 中关于新建快照、执行记录比对、待报告项入队与补查的部分；需求 AC-GUARD-RT-01、02、03、06、07；场景「S09 guard 事后检查排除 OpenLogos 运行时目录」Step 1～7、9 与 EX-9.46～51、54、55；规范 spec/pretooluse-guard.md「OpenLogos 运行时状态的事后筛选」与修改后的「已知覆盖限制」）。【切片决策】六维评分 9 分（影响范围 1、行为复杂度 2、契约变化 1、测试规模 2、风险 2、不确定性 1），属大任务，按能力线垂直拆为三片：① 新产生的变化不再误报（用户直接感知的修复）；② 升级前留下的状态也不再误报（队列、溢出项、去重表、旧执行记录）；③ 0.16.34 安装态。删后续自检：只做本片时，sync 后新执行的命令期间 watcher 写入不再被报告、真正的越界照常报告，是端到端可观察的能力；本片名下的用例都从干净夹具出发（不预置旧状态文件），不依赖切片2 的升级路径与切片3 的升版，可独立通过 checkpoint。① plugin/bin/guard-post-check.cjs：新增运行时状态判定（字面路径 logos/.runtime 或其后代；复用受保护判定第 3、4 步的既有识别作为例外——保护范围来源与 git 元数据不筛去）；在 scanProject 产出的受保护状态、执行记录比对（基线与当前状态的路径并集）、待报告项入队与补查处筛去；共用采集器 collectCandidates 与模块归属判定段不改（事前目录归属判定与 Cursor 事前 shell 判定的输入保持完整）。② 同步托管副本：已入库的 .claude/openlogos/bin/ 下如有该引擎的受跟踪副本，按既有一致性用例保持与源文件逐字节相同；按需重算 cli/asset-manifest.json。③ 新增测试（cli/test/ 下 S09 guard 事后检查用例），凡需事后比对的用例使用只读快照豁免名单之外的命令并先断言执行记录已建立；每条用例经 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl。覆盖 UT-S09-518、UT-S09-519、UT-S09-520、UT-S09-524、UT-S09-525、UT-S09-526、UT-S09-527、ST-S09-221、ST-S09-222",
+      "owned_test_ids": ["UT-S09-518", "UT-S09-519", "UT-S09-520", "UT-S09-524", "UT-S09-525", "UT-S09-526", "UT-S09-527", "ST-S09-221", "ST-S09-222"],
+      "runner_selectors": ["UT-S09-518", "UT-S09-519", "UT-S09-520", "UT-S09-524", "UT-S09-525", "UT-S09-526", "UT-S09-527", "ST-S09-221", "ST-S09-222"],
+      "spec_targets": ["logos/resources/test/core-S09-test-cases.md"]
+    },
+    {
+      "slice_id": "slice-02-pre-upgrade-state-filter",
+      "task_text": "切片2：升级前留下的 guard 状态也不再误报——待报告队列、溢出项、去重表与未关闭的旧执行记录中的运行时状态在消费时筛去（功能规格 §2.115.3 中关于送达、溢出项、去重表与快速返回前清理的部分；需求 AC-GUARD-RT-04、05；场景 Step 8 与 EX-9.52、53、56）。删后续自检：只做到本片时，从旧版本 sync 上来的项目不会在 SessionStart、Stop 或 shell 结束时收到旧的 watcher 报告与 restore 建议，去重表中的旧条目在第一次命令结束时即被清除，是一条端到端可观察的能力线；本片名下的用例以旧状态夹具预置状态文件后调用引擎，依赖的运行时状态判定已由切片1 落地，不依赖切片3 的升版，可独立通过 checkpoint。① plugin/bin/guard-post-check.cjs：待报告项送达（SessionStart 渲染已有队列、Stop、shell 结束）前筛去运行时状态并从队列移除，不产生新报告；溢出项合并（mergeSpills）与送达时同样筛去；持锁保存 reported.jsonl 时清除运行时状态条目（保护范围来源与 git 元数据条目除外），其余条目原样保留并照旧去重；事后检查与 Stop 在快速返回之前以文本包含预检 reported.jsonl，命中时取锁清理后再返回（只清理、不比对、不报告），只读命令免快照与免补查的行为不变；未关闭旧执行记录的基线路径并集同样筛去；状态文件格式不变、不迁移。PreToolUse 补查只入队、Stop 才送达的既有时机不变。② 新增测试（旧状态夹具按现行格式写入 pending-reports.jsonl、pending-spill/、reported.jsonl 与未关闭的 guard-records/），每条用例经 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl。覆盖 UT-S09-521、UT-S09-522、UT-S09-523、UT-S09-528",
+      "owned_test_ids": ["UT-S09-521", "UT-S09-522", "UT-S09-523", "UT-S09-528"],
+      "runner_selectors": ["UT-S09-521", "UT-S09-522", "UT-S09-523", "UT-S09-528"],
+      "spec_targets": ["logos/resources/test/core-S09-test-cases.md"]
+    },
+    {
+      "slice_id": "slice-03-release-0-16-34-install",
+      "task_text": "切片3：0.16.34 安装态验收（功能规格 §2.115.6、§2.115.7；需求 AC-GUARD-RT-08；部署方案「OpenLogos 0.16.34 本机测试环境发布（guard-runtime-state-exempt）」；smoke 规格「OpenLogos 0.16.34 guard 事后检查排除运行时目录安装态 smoke」）。删后续自检：本片是最后一片；做完后修复以 0.16.34 的身份进入可部署状态，并有安装态 smoke runner 在一次性项目中经 sync 后的托管引擎副本取证，是一条端到端可观察的能力线，不是给别的片铺管道。① 升版：先做升版之前的检查（cli/package.json 应为 0.16.33，registry 中不存在 0.16.34，任一不符即停下、不自行改取其他版本），再执行 node cli/scripts/bump-version.mjs 0.16.34，由脚本更新全部版本载体、候选与回滚常量并重算 asset manifest，禁止手改；CHANGELOG.md 新增 [0.16.34] 条目（Fixed 与升级提示），注明本机全局发布、未发布到 npm。② Smoke 闭环：新增 runner scripts/smoke-guard-runtime-state-exempt.js，显式分派 SMOKE-core-400～403，由既有 scripts/run-smoke.js 按 smoke-*.js 发现并执行（无需改配置）；目标环境不是 test 时先为全部 owned ID 写带原因的显式 skip；适用窗口为活跃变更 guard-runtime-state-exempt 或 OPENLOGOS_GRSE_SMOKE=1；部署前置读部署账本与回执，没有成功部署记录时写显式 skip 并携带缺失项；身份用例 SMOKE-core-400 失败时其余用例不执行；预期成功的 hook 调用核对退出码，失败不得写 pass；经 smoke reporter 写 logos/resources/verify/smoke-results.jsonl，每条用例一条记录；完成后运行 smoke 覆盖预检确认四条用例均被覆盖。部署前这四条用例只能得到带原因的 skip，真实结果在部署到 test 之后由 openlogos smoke 取得。覆盖 SMOKE-core-400、SMOKE-core-401、SMOKE-core-402、SMOKE-core-403",
+      "owned_test_ids": ["SMOKE-core-400", "SMOKE-core-401", "SMOKE-core-402", "SMOKE-core-403"],
+      "runner_selectors": ["SMOKE-core-400", "SMOKE-core-401", "SMOKE-core-402", "SMOKE-core-403"],
+      "spec_targets": ["logos/resources/test/smoke/core-smoke-test-cases.md"]
+    }
+  ]
+}
