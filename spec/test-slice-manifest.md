@@ -279,6 +279,8 @@ A absent and code section complete:
 
 checkpoint 对 eligible 执行既有 100% 覆盖、合法状态、去重和通过率 Gate。PASS 追加 checkpoint、不写 `VERIFY_PASS`；FAIL 写 `VERIFY_FAIL` 与 `LOOP_ITERS{verify_mode:"slice-checkpoint",attempted_slice_id:A}`。final 保持全量硬门，只有 PASS 写 `VERIFY_PASS`。
 
+**环境与分层停因例外（verify-precheck-not-loop-iter）**：活跃提案的 checkpoint 或 final 以 `gate.reason` 为 `verify_env_not_ready`、`acceptance_requirement_undeclared`、`verify_requirements_invalid` 或 `case_tier_mismatch` 判 FAIL 时，照常写 `VERIFY_FAIL`；checkpoint 照常向 `SLICE_CHECKPOINTS.jsonl` 追加 A 的 FAIL 尝试记录（审计），但**不写** `LOOP_ITERS`。FAIL 尝试记录不进入 P，确认集合与下一次 A 不变；之后 A 的真实测试失败照常写 `LOOP_ITERS{verify_mode:"slice-checkpoint",attempted_slice_id:A}`。final 以这些原因 FAIL 时同样不写 `LOOP_ITERS`，本次验收历史记录带 `formal_final_before`（功能规格 §2.117.7）。
+
 pending 不是 reporter status，不生成结果、不进入 uncovered。runner 输出 pending ID 时返回 `result_outside_eligible_scope`；`owned` 范围下输出基线 ID 同样返回 `result_outside_eligible_scope`。
 
 ### 7.1 与模块范围求交（module-scoped-verify）
