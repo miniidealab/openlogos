@@ -2244,3 +2244,33 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - 读回：`openlogos env show prod --format json` 输出 `require_release_pass: true`、`deploy.mode: agent`；`openlogos layered status --format json` 的 `config.shared_paths` 为 `[]`、来源 `config`。
   - 这两个文件不受版本控制（`.gitignore` 的 `/logos/*`），只在本机生效。此后本仓 `deploy-done --env prod` 将被拒绝，prod 发布须按部署方案「本仓 prod 发布（release-gate-and-shared-coverage）」执行。登记表已成为门禁策略来源：之后一次 Bash 调用因命令文本提到登记表路径即被 guard 阻断，门禁保护已生效。
 - 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-404～407 由 `scripts/smoke-release-gate-and-shared-coverage.js` 执行，部署前只写出带原因的显式 skip，真实结果待经授权执行 `openlogos smoke --env test` 后取得。
+
+## 部署记录 2026-11-30T02:56:32.582Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: cf1e6346-014c-4617-94cb-daa60ca0a63f
+- ref_requested: 18fcf0433378977b9642e4e95ef01399b3c55861（HEAD）
+- ref: 18fcf0433378977b9642e4e95ef01399b3c55861
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 21759 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/cf1e6346-014c-4617-94cb-daa60ca0a63f.log
+- previous_ref: 1e3ff752df216530a953955a59d111e115f2e088
+
+### 部署报告（verify-precheck-not-loop-iter，0.16.36）
+
+- 方案：`core-01-deployment-plan.md`「OpenLogos 0.16.36 本机测试环境发布（verify-precheck-not-loop-iter）」；`--auto` 对 deliver 门的放行（`GATE_AUTO_PASSED`）为本次部署依据。
+- 前置：`VERIFY_PASS` 存在；部署前按「规格合并 → 代码 → 验收报告」补提交：`82898a75`（规格）、`9a68d91f`（代码，含升版 0.16.36 与安装态 smoke runner）、`18fcf043`（验收报告与验收历史），工作区干净；`openlogos env check` 无问题，`openlogos deploy --env test --dry-run` 全部检查通过。
+- 版本：源码候选 `LOCAL_RELEASE_CANDIDATE_VERSION` = `0.16.36`、回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.35`；部署后全局 `openlogos --version` = `0.16.36`，等于回执 `candidate_version` 与源码候选版本，也等于本次批准的目标版本（AC-LOOP-PRECHECK-10）。
+- 制品身份：
+  - 入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，与回执 `entry_realpath` 一致；入口 SHA-256 `da0b3f14…955e0`，等于回执 `candidate_entry_sha256`。
+  - 候选 tarball `logos/.openlogos-runtime/local-install/candidates/cf1e6346-014c-4617-94cb-daa60ca0a63f.tgz`，SHA-256 `d8f06907…99a023`。
+  - 回滚制品 `logos/.openlogos-runtime/local-install/rollback/cf1e6346-014c-4617-94cb-daa60ca0a63f.tgz`，SHA-256 `142d7532…ecd623`（与脚本日志一致）。
+- 回滚身份（三项各按事实来源）：
+  - 源码回滚常量：`0.16.35`，与规划值一致。
+  - 脚本失败回装：回执 `previous_version` = `0.16.35`、`previous_entry_sha256` = `da0b3f14…955e0`（本次部署成功，未触发回装）。
+  - 显式回退目标：部署后 `openlogos env show test --format json` 的 `data.previous_ref` = `1e3ff752df216530a953955a59d111e115f2e088`（0.16.35），与规划值一致；`data.current_ref` = `18fcf0433378977b9642e4e95ef01399b3c55861`（本次部署的提交）。
+  - 审计：部署前读到的 `data.current_ref` = `1e3ff752…`（0.16.35），与写提案时的观测值一致，期间没有其他部署。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.36）执行，26 份规范同步到 `logos/spec/`；读回 `logos/spec/flow-spec.md`、`logos/spec/test-slice-manifest.md`、`logos/spec/cli-json-output.md` 与根 `spec/` 同名文件逐字节一致；受版本控制的 `logos/spec/cli-json-output.md` 随本记录提交；sync 改动了 `.claude/settings.json`，按前几版部署记录同样还原。
+- 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-408～411 由 `scripts/smoke-verify-precheck-not-loop-iter.js` 执行，真实结果待 `openlogos smoke --env test` 取得。
