@@ -7,12 +7,55 @@
  * 见 spec/flow-spec.md §6/§12.2、spec/cli-json-output.md §3.9/§13。
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { loadFlow, findActivatedLoop, type Flow } from './flow.js';
 import { isCodeRequiredForProposal, deriveProposalFacts, readSlicesApprovedAt } from './proposal-lifecycle.js';
 import type { ModuleInfo } from '../commands/status.js';
 import { deriveSliceVerificationState } from './test-slice-manifest.js';
 import { VERIFY_PASS_MARKER } from './proposal-markers.js';
+import { readProposalRunRecord } from './verification-history.js';
+
+/** verify 写入的失败标记文件名（与 lifecycle-gate 的 VERIFY_FAIL_MARKER 同值；此处不引入以免加深模块依赖）。 */
+const VERIFY_FAIL_MARKER = 'VERIFY_FAIL';
+
+/**
+ * verify-precheck-not-loop-iter（功能规格 §2.117.3）：活跃提案的 Gate FAIL 原因属于这四种时不计入修复迭代——
+ * 环境预检拒绝与用例分层错误要靠准备环境、声明要求或改标用例解决，修复 Agent 改代码消除不了。
+ */
+export const LOOP_EXEMPT_REASONS: ReadonlySet<string> = new Set([
+  'verify_requirements_invalid', 'acceptance_requirement_undeclared', 'verify_env_not_ready', 'case_tier_mismatch',
+]);
+
+/**
+ * verify-precheck-not-loop-iter（§2.117.7）：切片 final 路径的正式 final 结果。
+ * ① 有 VERIFY_PASS → pass；② 否则 VERIFY_FAIL 的内容是一个 run_id，且两处历史中有该次本提案免计次记录、
+ * formal_final_before 为 pass / fail → 取该值；③ 否则 fail。证据只绑定到撤销通过资格的那一次运行：
+ * 之后的真实 FAIL 写空 VERIFY_FAIL、PASS 删除它，分支同步与 merge --amend 一并清除两个标记。
+ */
+export function formalFinalResult(root: string, proposalDir: string): 'pass' | 'fail' {
+  // code-r1 F4：不先查后读——直接读失败标记；读取时标记已消失（并发的 PASS 验收或分支同步删除）则按此刻的
+  // 标记状态重新判定一次；其他 I/O 错误（如不可读）向上抛出，由调用方保守处理（状态读取判 fail、verify 写 null）。
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (existsSync(join(proposalDir, VERIFY_PASS_MARKER))) return 'pass';
+    let runId: string;
+    try {
+      runId = readFileSync(join(proposalDir, VERIFY_FAIL_MARKER), 'utf-8').trim();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw e;
+    }
+    if (!runId) return 'fail';
+    const record = readProposalRunRecord(root, basename(proposalDir), runId);
+    if (!record || record.gate.result !== 'FAIL' || !LOOP_EXEMPT_REASONS.has(record.gate.reason ?? '')) return 'fail';
+    return record.formal_final_before === 'pass' || record.formal_final_before === 'fail' ? record.formal_final_before : 'fail';
+  }
+  return existsSync(join(proposalDir, VERIFY_PASS_MARKER)) ? 'pass' : 'fail';
+}
+
+/** 状态读取用：取证遇到无法读取的标记时保守判 fail，不让整个状态查询抛错（code-r1 F4）。 */
+function formalFinalResultForStatus(root: string, proposalDir: string): 'pass' | 'fail' {
+  try { return formalFinalResult(root, proposalDir); } catch { return 'fail'; }
+}
 
 export interface LoopState {
   subflow_id: string;
@@ -100,23 +143,37 @@ export function deriveLoopState(
   // change-flow-redesign 切片4：until==code_slices_green 时收敛 = section_complete:code ∧ tests_green。
   // 空 [code]（无 section 或 total==0）→ 退化为纯 tests_green（converged 仅看末行 pass），绝不死锁。
   // until==tests_green 行为完全不变。
-  let converged = testsGreen;
+  // verify-precheck-not-loop-iter（§2.117.5）：活跃提案的收敛与升级分开判定——免计次的 Gate FAIL 不写账本，
+  // 以账本末行判绿的路径另须无 VERIFY_FAIL 才能出环（不被旧 PASS 放行），升级只看正式结果（不因本次停因误判耗尽）。
+  // initial 项目保持既有公式（formal 与 exit 合一）。
+  const activeProposal = mod.lifecycle === 'launched' && proposalDir !== null;
+  const exitEligibleByLedger = !(activeProposal && existsSync(join(proposalDir!, VERIFY_FAIL_MARKER)));
+  let formalConverged = testsGreen;
+  let exitEligible = exitEligibleByLedger;
   if (act.until === 'code_slices_green' && proposalDir) {
     const code = readCodeSection(proposalDir);
     const hasCodeSlices = code.total > 0;
     const codeRequired = isCodeRequiredForProposal(proposalDir);
     const sliceVerification = deriveSliceVerificationState(root, proposalDir, { module: mod.id });
-    const finalGreen = existsSync(join(proposalDir, VERIFY_PASS_MARKER));
-    converged = hasCodeSlices && sliceVerification
-      ? finalGreen
+    if (hasCodeSlices && sliceVerification) {
+      // 切片 final 路径（§2.117.5、§2.117.7）：正式收敛读 formal_final_result（VERIFY_PASS 或被免计次 FAIL 撤销前的结果）；
+      // 出环要求有 VERIFY_PASS 且无 VERIFY_FAIL（中断留下两个标记时不出环）。initial 无提案目录、不进入本分支。
+      const finalGreen = activeProposal
+        ? formalFinalResultForStatus(root, proposalDir) === 'pass'
+        : existsSync(join(proposalDir, VERIFY_PASS_MARKER));
+      formalConverged = finalGreen
         && sliceVerification.manifest_status === 'valid'
         && sliceVerification.verify_mode === 'final'
-        && code.done === code.total
-      : hasCodeSlices
+        && code.done === code.total;
+      exitEligible = !activeProposal || (existsSync(join(proposalDir, VERIFY_PASS_MARKER)) && !existsSync(join(proposalDir, VERIFY_FAIL_MARKER)));
+    } else {
+      formalConverged = hasCodeSlices
         ? testsGreen && code.done === code.total // legacy 多切片无 manifest 的兼容路径
-      : (!codeRequired && testsGreen);              // 空 [code] 仅在无需代码时退化为 tests_green
+        : (!codeRequired && testsGreen);          // 空 [code] 仅在无需代码时退化为 tests_green
+    }
   }
-  const escalated = iteration >= act.max_iters && !converged;
+  const converged = formalConverged && exitEligible;
+  const escalated = iteration >= act.max_iters && !formalConverged;
   const state: LoopState = { subflow_id: act.subflow_id, until: act.until, max_iters: act.max_iters, iteration, converged, escalated };
   // activated_at 在 exhausted_skippable 之前挂出（spec/cli-json-output.md §3.9 字段表序）；旧空 marker → 省略
   if (activatedAt) state.activated_at = activatedAt;

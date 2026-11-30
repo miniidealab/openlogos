@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.36] - 2026-11-30
+
+本机全局发布（未发布到 npm）。
+
+### Fixed
+
+- 环境预检拒绝（`verify_env_not_ready`、`acceptance_requirement_undeclared`、`verify_requirements_invalid`）与用例分层错误（`case_tier_mismatch`）不再计入活跃提案的修复迭代：`openlogos verify` 以这四种原因判 Gate FAIL 时不追加提案目录的 `LOOP_ITERS`，Gate 结论、`VERIFY_FAIL`、报告与 JSON 照常写出；只剩最后一次预算时补好环境不会直接撞上 `loop-exhausted`，也不会被此前的 PASS 判为已收敛。切片 checkpoint 照常保留本片的 FAIL 尝试记录。
+- 活跃提案的 `loop_state` 收敛与升级分开判定：以账本末行判绿的路径出环另须无 `VERIFY_FAIL`；切片 final 路径的出环要求有 `VERIFY_PASS` 且无 `VERIFY_FAIL`；是否升级为预算耗尽只依据正式验收结果。
+
+### Added
+
+- 验收历史记录的可选字段 `formal_final_before`：免计次运行在撤销 `VERIFY_PASS` 之前算出的正式 final 结果；免计次运行写入的 `VERIFY_FAIL` 内容为本次 `run_id`，并按「写历史 → 写 `VERIFY_FAIL` → 撤销 `VERIFY_PASS`」的顺序落盘。
+
+### 升级提示
+
+- `LOOP_ITERS` 账本格式不变，不回溯清理此前已误计的行；initial 项目、发布级运行与没有活跃提案的 verify 不受影响。旧版读取方忽略 `formal_final_before`。
+
 ## [0.16.35] - 2026-11-29
 
 本机全局发布（未发布到 npm）。

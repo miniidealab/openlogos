@@ -1,6 +1,6 @@
 {
   "name": "openlogos",
-  "version": "0.16.35",
+  "version": "0.16.36",
   "description": "OpenLogos methodology — Why→What→How structured AI-driven development",
   "skills": "./skills/",
   "interface": {

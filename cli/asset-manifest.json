@@ -1,6 +1,6 @@
 {
   "schema": "openlogos/asset-manifest@1",
-  "version": "0.16.35",
+  "version": "0.16.36",
   "planContractVersion": "1.4.0",
   "skills": [
     {
@@ -71,7 +71,7 @@
   "plugins": [
     {
       "path": "claude-plugin-template/.claude-plugin/plugin.json",
-      "sha256": "fe77960edf027e568c552333626ec225ec38af3f937d4ac8c610db628795accf"
+      "sha256": "8f5374b5988aa886866734bdc78fd3b02a18623a71575b11f4073b54a63dc393"
     },
     {
       "path": "claude-plugin-template/bin/guard-check",
@@ -114,5 +114,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "365f52b2e5ef3d6cf86e8df7bafc0e4e771f83d79509f06ea4fbc777607d7881"
+  "payloadHash": "b25381747f137cc55c6a9029b1290060e6f727a99309a0e10b0a2f6f23098395"
 }

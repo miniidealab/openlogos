@@ -679,7 +679,8 @@ export async function next(format: OutputFormat = 'text', moduleId?: string, aut
       const m = data.modules![i];
       const mAtVerify = m.active_change?.proposal_step === 'ready-to-verify'
         || m.active_change?.proposal_step === 'verify-failed' || m.current_phase === 'phase.3-6';
-      const mRecoverableGlobalVerify = ad?.reason === 'global-verify-failed' && ad.human_action_required === false;
+      // verify-precheck-not-loop-iter code-r1 F1：已耗尽的循环先走耗尽门，不被同轮局部通过的 repair 诊断覆盖
+      const mRecoverableGlobalVerify = ad?.reason === 'global-verify-failed' && ad.human_action_required === false && !ls?.escalated;
       if (ls && isLoopBlocking(ls, mAtVerify) && !mRecoverableGlobalVerify) {
         return {
           ...withFields,
@@ -775,8 +776,10 @@ export async function next(format: OutputFormat = 'text', moduleId?: string, aut
   const loopState = activeStatusMod?.loop_state ?? data.loop_state;
   const automationDiagnostic = activeStatusMod?.automation_diagnostic ?? data.automation_diagnostic;
   const automationDiagnosticStep = activeStatusMod?.active_change?.proposal_step ?? data.proposal_step;
+  // verify-precheck-not-loop-iter code-r1 F1：已耗尽（escalated）的循环先走既有耗尽门；只有尚有预算时才采纳 repair 诊断
   const recoverableGlobalVerify = automationDiagnostic?.reason === 'global-verify-failed'
     && automationDiagnostic.human_action_required === false
+    && !loopState?.escalated
     && canConsumeAutomationDiagnosticAtStep(automationDiagnosticStep);
   const loopAtVerify = data.proposal_step === 'ready-to-verify' || data.proposal_step === 'verify-failed'
     || data.current_phase === 'phase.3-6';
@@ -969,6 +972,7 @@ export async function next(format: OutputFormat = 'text', moduleId?: string, aut
     const atVerify = step === 'ready-to-verify' || step === 'verify-failed' || sm.current_phase === 'phase.3-6';
     const recoverable = sm.automation_diagnostic?.reason === 'global-verify-failed'
       && sm.automation_diagnostic.human_action_required === false
+      && !sm.loop_state?.escalated
       && canConsumeAutomationDiagnosticAtStep(step);
     // R8：透传活跃提案目录，供 resolveNextNode 判 [code] 脱模板 + SLICES_APPROVED 以二分 slice-exit 前沿。
     const proposalDir = sm.active_change?.slug ? join(root, 'logos', 'changes', sm.active_change.slug) : undefined;

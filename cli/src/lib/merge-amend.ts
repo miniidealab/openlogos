@@ -9,7 +9,8 @@
  * （`applyPreparedInputs` → `applyBaselineClosureBatch`，原语零改动）、`buildTestChangeSet`。
  * 不调用 `resetCodeSection`，不触碰 `[code]`、`SLICES_APPROVED` 与切片清单。
  */
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { acquireReadLockWithRetry, isSafeModuleId, releaseLock, runsRoot } from './baseline-seed-txn.js';
 import { join, relative } from 'node:path';
 import type { BaselineClosureApplyInput } from './baseline-apply.js';
 import {
@@ -172,7 +173,28 @@ export interface AmendDeps {
  * 原语 `ok:false` 不等于已回滚（delta r1 F1）。
  */
 export function executeAmend(root: string, proposalDir: string, slug: string, plan: AmendPlan, deps: AmendDeps = {}): AmendResult {
-  try { return executeAmendInner(root, proposalDir, slug, plan, deps); } catch (error) { throw markAmendContext(error); }
+  // verify-precheck-not-loop-iter code-r2 F3：修正清除验收标记与免计次 verify 的「取证 → 写历史 → 发布标记」
+  // 用同一把模块事务锁串行（与 branch sync 相同），整个修正过程持锁，使清单枚举与清除之间不会插入新的证据发布。
+  // 取不到锁时零写入失败（prepare 档），稍后重试。
+  const moduleId = moduleFromGuard(root, slug);
+  const lockModule = isSafeModuleId(moduleId) ? moduleId : 'core';
+  const runs = runsRoot(root);
+  const runsExisted = existsSync(runs);
+  let held = false;
+  try { held = acquireReadLockWithRetry(root, lockModule); } catch { held = false; }
+  if (!held) {
+    if (!runsExisted) { try { rmdirSync(runs); } catch { /* 非空或已不存在 */ } }
+    throw markAmendContext(stampMergeFailureStage(
+      new Error(`模块 ${lockModule} 的事务锁被占用（验收、分支同步或基线操作进行中），增量修正未执行任何写入，请稍后重试`), 'prepare'));
+  }
+  try {
+    return executeAmendInner(root, proposalDir, slug, plan, deps);
+  } catch (error) {
+    throw markAmendContext(error);
+  } finally {
+    try { releaseLock(root, lockModule); } catch { /* 已释放 */ }
+    if (!runsExisted) { try { rmdirSync(runs); } catch { /* 非空或已不存在：只回收空目录 */ } }
+  }
 }
 
 function executeAmendInner(root: string, proposalDir: string, slug: string, plan: AmendPlan, deps: AmendDeps): AmendResult {

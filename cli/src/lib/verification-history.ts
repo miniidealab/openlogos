@@ -102,6 +102,11 @@ export interface VerificationRun {
    * 存在但不合约定时整条按损坏记录跳过；没有该字段的记录照常读取。
    */
   layers?: HistoryLayersSummary;
+  /**
+   * verify-precheck-not-loop-iter（§2.117.7）：撤销 VERIFY_PASS 之前算出的正式 final 结果。
+   * 只写在活跃提案、提案级、completed 且以免计次原因 FAIL 的 verify 记录上；存在而取值非法时整条按损坏记录跳过。
+   */
+  formal_final_before?: 'pass' | 'fail' | null;
   /** verify-self-sufficient-cases（§2.104.3 修改）：none = 环境预检类原因判 FAIL，既未执行命令也未读取结果。 */
   result_source: 'executed' | 'reused' | 'none';
   commit: { head: string | null; dirty: boolean | null };
@@ -153,6 +158,11 @@ export interface HistoryFinish {
    * 构造记录时再按 kind / level / outcome 把关一次，不满足即不写。
    */
   layers?: HistoryLayersSummary | null;
+  /**
+   * verify-precheck-not-loop-iter（§2.117.7）：免计次运行撤销 VERIFY_PASS 之前的正式 final 结果。
+   * 调用方只在免计次运行上给出（undefined 表示不写）；构造记录时再按 kind / level / outcome / 提案归属把关。
+   */
+  formalFinalBefore?: 'pass' | 'fail' | null;
   /** layered-verification：发布级验收在执行前固定的提交身份；给出时不在写入时重新读取 HEAD。 */
   commit?: { head: string | null; dirty: boolean | null };
   resultSource: 'executed' | 'reused' | 'none';
@@ -273,6 +283,7 @@ export function buildRunRecord(ctx: HistoryRunContext, finish: HistoryFinish, co
     ...(ctx.kind === 'verify' ? { flaky_ids: sortedIds(finish.flakyIds) } : {}),
     ...(ctx.kind === 'verify' ? { level: finish.level === 'release' ? 'release' as const : 'proposal' as const, platform: currentPlatform() } : {}),
     ...(layersOf(ctx, finish) ? { layers: layersOf(ctx, finish)! } : {}),
+    ...(formalFinalBeforeOf(ctx, finish) !== undefined ? { formal_final_before: formalFinalBeforeOf(ctx, finish) } : {}),
     result_source: finish.resultSource === 'executed' ? 'executed' : finish.resultSource === 'none' ? 'none' : 'reused',
     commit: { head: commit.head, dirty: commit.dirty },
     cli_version: VERSION,
@@ -289,6 +300,14 @@ function layersOf(ctx: HistoryRunContext, finish: HistoryFinish): HistoryLayersS
     expansion_level: l.expansion_level, execution_count: l.execution_count,
     inside_result_count: l.inside_result_count, outside_result_count: l.outside_result_count,
   };
+}
+
+/** §2.117.7 写入条件：verify、提案级、completed、归属活跃提案，且调用方给出了取值；其余一律不写（返回 undefined）。 */
+function formalFinalBeforeOf(ctx: HistoryRunContext, finish: HistoryFinish): 'pass' | 'fail' | null | undefined {
+  if (finish.formalFinalBefore === undefined) return undefined;
+  if (ctx.kind !== 'verify' || finish.level === 'release' || finish.outcome !== 'completed' || !ctx.proposal) return undefined;
+  const v = finish.formalFinalBefore;
+  return v === 'pass' || v === 'fail' ? v : null;
 }
 
 /** 结构化字段的值类型契约：id / status / scenario / timestamp 为字符串，duration_ms 为有限数，环境字段为字符串或 null。 */
@@ -352,8 +371,12 @@ export function writeHistoryRun(ctx: HistoryRunContext, finish: HistoryFinish): 
     return meta;
   }
   const recordJson = `${JSON.stringify(record, null, 2)}\n`;
+  // 测试专用注入点（verify-precheck-not-loop-iter code-r1 F5）：OPENLOGOS_TEST_HISTORY_FAIL_LAYERS 逗号分隔 index / proposal，
+  // 让本次新运行在对应层的写入确定失败（不依赖目录权限与进程身份）；生产路径不设置，零开销。
+  const injected = new Set((process.env.OPENLOGOS_TEST_HISTORY_FAIL_LAYERS ?? '').split(',').map(s => s.trim()).filter(Boolean));
 
   try {
+    if (injected.has('index')) throw new Error('injected');
     mkdirSync(join(ctx.root, HISTORY_INDEX_DIR), { recursive: true });
     writeFileSync(join(ctx.root, indexRel), recordJson, { flag: 'wx' });
   } catch {
@@ -368,6 +391,7 @@ export function writeHistoryRun(ctx: HistoryRunContext, finish: HistoryFinish): 
   const resultsContent = capture !== null && 'bytes' in capture ? capture.bytes : null;
   const split = ctx.rawInProposal || resultsContent === null ? null : splitResultLines(resultsContent);
   try {
+    if (injected.has('proposal')) throw new Error('injected');
     const dir = join(ctx.root, runDirRel);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'record.json'), recordJson);
@@ -447,6 +471,8 @@ function validRecord(value: unknown, fileRunId: string): value is VerificationRu
   if ('platform' in v && !isStrOrNull(v.platform)) return false;
   // layered-status-enable（§2.113.5）：layers 可选；存在时必须是合约内的摘要对象
   if ('layers' in v && !isValidLayersSummary(v.layers)) return false;
+  // verify-precheck-not-loop-iter（§2.117.7）：formal_final_before 可选；存在时取值必须是 "pass" | "fail" | null
+  if ('formal_final_before' in v && !(v.formal_final_before === null || v.formal_final_before === 'pass' || v.formal_final_before === 'fail')) return false;
   if (v.result_source !== 'executed' && v.result_source !== 'reused' && v.result_source !== 'none') return false;
   if (!isObj(v.commit) || !isStrOrNull(v.commit.head) || !(v.commit.dirty === null || typeof v.commit.dirty === 'boolean')) return false;
   if (!isStr(v.cli_version)) return false;
@@ -483,6 +509,29 @@ export function readAllRuns(root: string): { runs: VerificationRun[]; warnings: 
   }
   runs.sort((a, b) => (a.started_at === b.started_at ? b.run_id.localeCompare(a.run_id) : b.started_at.localeCompare(a.started_at)));
   return { runs, warnings };
+}
+
+/**
+ * verify-precheck-not-loop-iter（§2.117.7）：按 run_id 在中央索引与提案运行目录 record.json 两处查找本提案的
+ * 提案级、completed 的 verify 记录（同一次运行两处写的是同一份记录，任一处可读即可）；找不到或损坏返回 null。
+ */
+export function readProposalRunRecord(root: string, slug: string, runId: string): VerificationRun | null {
+  if (!/^[A-Za-z0-9-]+$/.test(runId)) return null;
+  const candidates = [
+    join(root, HISTORY_INDEX_DIR, `${runId}.json`),
+    join(root, 'logos', 'changes', slug, PROPOSAL_RUNS_DIR, runId, 'record.json'),
+  ];
+  for (const path of candidates) {
+    if (!existsSync(path)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(path, 'utf-8')) as unknown;
+      if (!validRecord(parsed, runId)) continue;
+      if (parsed.kind !== 'verify' || parsed.outcome !== 'completed') continue;
+      if ((parsed.level ?? 'proposal') !== 'proposal' || parsed.proposal?.slug !== slug) continue;
+      return parsed;
+    } catch { /* 损坏视为不存在，继续看另一处 */ }
+  }
+  return null;
 }
 
 export interface FullRecordLocation { path: string; results_path: string; report_path: string | null }

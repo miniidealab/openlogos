@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, appendFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, appendFileSync, renameSync, rmdirSync, lstatSync } from 'node:fs';
+import { acquireLock, isSafeModuleId, releaseLock, runsRoot as baselineRunsRoot } from '../lib/baseline-seed-txn.js';
 import { join, dirname } from 'node:path';
 import { loadFlow, findActivatedLoop, inferLifecycle, FlowError } from '../lib/flow.js';
-import { loopLedgerPath, readLoopIters, deriveSliceState } from '../lib/flow-loop-derive.js';
+import { loopLedgerPath, readLoopIters, deriveSliceState, LOOP_EXEMPT_REASONS, formalFinalResult } from '../lib/flow-loop-derive.js';
 import { readProjectYaml } from '../lib/project-yaml.js';
 import { moduleFromGuard } from '../lib/merge-direct.js';
 import { readLocale, t } from '../i18n.js';
@@ -1920,10 +1921,75 @@ export function writeModuleAcceptanceReports(
  * launched=guard.module/提案目录；initial 单模块=该模块/resources-verify；initial 多模块=不写（R7）。
  * 未激活（builtin max_iters:1）/无法定位 → 不写（零副作用）。
  */
+/**
+ * code-r1 F2：原子替换 VERIFY_FAIL——先在同目录写完临时文件，再 rename 覆盖旧标记；清理此前中断遗留的临时文件。
+ * 测试专用中断点 OPENLOGOS_TEST_VERIFY_STOP_BEFORE_FAIL_REPLACE：写完临时文件、替换之前退出（生产路径不设置）。
+ */
+const OWN_FAIL_TMP_RE = /^\.VERIFY_FAIL\.\d+-\d+\.tmp$/;
+function replaceVerifyFailMarker(proposalDir: string, content: string): void {
+  const target = join(proposalDir, 'VERIFY_FAIL');
+  // code-r2 F2：只清理本函数生成的临时文件（`.VERIFY_FAIL.<pid>-<毫秒时间戳>.tmp` 且为普通文件）；
+  // 其他同名模式的条目一律不动，清理失败也不妨碍本次发布。
+  try {
+    for (const name of readdirSync(proposalDir)) {
+      if (!OWN_FAIL_TMP_RE.test(name)) continue;
+      try { if (lstatSync(join(proposalDir, name)).isFile()) rmSync(join(proposalDir, name), { force: true }); } catch { /* 忽略 */ }
+    }
+  } catch { /* 目录不可列举：跳过清理 */ }
+  const tmp = join(proposalDir, `.VERIFY_FAIL.${process.pid}-${Date.now()}.tmp`);
+  writeFileSync(tmp, content);
+  if (process.env.OPENLOGOS_TEST_VERIFY_STOP_BEFORE_FAIL_REPLACE) process.exit(0);
+  try {
+    renameSync(tmp, target);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * code-r1 F3：免计次运行取得活跃提案模块的事务锁（与 branch sync / baseline-seed 同一把，§2.117.7）。
+ * 最多等待 OPENLOGOS_TEST_VERIFY_LOCK_WAIT_MS（测试专用，缺省 5000ms）；锁目录原本不存在时释放后一并收走空目录。
+ */
+export function acquireExemptLock(root: string): { held: boolean; release: () => void } {
+  let moduleId = 'core';
+  try {
+    const g = JSON.parse(readFileSync(join(root, 'logos', '.openlogos-guard'), 'utf-8')) as { module?: unknown };
+    if (typeof g.module === 'string' && isSafeModuleId(g.module)) moduleId = g.module;
+  } catch { /* 缺省 core */ }
+  const runs = baselineRunsRoot(root);
+  const runsExisted = existsSync(runs);
+  const waitEnv = Number(process.env.OPENLOGOS_TEST_VERIFY_LOCK_WAIT_MS);
+  const deadline = Date.now() + (Number.isFinite(waitEnv) && waitEnv >= 0 ? waitEnv : 5000);
+  let held = false;
+  for (;;) {
+    try { held = acquireLock(root, moduleId); } catch { held = false; }
+    if (held || Date.now() >= deadline) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  // code-r2 F3：共享锁目录只用非递归删除回收空目录——其他进程刚取得锁并写入时删除失败，绝不连带删掉别人的锁
+  const cleanupDir = () => {
+    if (runsExisted) return;
+    try { rmdirSync(runs); } catch { /* 非空或已不存在 */ }
+  };
+  if (!held) cleanupDir();
+  let released = false;
+  return {
+    held,
+    release: () => {
+      if (released || !held) return;
+      released = true;
+      try { releaseLock(root, moduleId); } catch { /* 已释放 */ }
+      cleanupDir();
+    },
+  };
+}
+
 function appendLoopIter(
   root: string,
   gatePass: boolean,
   sliceVerification?: SliceVerificationState | null,
+  gateReason?: string | null,
 ): void {
   let activeChange: string | null = null;
   let guardModule: string | null = null;
@@ -1940,6 +2006,8 @@ function appendLoopIter(
   let moduleId: string;
   let proposalDir: string | null;
   if (activeChange && guardModule) {
+    // verify-precheck-not-loop-iter（§2.117.2～§2.117.3）：只对活跃提案的账本免计次；initial 项目级账本照旧计次
+    if (!gatePass && gateReason && LOOP_EXEMPT_REASONS.has(gateReason)) return;
     lifecycle = 'launched';
     moduleId = guardModule;
     proposalDir = join(root, 'logos', 'changes', activeChange);
@@ -2444,39 +2512,10 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   } else if (data.checkpoint) {
     data.checkpoint.result = data.gate.result;
   }
-  if (!release) appendLoopIter(root, data.gate.result === 'PASS', sliceVerification);
-
-  // 写入提案目录标记文件（如果有活跃提案）
-  const guardPath = join(root, 'logos', '.openlogos-guard');
-  if (!release && existsSync(guardPath)) {
-    try {
-      const guard = JSON.parse(readFileSync(guardPath, 'utf-8'));
-      const slug = guard.activeChange;
-      if (slug) {
-        const proposalDir = join(root, 'logos', 'changes', slug);
-        if (existsSync(proposalDir)) {
-          if (data.gate.result === 'PASS') {
-            if (sliceVerification?.verify_mode !== 'slice-checkpoint') {
-              writeFileSync(join(proposalDir, VERIFY_PASS_MARKER), '');
-            }
-            for (const marker of ['VERIFY_FAIL']) {
-              const markerPath = join(proposalDir, marker);
-              if (existsSync(markerPath)) rmSync(markerPath, { force: true });
-            }
-          } else {
-            writeFileSync(join(proposalDir, 'VERIFY_FAIL'), '');
-            for (const marker of [VERIFY_PASS_MARKER, 'DEPLOY_DONE', 'SMOKE_PASS', 'SMOKE_FAIL']) {
-              const markerPath = join(proposalDir, marker);
-              if (existsSync(markerPath)) rmSync(markerPath, { force: true });
-            }
-          }
-        }
-      }
-    } catch { /* guard 文件读取失败时静默跳过 */ }
-  }
+  if (!release) appendLoopIter(root, data.gate.result === 'PASS', sliceVerification, data.gate.reason ?? null);
 
   // verification-history（§2.104.4）：最终门禁处写 completed 历史；写入失败只体现在 history 元数据
-  data.history = writeHistoryRun(historyRun, {
+  const writeCompletedHistory = (formalFinalBefore?: 'pass' | 'fail' | null) => writeHistoryRun(historyRun, {
     ...historyBase(),
     outcome: 'completed',
     gate: { result: data.gate.result, reason: data.gate.reason },
@@ -2514,7 +2553,91 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
     resultPath: noResultsRead ? null : resultPath,
     resultCapture,
     reportBytes,
+    formalFinalBefore,
   });
+
+  // verify-precheck-not-loop-iter（§2.117.7）：活跃提案以免计次原因 FAIL 的提案级运行——撤销 VERIFY_PASS 之前算出
+  // 正式 final 结果写入本次历史，并按「写历史 → 写 VERIFY_FAIL（本次 run_id）→ 撤销 VERIFY_PASS」的顺序落盘，
+  // 中断后重试仍能读到撤销前的结果。其他运行照旧先写标记、后写历史。
+  const exemptRun = !release && historyRun.proposal !== null && existsSync(historyRun.proposal.dir)
+    && data.gate.result === 'FAIL' && LOOP_EXEMPT_REASONS.has(data.gate.reason ?? '');
+  // code-r1 F3：免计次运行的「取证 → 写历史 → 发布标记」与分支同步的标记清除用同一把模块事务锁互斥，
+  // 使同步前的通过资格无法在同步之后重新发布；锁在标记写完后释放。取不到锁时以可重试的忙状态结束，不取证、不改标记。
+  const exemptLock = exemptRun ? acquireExemptLock(root) : null;
+  if (exemptRun && !exemptLock?.held) {
+    // code-r2 F3：锁超时返回可重试的忙状态——不取证、不写 completed 历史、不改任何标记，保留原有证据，
+    // 避免把锁竞争持久化为验收失败。历史记一条 aborted（error_code=VERIFY_PROPOSAL_BUSY）。
+    const meta = writeHistoryRun(historyRun, {
+      ...historyBase(),
+      outcome: 'aborted',
+      gate: { result: null, reason: null },
+      errorCode: 'VERIFY_PROPOSAL_BUSY',
+      counts: {},
+      ...historyIdentity(),
+      resultSource,
+      resultPath: null,
+      resultCapture: null,
+      reportBytes: null,
+    });
+    resultLocks.release();
+    const busyMessage = 'The active proposal is locked by another operation (verify, branch sync, merge --amend or baseline); markers were left unchanged. Retry verify later.';
+    if (format === 'json') {
+      console.error(JSON.stringify(makeErrorEnvelope('verify', 'VERIFY_PROPOSAL_BUSY', busyMessage, { details: { retryable: true, history: meta } })));
+      process.exit(1);
+    }
+    console.error(`\nError: ${busyMessage}`);
+    console.error(historyTextLine(meta, locale));
+    process.exit(1);
+  }
+  if (exemptRun) {
+    let formalFinalBefore: 'pass' | 'fail' | null;
+    try { formalFinalBefore = formalFinalResult(root, historyRun.proposal!.dir); } catch { formalFinalBefore = null; }
+    data.history = writeCompletedHistory(formalFinalBefore);
+    // 测试专用中断点（UT-S27-60）：写完历史即退出；生产路径不设置
+    if (process.env.OPENLOGOS_TEST_VERIFY_STOP_BEFORE_MARKERS) {
+      exemptLock?.release();
+      resultLocks.release();
+      process.exit(0);
+    }
+  }
+
+  // 写入提案目录标记文件（如果有活跃提案）
+  const guardPath = join(root, 'logos', '.openlogos-guard');
+  if (!release && existsSync(guardPath)) {
+    try {
+      const guard = JSON.parse(readFileSync(guardPath, 'utf-8'));
+      const slug = guard.activeChange;
+      if (slug) {
+        const proposalDir = join(root, 'logos', 'changes', slug);
+        if (existsSync(proposalDir)) {
+          if (data.gate.result === 'PASS') {
+            if (sliceVerification?.verify_mode !== 'slice-checkpoint') {
+              writeFileSync(join(proposalDir, VERIFY_PASS_MARKER), '');
+            }
+            for (const marker of ['VERIFY_FAIL']) {
+              const markerPath = join(proposalDir, marker);
+              if (existsSync(markerPath)) rmSync(markerPath, { force: true });
+            }
+          } else {
+            // code-r1 F2：同目录写完新标记再原子替换，读取者始终看到完整的旧标识或新标识。
+            // code-r2 F2：发布失败单独报告，撤销 VERIFY_PASS 与下游标记照常执行（本次 Gate FAIL 必须撤销出环资格）。
+            try {
+              replaceVerifyFailMarker(proposalDir, exemptRun ? `${historyRun.runId}\n` : '');
+            } catch (e) {
+              console.error(`⚠️  VERIFY_FAIL marker write failed: ${e instanceof Error ? e.message : String(e)}`);
+            }
+            for (const marker of [VERIFY_PASS_MARKER, 'DEPLOY_DONE', 'SMOKE_PASS', 'SMOKE_FAIL']) {
+              const markerPath = join(proposalDir, marker);
+              if (existsSync(markerPath)) rmSync(markerPath, { force: true });
+            }
+          }
+        }
+      }
+    } catch { /* guard 文件读取失败时静默跳过 */ }
+  }
+
+  exemptLock?.release();
+  if (!exemptRun) data.history = writeCompletedHistory();
   resultLocks.release();
 
   if (format === 'json') {
@@ -2649,7 +2772,7 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   }
 
   console.log(`\n📄 ${t(locale, 'verify.reportPath', { path: data.report_path })}`);
-  console.log(`${historyTextLine(data.history, locale)}\n`);
+  console.log(`${historyTextLine(data.history!, locale)}\n`);
 
   if (pre_run.mode !== 'none' || pre_run.diagnostics.length > 0 || pre_run.suggestions.length > 0) {
     if (pre_run.mode === 'pre_run_command') {
