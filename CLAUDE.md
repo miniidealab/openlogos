@@ -145,7 +145,7 @@ cd <项目根目录> && openlogos <command>
 
 开启或关闭分层验收（`logos/logos.config.json` 的 `verify.layered.enabled`）不需要立案，也不要直接编辑配置文件：在 Claude Code 与 Cursor 中直接执行 `openlogos layered enable` / `openlogos layered disable`，由宿主对这次命令弹出原生审批、用户批准后执行；guard 提示当前权限模式下宿主不会弹出审批时，请用户在终端自行执行，不得以对话中的口头同意替代。在其他宿主（Qoder、WorkBuddy、ZCode、Codex、OpenCode 等）中宿主不会弹出审批，AI 不得执行这两条命令，请用户在终端自行执行。命令提示需要先同步时，先在本项目执行 `openlogos sync`。查看状态用 `openlogos layered status`（不受限）。
 
-分层验收有两个档位。简易档用 `openlogos layered enable --lite` 开启：提案级验收只执行本提案用例、已识别受影响场景的用例与主链路用例；再加 `--proposal-only` 时只执行本提案用例。两个档位下，「受影响场景」声明缺失或无效、或提案起点不可用时，提案级验收都在执行测试之前直接判失败、不扩大范围：按报告修正提案的「受影响场景」段后重新验收，说不清波及范围时声明 `shared_change: true`。这两条命令与 `openlogos layered enable` / `openlogos layered disable` 受同样的限制：在 Claude Code 与 Cursor 中由宿主弹出原生审批，在其他宿主中 AI 不得执行、请用户在终端自行执行。分层开启后，交付前自测只运行 `openlogos layered status --format json` 的 `plan.eligible_test_ids` 对应的测试，不要自跑全量，也不要为取得清单运行 `openlogos verify`；`plan.gate_block` 不为空时先按它修正提案。全量回归在发布前用 `openlogos verify --release` 完成；`openlogos status` 会提示当前代码线上还有几个提案没有被发布级验收覆盖。
+分层验收有两个档位。简易档用 `openlogos layered enable --lite` 开启：提案级验收只执行本提案用例与主链路用例，不评估受影响场景。完整档用 `openlogos layered enable` 开启：另执行有 delta 的受影响场景的用例。提案的「受影响场景」段只声明有 delta 的场景；完整档下该段缺失或无效、或提案起点不可用时，提案级验收在执行测试之前直接判失败、不扩大范围：按报告修正后重新验收，说不清波及范围时声明 `shared_change: true`。`openlogos layered enable --lite` 与 `openlogos layered enable` / `openlogos layered disable` 受同样的限制：在 Claude Code 与 Cursor 中由宿主弹出原生审批，在其他宿主中 AI 不得执行、请用户在终端自行执行。分层开启后，交付前自测只运行 `openlogos layered status --format json` 的 `plan.eligible_test_ids` 对应的测试，不要自跑全量，也不要为取得清单运行 `openlogos verify`；`plan.gate_block` 不为空时先按它修正提案。全量回归在发布前用 `openlogos verify --release` 完成；`openlogos status` 会提示当前代码线上还有几个提案没有被发布级验收覆盖。
 
 ## Conventions
 - 遵循 OpenLogos 三层推进模型（Why → What → How）
