@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.39] - 2026-12-03
+
+本机全局发布（未发布到 npm）。
+
+### Changed
+
+- 分层验收开启时（完整档与简易档一致），提案「受影响场景」声明缺失、无效、`unknown` 或引用不存在的场景，提案级验收在执行测试之前判 FAIL（`layered_declaration_unusable`）；提案起点不可用（不是 git 仓库、guard 缺 `baseRef`、`baseRef` 本地不可达、差异计算失败）判 FAIL（`layered_base_ref_unavailable`，不计入修复迭代）；不再扩大到按模块或全量。声明 `shared_change: true` 与没有活跃提案时照常全量。验收报告分别给出「受影响场景声明不可用」「提案起点不可用」小节与处理办法。
+- 简易档的 `layered_declaration_not_expanded` 警告不再产生。
+- `change-lint` 的 `affected_scenarios_missing`、`affected_scenarios_unknown` 两条警告说明分层开启时将判失败。
+
+### Added
+
+- `openlogos next --auto` 放行「批准方案」门时，`PLAN_APPROVED` 写入 `{"schema":"openlogos/plan-approved@1","approved_at":…}`；已存在的批准记录不改写。
+- verify JSON 新增 `layers.base_ref`（`code`、`detail`）。
+
+### 升级提示
+
+- 已开启分层验收的项目，在途提案的「受影响场景」段缺失或写成 `unknown` 时，升级后验收会失败——按报告补齐声明，说不清波及范围时声明 `shared_change: true`；不是 git 仓库的项目请关闭分层验收。
+- 使用前先在项目执行一次 `openlogos sync` 更新生成指令与技能副本。
+
 ## [0.16.38] - 2026-12-03
 
 本机全局发布（未发布到 npm）。
