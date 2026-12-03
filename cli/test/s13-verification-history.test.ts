@@ -34,6 +34,8 @@ const WHITELIST = [
   'flaky_ids',
   // layered-verification（§2.104.3 修改）：0.16.27 起 verify 记录恒写入 level、platform（smoke 记录不写）
   'level', 'platform',
+  // layered-lite-tier（§2.118.8）：0.16.37 起提案级 verify 记录恒写入 inputs_dirty（发布级与 smoke 记录不写）
+  'inputs_dirty',
   'result_source', 'commit', 'cli_version', 'raw_location',
 ].sort();
 

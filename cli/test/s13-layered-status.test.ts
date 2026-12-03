@@ -187,7 +187,9 @@ function newestRecord(f: Lv): Record<string, any> {
   return JSON.parse(readFileSync(join(dir, names[names.length - 1]), 'utf8'));
 }
 function expectSummaryMatches(rec: Record<string, any>, data: any): void {
-  expect(Object.keys(rec.layers).sort()).toEqual(['execution_count', 'expansion_level', 'inside_result_count', 'outside_result_count']);
+  // layered-lite-tier：0.16.37 起摘要恒带 tier
+  expect(Object.keys(rec.layers).sort()).toEqual(['execution_count', 'expansion_level', 'inside_result_count', 'outside_result_count', 'tier']);
+  expect(rec.layers.tier).toBe(data.layers.tier);
   expect(rec.layers.expansion_level).toBe(data.layers.expansion.level);
   expect(rec.layers.execution_count).toBe(data.layers.execution.count);
   expect(rec.layers.outside_result_count).toBe(data.layers.outside_result_count);
@@ -233,11 +235,20 @@ describe('S13 分层验收的开启与自检 — status 的配置、主链路与
     const envelope = JSON.parse(run.stdout.trim());
     expect(envelope.command).toBe('layered status');
     const d = envelope.data;
-    expect(Object.keys(d).sort()).toEqual(['cli_version', 'config', 'last_run', 'main_path', 'managed_assets', 'readiness', 'warnings']);
+    // layered-lite-tier：顶层另有 plan（本次验收集合预览；分层未开启时为 null）
+    expect(Object.keys(d).sort()).toEqual([
+      'cli_version', 'config', 'last_run', 'main_path', 'managed_assets', 'plan', 'readiness', 'release_debt', 'release_debt_reason', 'warnings',
+    ]);
+    expect(d.plan).toBeNull();
+    // 分层未开启：没有全量回归提醒
+    expect(d.release_debt).toBeNull();
+    expect(d.release_debt_reason).toBe('layered_disabled');
     expect(d.cli_version).toBe(envelope.version);
     expect(d.managed_assets).toEqual({ ok: true, reason: null, paths: [], action: null, sync_stamp: 'current' });
     expect(d.config).toEqual({
-      enabled: false, main_path_max: 50, shared_paths: [...DEFAULT_LAYERED_SHARED_PATHS], shared_paths_source: 'default', shared_path_coverage: [], invalid_fields: [],
+      // layered-lite-tier：配置视图另有档位的生效值（缺省完整档）
+      enabled: false, tier: 'full', proposal_only: false,
+      main_path_max: 50, shared_paths: [...DEFAULT_LAYERED_SHARED_PATHS], shared_paths_source: 'default', shared_path_coverage: [], invalid_fields: [],
     });
     expect(d.main_path).toEqual({ count: 1, limit: 50, files: [S01], problems: [] });
     expect(d.last_run).toEqual({
@@ -503,7 +514,8 @@ describe('S13 分层验收的开启与自检 — 上一次验收的入口是否�
       // 不回退到更早那条
       expect(d.last_run.run_id, label).toBe(latest.run_id);
       expect(d.last_run.run_id, label).not.toBe(earlier.run_id);
-      expect(d.last_run.summary, label).toEqual((over.layers as Layers | undefined) ?? null);
+      // layered-lite-tier：旧记录的摘要没有 tier，status 按完整档给出
+      expect(d.last_run.summary, label).toEqual(over.layers ? { tier: 'full', ...(over.layers as Layers) } : null);
     }
   });
 

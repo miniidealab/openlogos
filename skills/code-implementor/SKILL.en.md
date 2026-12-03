@@ -240,3 +240,48 @@ Slice-loop discipline (only when the precondition above holds):
 6. **Which slice to fix is decided by the verify failure output**: `next_node.slice` points at the next **unbuilt** slice, not the slice to repair; when a checkpoint or the final verify turns red, the repair target is judged from the failure details by the host / implementer.
 
 > Non-launched projects (initial single-module / initial multi-module) do not activate the slice loop by default and keep the existing "batch by scenario / sub-module" strategy.
+
+### Step 2 Supplement 2: Pre-Delivery Self-Test When Layered Verification Is On (layered-lite-tier)
+
+> Synchronized with the Chinese `SKILL.md` section「Step 2 补充二：分层验收开启时的交付前自测（layered-lite-tier）」. Applies when the project has layered verification on (`verify.layered.enabled` is `true` in `logos/logos.config.json`), for either tier (full or lite) and with or without a slice manifest. When it is off, this section does not apply and the rules above stand.
+
+Proposal-level verification runs only the cases in "this verification set". If the pre-delivery self-test still runs the full suite, the time and tokens saved by verify are spent again by the self-test. With layered verification on, the self-test and verify use the same list.
+
+**How to get the list**
+
+1. In the project root run `openlogos layered status --format json` and read `data.plan`. The command is read-only and not restricted by the guard: it runs no tests, writes no verification history and forms no slice checkpoint.
+2. `plan.eligible_test_ids` is exactly what `openlogos verify` would run right now, and it is the scope of this self-test.
+3. **Do not run `openlogos verify` to obtain the list.** That is the formal verification: it writes verification history, and for sliced proposals it forms a checkpoint; it is a human confirmation point started by the user or the host.
+
+**How to self-test**
+
+- Run only the **cases** in `plan.eligible_test_ids`; do not run the full regression yourself. The scope is per case, not per test file: one test file can hold both cases on the list and cases off the list (for example this slice's case and a later slice's case in the same file), and running the whole file runs the off-list cases too.
+  - **Prefer the adapted test entry, but first confirm it will narrow this round.** After selecting files the entry also filters out the off-list cases inside them (`logos/spec/test-results.md`, "按清单选文件的测试入口"), but **when it cannot select files it falls back to the original test command** — every test file and every case starts, and the in-file filter is off. That fallback is acceptable for the formal `openlogos verify` (the gate is still correct); it is not acceptable for the pre-delivery self-test, because cases of later slices would run. So before running the entry, do one read-only check:
+    1. Put the list as a JSON array in the environment variable `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` and run `openlogos select-tests --format json` with the same `--include` / `--exclude` set that the entry script configures at its top (read-only, starts no tests).
+    2. `data.narrowed` is `true` and `data.files` is non-empty: the entry will take the narrowing branch this round; run the test entry with the same environment variable.
+    3. `data.narrowed` is `false` (see `data.reason`, e.g. `ids_not_found` — a case ID assembled at runtime with no complete literal in the source; `data.missing_ids` names the cases), or the command is unavailable, or `data.files` is empty: **do not run the test entry.** Use the single-case selector described next; when the framework has no reliable one, stop this self-test and report the concrete reason to the user (reason code, missing IDs) with the fix (write the complete ID in the test file that registers the case, then retry). Do not substitute a whole-file or full run.
+    4. When so many files are selected that the entry would fall back because the total path length exceeds its limit, handle it like step 3.
+  - **Without an adapted entry, running by hand**: use a selector that pins a single case in the test framework and name the listed cases one by one — for example a full pytest node ID (`tests/test_x.py::test_ut_s01_04`). Do not pass only a file path.
+  - **When the framework has no reliable single-case selector** (e.g. vitest: positional arguments are substring filters and `-t` matches the full name including suite names, neither narrows reliably): run a whole file only when every case in it is on the list; otherwise adapt the test entry from the templates first.
+  - After the self-test, check which cases actually ran, as a second line of defense: an off-list case that ran (especially one in `plan.pending_test_ids`) means the selection was wrong; its failure says nothing about this slice, and you must not implement later slices early to make it pass. The after-the-fact check does not replace the check before running — once a case has started, this self-test is already out of scope.
+- **The list always wins.** `plan.expansion.level` is informational and does not override the list:
+  - for a proposal without slices that expanded to full, the list itself is every case; run the list;
+  - for a sliced proposal, even when the expansion level is `full` (e.g. the proposal declares `shared_change: true`), the list still holds only the cases the current slice can run. `plan.pending_test_ids` are the not-yet-implemented cases of later slices — **do not run them**, they are bound to fail now. The full regression is carried by the final verify after all slices are done.
+- Fix failing cases on the list before delivery; cases off the list are outside this self-test and are not run "just in case".
+
+**When the list is unavailable or says verify would fail**
+
+| State of `plan` | What to do |
+|---|---|
+| `null` | Layered verification is off or there is no active proposal: this section does not apply; self-test by the existing rules |
+| `available` is `false` | Handle `reason` (e.g. an invalid slice manifest: follow the recovery guidance from `openlogos next`); do not fall back to a full self-test |
+| `gate_block` is `layered_set_empty` | No case would verify this change and verify will FAIL outright: add or modify test cases for the change (through a spec delta), or declare the affected scenarios in the proposal's "Affected Scenarios" section |
+| `gate_block` is `main_path_invalid` / `main_path_over_limit` | The main-path section is malformed or over its limit and verify will FAIL before running anything: report it to the user, who decides how to fix the section |
+| `gate_block` is `test_change_set_invalid` | The merged proposal's test change set is invalid: follow verify's existing recovery guidance |
+
+**Do not**
+
+- Do not run the full suite before delivery "to be safe". Full regression is done before release with `openlogos verify --release`; `openlogos status` shows how many proposals on the current code line are not yet covered by a release-level pass.
+- Do not run `openlogos layered enable` / `disable` yourself to change the tier; the switch is the user's decision.
+- Do not treat `plan` as verification evidence: a green self-test is not a passed verification; the formal `openlogos verify` is still required.
+

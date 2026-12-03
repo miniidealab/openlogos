@@ -28,6 +28,17 @@ function specParagraph(locale: Locale): string {
   return after.slice(start, after.indexOf('```', start)).trim();
 }
 
+/**
+ * layered-lite-tier 起，本段之后紧跟一段简易档说明（spec/agents-md.md「分层验收开关的生成指令：简易档（layered-lite-tier）」）；
+ * 本文件的用例仍断言既有一段逐字不变、恰好一次，只是它不再是该节的最后一段。
+ */
+function liteParagraph(locale: Locale): string {
+  const section = SPEC.slice(SPEC.indexOf('## 分层验收开关的生成指令：简易档（layered-lite-tier）'));
+  const after = section.slice(section.indexOf(locale === 'zh' ? 'zh 文案（逐字）' : 'en 文案（逐字）'));
+  const start = after.indexOf('```markdown') + '```markdown'.length;
+  return after.slice(start, after.indexOf('```', start)).trim();
+}
+
 /** 「保护范围配置」条目的既有文案（spec/agents-md.md「变更管理例外文件清单与保护范围配置」第 2、3 条）。 */
 function protectionScopeText(locale: Locale): string {
   const section = SPEC.slice(SPEC.indexOf('## 变更管理例外文件清单与保护范围配置（guard-versioned-content-scope）'));
@@ -86,7 +97,8 @@ function expectParagraph(file: string, text: string, locale: Locale, label: stri
   const fenceEnd = section.lastIndexOf('```');
   expect(fenceEnd, `${label} ${file} 既有代码块`).toBeGreaterThan(-1);
   expect(section.indexOf(paragraph), `${label} ${file} 位于代码块之后`).toBeGreaterThan(fenceEnd);
-  expect(section.trimEnd().endsWith(paragraph), `${label} ${file} 位于该节末尾`).toBe(true);
+  // 位于该节末尾：其后只有 layered-lite-tier 新增的简易档一段（之间一个空行）
+  expect(section.trimEnd().endsWith(`${paragraph}\n\n${liteParagraph(locale)}`), `${label} ${file} 位于该节末尾`).toBe(true);
   // 首句只出现一次
   const firstSentence = paragraph.slice(0, 40);
   expect(count(text, firstSentence), `${label} ${file} 首句一次`).toBe(1);
@@ -148,7 +160,7 @@ describe('S08 生成指令分层验收开关说明（layered-status-enable）', 
     const once = Object.fromEntries(instructionFiles(root));
     for (const [file, text] of Object.entries(once)) {
       // 剔除规范文案后，条目既有文案与其余各段都在
-      const stripped = text.replace(specParagraph('zh'), '');
+      const stripped = text.replace(specParagraph('zh'), '').replace(liteParagraph('zh'), '');
       expect(stripped, file).not.toContain('openlogos layered');
       expect(stripped, file).toContain(protectionScopeText('zh'));
       for (const marker of [

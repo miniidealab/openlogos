@@ -138,6 +138,17 @@
               "default": false,
               "description": "是否开启分层验收（缺省 false）。未开启时验收范围、门禁、报告与退出码和 0.16.26 相同。"
             },
+            "tier": {
+              "type": "string",
+              "enum": ["full", "lite"],
+              "default": "full",
+              "description": "档位（缺省 full，layered-lite-tier，功能规格 §2.118.1）。full（完整档）：提案的「受影响场景」声明不可用时扩大到按模块。lite（简易档）：声明不可用时不扩大，只按本提案用例、已识别场景与 delta 触及场景验收，并输出警告 layered_declaration_not_expanded；没有活跃提案、提案起点不可用、声明 shared_change: true 三种情形两个档位都扩大到全量。只在 enabled 为 true 时起作用；经 openlogos layered enable --lite 写入。"
+            },
+            "proposal_only": {
+              "type": "boolean",
+              "default": false,
+              "description": "只跑本提案用例（缺省 false，功能规格 §2.118.3）。只在 tier 为 lite 时生效：未扩大到全量时提案集合只含本提案用例，受影响场景与主链路的用例照常算出但不执行，也不做主链路结构与偶发判定。tier 不是 lite 时不生效，也不给出警告。经 openlogos layered enable --lite --proposal-only 写入。"
+            },
             "main_path_max": {
               "type": "integer",
               "minimum": 1,

@@ -62,7 +62,8 @@ const warningCodes = (data: any): string[] => (data.warnings ?? []).map((w: any)
 const changeWebCommand = (f: Lv) => editConfig(f.root, (cfg: any) => { cfg.verify.modules.web.pre_run_command = 'node tools/lv-runner.mjs web extra'; });
 /** 与引入前实现对照的字段：分层集合与扩大、模块范围、被启动的命令组与实际执行的用例。 */
 const comparable = (run: any) => ({
-  layers: { ...run.data.layers, execution: run.data.layers.execution },
+  // layered-lite-tier：全量回归提醒含平台与提交号，不属于与引入前对照的字段
+  layers: Object.fromEntries(Object.entries(run.data.layers).filter(([key]) => key !== 'release_debt' && key !== 'release_debt_reason')),
   scope: run.data.scope,
   runners: runnersOf(run),
   executed: executedOf(run),

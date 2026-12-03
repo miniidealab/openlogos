@@ -10,6 +10,8 @@
  * 命令在项目根执行。CLI 自身不做审批：AI 发起的 enable / disable 由 guard 交宿主原生审批（§2.113.8）。
  */
 import { existsSync, readFileSync } from 'node:fs';
+import { previewLayeredPlan, type LayeredPlanPreview } from './verify.js';
+import { computeReleaseDebt, releaseDebtLines, type ReleaseDebt, type ReleaseDebtReason } from '../lib/release-debt.js';
 import { join } from 'node:path';
 import { readLocale, t, type Locale } from '../i18n.js';
 import { atomicWriteFile } from '../lib/gitignore-managed-block.js';
@@ -46,20 +48,37 @@ export interface LayeredStatusData {
   last_run: LastRunView;
   readiness: { ready: boolean; items: ReadinessItem[] };
   warnings: HistoryWarning[];
+  /** layered-lite-tier（§2.118.7）：本次验收集合预览；分层未开启或没有活跃提案时为 null。 */
+  plan: LayeredPlanPreview | null;
+  /** layered-lite-tier（§2.118.8）：全量回归提醒；分层未开启时为 null，原因 `layered_disabled`。 */
+  release_debt: ReleaseDebt | null;
+  release_debt_reason: ReleaseDebtReason | null;
 }
 
 class UsageError extends Error {}
 
 type SubCommand = 'status' | 'enable' | 'disable';
-interface Parsed { sub: SubCommand; json: boolean }
+/** layered-lite-tier（§2.113.6）：`enable` 的目标档位。 */
+export interface TierTarget { tier: 'full' | 'lite'; proposalOnly: boolean }
+const FULL_TIER: TierTarget = { tier: 'full', proposalOnly: false };
+interface Parsed { sub: SubCommand; json: boolean; target: TierTarget }
 
-/** 参数解析：只接受一个子命令与 `--format json|text`；其余一律按用法错误处理。 */
+/**
+ * 参数解析：只接受一个子命令、`--format json|text`，以及 `enable` 的 `--lite` / `--proposal-only`；其余一律按用法错误处理。
+ * `--proposal-only` 不带 `--lite`、或这两个参数出现在 `status` / `disable` 上，都是用法错误（§2.113.1）。
+ */
 function parseArgs(args: string[]): Parsed {
   let sub: string | null = null;
   let json = false;
+  let lite = false;
+  let proposalOnly = false;
   for (let i = 0; i < args.length; i += 1) {
     const token = args[i];
-    if (token === '--format') {
+    if (token === '--lite') {
+      lite = true;
+    } else if (token === '--proposal-only') {
+      proposalOnly = true;
+    } else if (token === '--format') {
       const value = args[i + 1];
       if (value !== 'json' && value !== 'text') throw new UsageError(`--format must be json or text`);
       json = value === 'json';
@@ -74,7 +93,9 @@ function parseArgs(args: string[]): Parsed {
   }
   if (sub === null) throw new UsageError('missing subcommand');
   if (sub !== 'status' && sub !== 'enable' && sub !== 'disable') throw new UsageError(`unknown subcommand: ${sub}`);
-  return { sub, json };
+  if ((lite || proposalOnly) && sub !== 'enable') throw new UsageError('--lite and --proposal-only are only valid with enable');
+  if (proposalOnly && !lite) throw new UsageError('--proposal-only requires --lite');
+  return { sub, json, target: { tier: lite ? 'lite' : 'full', proposalOnly } };
 }
 
 /** §2.113.2：在 `root` 上组装 status 的全部数据；配置不可读时返回 null（`LAYERED_CONFIG_UNREADABLE`）。 */
@@ -86,6 +107,7 @@ export function buildLayeredStatus(root: string, locale: Locale, sources: HostTe
   const { lastRun, warnings } = readLastRun(root);
   const notNarrowed = runnerNotNarrowedItem(lastRun);
   const items = notNarrowed ? [...probe.items, notNarrowed] : probe.items;
+  const debt = probe.config.enabled ? computeReleaseDebt(root) : { release_debt: null, release_debt_reason: 'layered_disabled' as const };
   return {
     cli_version: VERSION,
     managed_assets: { ...protection, action: protection.ok ? null : t(locale, 'layered.syncAction') },
@@ -94,6 +116,10 @@ export function buildLayeredStatus(root: string, locale: Locale, sources: HostTe
     last_run: lastRun,
     readiness: { ready: !items.some(entry => entry.severity === 'blocker'), items },
     warnings,
+    // 配置结构有误（verify / verify.layered 不是对象）时不计算预览：生效值按缺省即未开启
+    plan: probe.config.enabled ? previewLayeredPlan(root) : null,
+    release_debt: debt.release_debt,
+    release_debt_reason: debt.release_debt_reason,
   };
 }
 
@@ -131,6 +157,7 @@ function printStatusText(locale: Locale, data: LayeredStatusData): void {
   lines.push('');
   lines.push(t(locale, 'layered.section.config'));
   lines.push(`  ${t(locale, 'layered.config.enabled')}: ${data.config.enabled ? yes : no}`);
+  lines.push(`  ${t(locale, 'layered.config.tier')}: ${t(locale, `layered.tier.${data.config.tier}`)}${data.config.proposal_only ? ` (${t(locale, 'layered.config.proposalOnly')})` : ''}`);
   lines.push(`  main_path_max: ${data.config.main_path_max}`);
   lines.push(`  shared_paths (${t(locale, `layered.config.source.${data.config.shared_paths_source}`)}): ${data.config.shared_paths.length}`);
   // 逐条目渲染（按配置顺序）：同一 glob 写了多条时，每一行只标出它自己的覆盖场景
@@ -150,6 +177,25 @@ function printStatusText(locale: Locale, data: LayeredStatusData): void {
   if (data.last_run.run_id) lines.push(`  run_id: ${data.last_run.run_id}`);
   if (data.last_run.result === 'not_narrowed') lines.push(`  ${t(locale, 'layered.lastRun.notNarrowedHint')}`);
   lines.push('');
+  if (data.plan) {
+    const plan = data.plan;
+    lines.push(t(locale, 'layered.section.plan'));
+    lines.push(`  ${t(locale, 'layered.plan.change')}: ${plan.active_change}`);
+    lines.push(`  ${t(locale, 'layered.plan.expansion')}: ${plan.expansion.level}${plan.expansion.reasons.length > 0 ? ` (${plan.expansion.reasons.map(r => r.code).join(', ')})` : ''}`);
+    if (!plan.available) lines.push(`  ${t(locale, 'layered.plan.unavailable', { reason: plan.reason ?? '' })}`);
+    else {
+      lines.push(`  ${t(locale, 'layered.plan.eligible')}: ${plan.eligible_test_ids!.length}${plan.verify_mode ? ` (${plan.verify_mode}${plan.attempted_slice_id ? ` ${plan.attempted_slice_id}` : ''})` : ''}`);
+      if (plan.pending_test_ids!.length > 0) lines.push(`  ${t(locale, 'layered.plan.pending')}: ${plan.pending_test_ids!.length}`);
+      if (plan.gate_block) lines.push(`  ${t(locale, 'layered.plan.gateBlock', { reason: plan.gate_block })}`);
+    }
+    lines.push(`  ${t(locale, 'layered.plan.readOnly')}`);
+    lines.push('');
+  }
+  if (data.config.enabled) {
+    lines.push(t(locale, 'releaseDebt.title'));
+    for (const line of releaseDebtLines(locale, data)) lines.push(`  ${line}`);
+    lines.push('');
+  }
   lines.push(t(locale, 'layered.section.readiness'));
   const blockers = data.readiness.items.filter(entry => entry.severity === 'blocker');
   const notices = data.readiness.items.filter(entry => entry.severity === 'notice');
@@ -166,8 +212,14 @@ export type SwitchHint = 'runner_must_select_files' | 'main_path_empty' | 'layer
 
 export interface SwitchData {
   enabled: boolean;
+  /** 写入后的档位与「只跑本提案用例」的生效值；`disable` 为保留在配置中的生效值（§2.118.6）。 */
+  tier: 'full' | 'lite';
+  proposal_only: boolean;
   changed: boolean;
   previous_enabled: boolean | null;
+  /** 写入前配置中的原值；字段不存在或取值非法时为 null。只在 `enable` 输出。 */
+  previous_tier?: 'full' | 'lite' | null;
+  previous_proposal_only?: boolean | null;
   config_path: string;
   main_path?: { count: number; limit: number };
   active_change: string | null;
@@ -195,11 +247,16 @@ function configDiffersFromProposalBase(root: string): { slug: string | null; dif
 
 /**
  * §2.113.6 / §2.113.7：开启或关闭。判定顺序固定——配置可读 → 安装检查 → 阻塞项 → 是否已是目标值 → 写入；
- * 任一步拒绝时配置文件不被触碰（字节与修改时间不变）。只改 `verify.layered.enabled` 一个字段。
+ * 任一步拒绝时配置文件不被触碰（字节与修改时间不变）。
+ *
+ * layered-lite-tier（§2.113.6）：`enable` 至多写三个字段——`enabled`；目标为简易档时 `tier: "lite"`，目标为完整档时已有的
+ * `tier` 键写回 `"full"`、没有该键不创建；目标为只跑本提案用例时 `proposal_only: true`，否则移除该键。
+ * 开启前自检按目标档位判断主链路两项。`disable` 只写 `enabled`，保留档位。
  */
 export function switchLayered(
   root: string, target: boolean, locale: Locale, sources: HostTemplateSources = HOST_TEMPLATE_SOURCES,
   write: (path: string, data: string) => void = atomicWriteFile,
+  mode: TierTarget = FULL_TIER,
 ): SwitchOutcome {
   const raw = readRawLayeredConfig(root);
   if (!raw.ok) return { ok: false, code: 'LAYERED_CONFIG_UNREADABLE', details: { path: LAYERED_CONFIG_REL } };
@@ -214,7 +271,8 @@ export function switchLayered(
     };
   }
 
-  const probe = probeReadiness(root, config);
+  // 开启：按本次请求的目标档位判断主链路两项；关闭：按实际档位（它只看配置结构的两项，结论不受影响）
+  const probe = target ? probeReadiness(root, config, mode.proposalOnly) : probeReadiness(root, config);
   const blockers = probe.items.filter(entry => entry.severity === 'blocker'
     // 关闭不会让 verify 因主链路判 FAIL：只看配置结构的两项
     && (target || entry.code === 'verify_not_object' || entry.code === 'layered_not_object'));
@@ -224,10 +282,17 @@ export function switchLayered(
   const layered = verify && isRecord(verify.layered) ? verify.layered : undefined;
   const current = layered?.enabled;
   const previous = typeof current === 'boolean' ? current : null;
+  const previousTier = layered?.tier === 'full' || layered?.tier === 'lite' ? layered.tier : null;
+  const previousProposalOnly = typeof layered?.proposal_only === 'boolean' ? layered.proposal_only : null;
+  // 输出的档位：开启为目标档位，关闭为保留在配置中的生效值
+  const outTier = target ? mode.tier : probe.config.tier;
+  const outProposalOnly = target ? mode.proposalOnly : probe.config.proposal_only;
   const mainPath = { count: probe.mainPath.count, limit: probe.mainPath.limit };
   const notices = probe.items.filter(entry => entry.severity === 'notice');
   const shape = (changed: boolean, activeChange: string | null, hints: SwitchHint[]): SwitchData => ({
-    enabled: target, changed, previous_enabled: previous, config_path: LAYERED_CONFIG_REL,
+    enabled: target, tier: outTier, proposal_only: outProposalOnly, changed, previous_enabled: previous,
+    ...(target ? { previous_tier: previousTier, previous_proposal_only: previousProposalOnly } : {}),
+    config_path: LAYERED_CONFIG_REL,
     ...(target ? { main_path: mainPath } : {}),
     active_change: activeChange,
     ...(target ? { notices } : {}),
@@ -235,10 +300,13 @@ export function switchLayered(
   });
 
   // 已是目标值：零写入。关闭时字段不存在（含 verify / verify.layered 不存在）同样视为未开启。
-  const alreadyThere = target ? current === true : (current === false || current === undefined);
+  // 开启时另须档位的生效值已是目标（已开启、没有 tier 字段的项目执行不带参数的 enable 属于这一情形）
+  const alreadyThere = target
+    ? current === true && probe.config.tier === mode.tier && probe.config.proposal_only === mode.proposalOnly
+    : (current === false || current === undefined);
   if (alreadyThere) {
     const active = resolveProposalChangedFiles(root);
-    const hints: SwitchHint[] = target && mainPath.count === 0 ? ['main_path_empty'] : [];
+    const hints: SwitchHint[] = target && !mode.proposalOnly && mainPath.count === 0 ? ['main_path_empty'] : [];
     return { ok: true, data: shape(false, active.slug, hints) };
   }
 
@@ -246,6 +314,12 @@ export function switchLayered(
   const nextVerify: Record<string, unknown> = verify ?? {};
   const nextLayered: Record<string, unknown> = layered ?? {};
   nextLayered.enabled = target;
+  if (target) {
+    if (mode.tier === 'lite') nextLayered.tier = 'lite';
+    else if (Object.prototype.hasOwnProperty.call(nextLayered, 'tier')) nextLayered.tier = 'full';
+    if (mode.proposalOnly) nextLayered.proposal_only = true;
+    else delete nextLayered.proposal_only;
+  }
   nextVerify.layered = nextLayered;
   config.verify = nextVerify;
   const path = join(root, ...LAYERED_CONFIG_REL.split('/'));
@@ -260,7 +334,7 @@ export function switchLayered(
   const hints: SwitchHint[] = [];
   if (target) {
     hints.push('runner_must_select_files');
-    if (mainPath.count === 0) hints.push('main_path_empty');
+    if (!mode.proposalOnly && mainPath.count === 0) hints.push('main_path_empty');
   } else {
     hints.push('layered_narrowing_off');
   }
@@ -276,6 +350,7 @@ function printSwitchText(locale: Locale, sub: 'enable' | 'disable', data: Switch
   const lines: string[] = [];
   if (data.changed) lines.push(t(locale, sub === 'enable' ? 'layered.switch.enabled' : 'layered.switch.disabled', { path: data.config_path }));
   else lines.push(t(locale, sub === 'enable' ? 'layered.switch.alreadyEnabled' : 'layered.switch.alreadyDisabled'));
+  if (sub === 'enable') lines.push(`  ${t(locale, 'layered.config.tier')}: ${t(locale, `layered.tier.${data.tier}`)}${data.proposal_only ? ` (${t(locale, 'layered.config.proposalOnly')})` : ''}`);
   for (const hint of data.hints) lines.push(`  - ${t(locale, `layered.hint.${hint}`, { slug: data.active_change ?? '' })}`);
   for (const entry of data.notices ?? []) lines.push(`  [${t(locale, 'layered.readiness.notice')}] ${entry.code} ${locate(entry)}`.trimEnd());
   console.log(lines.join('\n'));
@@ -321,7 +396,7 @@ export function layeredCommand(args: string[]): void {
   }
 
   if (parsed.sub === 'enable' || parsed.sub === 'disable') {
-    const outcome = switchLayered(root, parsed.sub === 'enable', locale);
+    const outcome = switchLayered(root, parsed.sub === 'enable', locale, undefined, undefined, parsed.target);
     if (!outcome.ok) failSwitch(locale, parsed, outcome);
     if (parsed.json) console.log(JSON.stringify(makeEnvelope(`layered ${parsed.sub}`, outcome.data)));
     else printSwitchText(locale, parsed.sub, outcome.data);

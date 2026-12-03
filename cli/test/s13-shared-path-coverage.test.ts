@@ -273,7 +273,9 @@ describe('S13 共享路径的覆盖声明 — 命中判定', () => {
     expect(withObject.report).not.toContain('共享路径改动');
     // 改回缺省清单（字符串形态）后，分层、门禁、计数与警告逐字段相同
     const plain = verify(sc(undefined));
-    expect(withObject.data.layers).toEqual(plain.data.layers);
+    // layered-lite-tier：两个夹具项目的提交号不同，全量回归提醒的 head 不参与比较
+    const sameHead = (layers: any) => ({ ...layers, release_debt: { ...layers.release_debt, head: '<HEAD>' } });
+    expect(sameHead(withObject.data.layers)).toEqual(sameHead(plain.data.layers));
     expect(withObject.data.gate).toEqual(plain.data.gate);
     expect(withObject.data.summary).toEqual(plain.data.summary);
     expect(withObject.data.warnings).toEqual(plain.data.warnings);

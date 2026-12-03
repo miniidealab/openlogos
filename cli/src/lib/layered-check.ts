@@ -67,6 +67,9 @@ export interface ReadinessItem {
 
 export interface LayeredConfigView {
   enabled: boolean;
+  /** layered-lite-tier（§2.118.9）：档位与「只跑本提案用例」的生效值；未开启时同样给出配置中保留的值。 */
+  tier: 'full' | 'lite';
+  proposal_only: boolean;
   main_path_max: number;
   shared_paths: string[];
   shared_paths_source: 'default' | 'config';
@@ -109,8 +112,11 @@ export function sharedPathEntriesOf(view: LayeredConfigView): Array<{ path: stri
 /**
  * §2.113.3：配置结构与主链路的只读检查。
  * 阻塞项的判据与 verify 的 `main_path_invalid` / `main_path_over_limit` 相同（结构问题优先，另列超限）。
+ *
+ * layered-lite-tier（§2.118.6）：主链路两项的级别随档位变化——只跑本提案用例时主链路不参与验收，这两项降为提示，
+ * 排在提示一组的最前。`proposalOnly` 省略时取配置中的实际档位（`status`）；`enable` 传入本次请求的目标档位。
  */
-export function probeReadiness(root: string, config: Record<string, unknown>): ReadinessProbe {
+export function probeReadiness(root: string, config: Record<string, unknown>, proposalOnly?: boolean): ReadinessProbe {
   const blockers: ReadinessItem[] = [];
   const notices: ReadinessItem[] = [];
 
@@ -136,6 +142,8 @@ export function probeReadiness(root: string, config: Record<string, unknown>): R
     && !normalized.invalid.includes('verify.layered.shared_paths');
   const configView: LayeredConfigView = {
     enabled: normalized.enabled,
+    tier: normalized.tier,
+    proposal_only: normalized.proposalOnly,
     main_path_max: normalized.mainPathMax,
     shared_paths: [...normalized.sharedPaths],
     shared_paths_source: sharedFromConfig ? 'config' : 'default',
@@ -150,15 +158,19 @@ export function probeReadiness(root: string, config: Record<string, unknown>): R
   const problems = mainPath.problems
     .map(p => ({ file: p.file, id: p.id, code: p.code, line: p.line }))
     .sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
+  const mainPathSeverity: ReadinessSeverity = (proposalOnly ?? normalized.proposalOnly) ? 'notice' : 'blocker';
+  const mainPathItems: ReadinessItem[] = [];
   for (const p of problems) {
-    blockers.push(item('blocker', 'main_path_invalid', `main path section problem: ${p.code}`, {
+    mainPathItems.push(item(mainPathSeverity, 'main_path_invalid', `main path section problem: ${p.code}`, {
       file: p.file, id: p.id, line: p.line, problem: p.code,
     }));
   }
   if (mainPath.ids.length > normalized.mainPathMax) {
-    blockers.push(item('blocker', 'main_path_over_limit',
+    mainPathItems.push(item(mainPathSeverity, 'main_path_over_limit',
       `main path cases ${mainPath.ids.length} exceed the limit ${normalized.mainPathMax}`));
   }
+  if (mainPathSeverity === 'blocker') blockers.push(...mainPathItems);
+  else notices.unshift(...mainPathItems);
 
   return {
     config: configView,
@@ -370,7 +382,9 @@ export function selectLastProposalRun(runs: readonly VerificationRun[]): Verific
 export function judgeLastRun(run: VerificationRun | null): LastRunView {
   if (!run) return { result: 'unknown', reason: 'no_proposal_run', run_id: null, started_at: null, proposal_slug: null, summary: null };
   const base = {
-    run_id: run.run_id, started_at: run.started_at, proposal_slug: run.proposal?.slug ?? null, summary: run.layers ?? null,
+    run_id: run.run_id, started_at: run.started_at, proposal_slug: run.proposal?.slug ?? null,
+    // 旧记录的摘要没有 tier：按完整档给出（§2.118.9）
+    summary: run.layers ? { tier: run.layers.tier ?? 'full', ...run.layers } : null,
   };
   const unknown = (reason: LastRunReason): LastRunView => ({ result: 'unknown', reason, ...base });
   if (run.outcome === 'aborted') return unknown('run_aborted');

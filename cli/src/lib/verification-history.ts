@@ -37,6 +37,11 @@ export function currentPlatform(): string {
 /** layered-status-enable（§2.113.5）：验收历史记录中的分层摘要。 */
 export interface HistoryLayersSummary {
   expansion_level: 'none' | 'module' | 'full';
+  /**
+   * layered-lite-tier（§2.118.9）：该次验收的档位。0.16.37 起写入摘要的记录恒带该字段；
+   * 没有该字段的旧记录按 `full` 读取，存在但取值非法时整条记录按损坏记录处理。
+   */
+  tier?: 'full' | 'lite';
   /** 本次执行集合 E 的条数。 */
   execution_count: number;
   /** E 内收到结果的用例数（按用例编号去重）。 */
@@ -52,6 +57,7 @@ export function isValidLayersSummary(value: unknown): value is HistoryLayersSumm
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   if (v.expansion_level !== 'none' && v.expansion_level !== 'module' && v.expansion_level !== 'full') return false;
+  if (v.tier !== undefined && v.tier !== 'full' && v.tier !== 'lite') return false;
   return isCount(v.execution_count) && isCount(v.inside_result_count) && isCount(v.outside_result_count);
 }
 
@@ -107,6 +113,13 @@ export interface VerificationRun {
    * 只写在活跃提案、提案级、completed 且以免计次原因 FAIL 的 verify 记录上；存在而取值非法时整条按损坏记录跳过。
    */
   formal_final_before?: 'pass' | 'fail' | null;
+  /**
+   * layered-lite-tier（§2.118.8）：该次验收时业务工作区是否有改动——已跟踪文件的改动或未跟踪且未忽略的文件，
+   * 不含 lifecycle 路径；与发布级验收的「工作区干净」同一判定。0.16.37 起提案级 verify 记录恒写入（非 git 项目为 null），
+   * 发布级与 smoke 记录不写。存在但不是布尔或 null 时整条按损坏记录跳过；没有该字段的旧记录照常读取。
+   * 只用于全量回归提醒的覆盖判断；`commit.dirty` 的含义不变。
+   */
+  inputs_dirty?: boolean | null;
   /** verify-self-sufficient-cases（§2.104.3 修改）：none = 环境预检类原因判 FAIL，既未执行命令也未读取结果。 */
   result_source: 'executed' | 'reused' | 'none';
   commit: { head: string | null; dirty: boolean | null };
@@ -163,6 +176,8 @@ export interface HistoryFinish {
    * 调用方只在免计次运行上给出（undefined 表示不写）；构造记录时再按 kind / level / outcome / 提案归属把关。
    */
   formalFinalBefore?: 'pass' | 'fail' | null;
+  /** layered-lite-tier（§2.118.8）：业务工作区状态。调用方只在提案级 verify 上给出（undefined 表示不写）。 */
+  inputsDirty?: boolean | null;
   /** layered-verification：发布级验收在执行前固定的提交身份；给出时不在写入时重新读取 HEAD。 */
   commit?: { head: string | null; dirty: boolean | null };
   resultSource: 'executed' | 'reused' | 'none';
@@ -284,6 +299,8 @@ export function buildRunRecord(ctx: HistoryRunContext, finish: HistoryFinish, co
     ...(ctx.kind === 'verify' ? { level: finish.level === 'release' ? 'release' as const : 'proposal' as const, platform: currentPlatform() } : {}),
     ...(layersOf(ctx, finish) ? { layers: layersOf(ctx, finish)! } : {}),
     ...(formalFinalBeforeOf(ctx, finish) !== undefined ? { formal_final_before: formalFinalBeforeOf(ctx, finish) } : {}),
+    ...(ctx.kind === 'verify' && finish.level !== 'release' && finish.inputsDirty !== undefined
+      ? { inputs_dirty: typeof finish.inputsDirty === 'boolean' ? finish.inputsDirty : null } : {}),
     result_source: finish.resultSource === 'executed' ? 'executed' : finish.resultSource === 'none' ? 'none' : 'reused',
     commit: { head: commit.head, dirty: commit.dirty },
     cli_version: VERSION,
@@ -297,6 +314,8 @@ function layersOf(ctx: HistoryRunContext, finish: HistoryFinish): HistoryLayersS
   if (!isValidLayersSummary(finish.layers)) return null;
   const l = finish.layers;
   return {
+    // layered-lite-tier（§2.118.9）：0.16.37 起恒写入档位；调用方未给出时按完整档
+    tier: l.tier ?? 'full',
     expansion_level: l.expansion_level, execution_count: l.execution_count,
     inside_result_count: l.inside_result_count, outside_result_count: l.outside_result_count,
   };
@@ -473,6 +492,8 @@ function validRecord(value: unknown, fileRunId: string): value is VerificationRu
   if ('layers' in v && !isValidLayersSummary(v.layers)) return false;
   // verify-precheck-not-loop-iter（§2.117.7）：formal_final_before 可选；存在时取值必须是 "pass" | "fail" | null
   if ('formal_final_before' in v && !(v.formal_final_before === null || v.formal_final_before === 'pass' || v.formal_final_before === 'fail')) return false;
+  // layered-lite-tier（§2.118.8）：inputs_dirty 可选；存在时必须是布尔或 null
+  if ('inputs_dirty' in v && !(v.inputs_dirty === null || typeof v.inputs_dirty === 'boolean')) return false;
   if (v.result_source !== 'executed' && v.result_source !== 'reused' && v.result_source !== 'none') return false;
   if (!isObj(v.commit) || !isStrOrNull(v.commit.head) || !(v.commit.dirty === null || typeof v.commit.dirty === 'boolean')) return false;
   if (!isStr(v.cli_version)) return false;

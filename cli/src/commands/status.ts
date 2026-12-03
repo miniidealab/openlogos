@@ -11,6 +11,9 @@ import type { LoopState, SliceState } from '../lib/flow-loop-derive.js';
 import { FlowError } from '../lib/flow.js';
 import { listFiles } from '../lib/list-files.js';
 import { makeEnvelope, makeErrorEnvelope } from '../lib/json-output.js';
+import { computeReleaseDebt, releaseDebtLines, type ReleaseDebtResult } from '../lib/release-debt.js';
+import { readRawLayeredConfig } from '../lib/layered-check.js';
+import { normalizeLayeredConfig } from '../lib/verify-config.js';
 import { collectStatusEnvironmentFields } from '../lib/environments.js';
 import type { OutputFormat } from '../lib/json-output.js';
 import { knowledgeStatusHint } from '../lib/knowledge-lookup.js';
@@ -1327,6 +1330,20 @@ function collectStatusDataLocked(root: string, filterModuleId?: string, cmdEval?
   };
 }
 
+/**
+ * layered-lite-tier（§2.118.9）：`status` 的全量回归提醒。分层未开启（或配置读不出）时返回 null——
+ * 不读取验收历史、不调用 git，输出与引入前相同。取值与同一时刻 `openlogos layered status` 的相同（同一份计算）。
+ */
+function collectStatusReleaseDebt(root: string): ReleaseDebtResult | null {
+  const raw = readRawLayeredConfig(root);
+  if (!raw.ok) return null;
+  const verifyRaw = raw.config.verify;
+  const layeredRaw = verifyRaw && typeof verifyRaw === 'object' && !Array.isArray(verifyRaw) ? (verifyRaw as Record<string, unknown>).layered : undefined;
+  const layeredObject = layeredRaw && typeof layeredRaw === 'object' && !Array.isArray(layeredRaw) ? layeredRaw : undefined;
+  if (!normalizeLayeredConfig(layeredObject).enabled) return null;
+  return computeReleaseDebt(root);
+}
+
 export function status(format: OutputFormat = 'text', moduleId?: string) {
   const root = process.cwd();
   const configPath = join(root, 'logos', 'logos.config.json');
@@ -1380,7 +1397,9 @@ export function status(format: OutputFormat = 'text', moduleId?: string) {
   if (format === 'json') {
     // environment-registry（S11 环境视图，spec/environments.md §7.3）：登记表不存在时不追加任何字段，输出逐字不变
     const environmentFields = collectStatusEnvironmentFields(root);
-    console.log(JSON.stringify(makeEnvelope('status', environmentFields ? { ...data, ...environmentFields } : data)));
+    // layered-lite-tier（§2.118.9）：分层开启时追加全量回归提醒；未开启时不追加任何字段，输出逐字不变
+    const debtFields = collectStatusReleaseDebt(root);
+    console.log(JSON.stringify(makeEnvelope('status', environmentFields || debtFields ? { ...data, ...(environmentFields ?? {}), ...(debtFields ?? {}) } : data)));
     return;
   }
 
@@ -1389,6 +1408,8 @@ export function status(format: OutputFormat = 'text', moduleId?: string) {
 
   // AC-YAMLW-04：降级必须在人类可读通道可见，且与 next 同源；健康项目零新增输出
   for (const line of formatYamlDegradedLines(data.yaml_diagnostics, locale)) console.log(line);
+  // layered-lite-tier（§2.118.9）：分层开启时给出全量回归提醒（一行为主，另有说明时各占一行）；未开启时没有任何输出
+  { const debt = collectStatusReleaseDebt(root); if (debt) { const [first, ...rest] = releaseDebtLines(locale, debt); console.log(`🔁 ${t(locale, 'releaseDebt.title')}：${first}`); for (const line of rest) console.log(`   ${line}`); console.log(`   ${t(locale, 'releaseDebt.howTo')}`); } }
   // knowledge-direct-intake（功能规格 §2.103.13）：知识检查有问题时的文本提示；JSON 输出不变
   { const hint = knowledgeStatusHint(root); if (hint) console.log(`⚠️  ${hint}`); }
 

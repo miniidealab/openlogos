@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.37] - 2026-12-03
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- 分层验收简易档：`openlogos layered enable --lite`——提案的「受影响场景」声明缺失或无效时不再扩大到按模块或全量，只按本提案用例、已识别场景与 delta 触及场景验收，并给出警告 `layered_declaration_not_expanded`；`openlogos layered enable --lite --proposal-only` 只跑本提案用例。没有活跃提案、提案起点不可用（如非 git 项目）、声明 `shared_change: true` 时两个档位都仍为全量。配置字段 `verify.layered.tier`、`verify.layered.proposal_only`。
+- `openlogos layered status` 的只读集合预览 `plan`：此刻运行提案级 verify 将执行的用例清单（多切片提案只含当前切片可执行的用例），不执行测试、不写验收历史与切片 checkpoint。
+- 全量回归提醒 `release_debt`：提案级验收报告与 JSON、`openlogos layered status`、`openlogos status` 给出当前代码线、当前平台上还没有被发布级验收覆盖的提案；只提醒，不改变门禁结论。
+- 验收历史：`layers` 摘要的 `tier`；提案级 verify 记录的可选字段 `inputs_dirty`（业务工作区是否有改动，与发布级验收的「工作区干净」同一判定）。
+
+### Changed
+
+- 分层开启（完整档与简易档）时，未扩大到全量且验收集合为空的提案级验收改判 FAIL（`layered_set_empty`），在执行任何预跑命令之前判定，不再「没跑任何用例就通过」；结果文件不存在时结论相同。
+- guard 对开启简易档的审批提示写明档位与少跑的范围；开启前自检按本次请求的目标档位判断主链路两项（目标为只跑本提案用例时降为提示）。
+- `init` / `sync` 生成的指令在「分层验收开关」一段之后新增简易档说明。
+- code-implementor 技能：分层开启时交付前自测只跑 `openlogos layered status --format json` 的 `plan.eligible_test_ids`，执行已接入的测试入口之前先用 `openlogos select-tests --format json` 确认本轮会收窄，不为取清单运行 `openlogos verify`。
+
+### 升级提示
+
+- 未开启分层的项目行为不变；已开启的项目按完整档，扩大规则不变，多出空集合判定、验收报告末尾的「全量回归提醒」小节与 `openlogos status` 的一行提醒。
+- 使用开关命令前先在项目执行一次 `openlogos sync`。
+- 存量项目要先让测试入口按清单选文件才省时：`enable --lite` 只写配置，不改项目的测试命令；jest 与 JUnit 项目暂无入口模板。
+- 此前没有档位字段的项目执行不带参数的 `openlogos layered enable`，写入结果与 0.16.36 相同。
+
 ## [0.16.36] - 2026-11-30
 
 本机全局发布（未发布到 npm）。

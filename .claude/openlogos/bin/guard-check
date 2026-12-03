@@ -1677,8 +1677,19 @@ scope_change_check() {
       ask_reason="该命令会记录人工验收结果（${cmd}），人工验收结果只能由人记录，需要您确认后执行"
       what="⛔ 人工验收结果只能由人记录：该命令会写入人工验收结果（openlogos accept）。请在终端以 \`! <命令原文>\` 记录，或在 RunLogos 界面逐条记录；不要由 AI 代记。" ;;
     layered-enable)
-      ask_reason="该命令会开启分层验收（提案级验收将只执行本提案、受影响与主链路用例）（${cmd}），需要您确认后执行"
-      what="⛔ 分层验收开关需要用户在宿主界面批准：该命令会开启分层验收（提案级验收将只执行本提案、受影响与主链路用例）。" ;;
+      # layered-lite-tier（功能规格 §2.118.10）：类别不变，提示按命令中独立的 --lite / --proposal-only 参数区分，与参数顺序无关；
+      # 只带 --proposal-only（CLI 判为用法错误）与 --lite=… 等写法按不带档位参数处理。
+      local layered_desc="开启分层验收（提案级验收将只执行本提案、受影响与主链路用例）"
+      local re_lite='(^|[[:space:]])--lite([[:space:]]|$)' re_proposal_only='(^|[[:space:]])--proposal-only([[:space:]]|$)'
+      if [[ "$cmd" =~ $re_lite ]]; then
+        if [[ "$cmd" =~ $re_proposal_only ]]; then
+          layered_desc="开启分层验收的简易档并只跑本提案用例（提案级验收将只执行本提案用例，不含受影响场景与主链路用例，全量回归须在发布前用 openlogos verify --release 完成）"
+        else
+          layered_desc="开启分层验收的简易档（提案级验收将只执行本提案、已识别受影响场景与主链路用例；受影响场景声明缺失或无效时不再扩大范围，全量回归须在发布前用 openlogos verify --release 完成）"
+        fi
+      fi
+      ask_reason="该命令会${layered_desc}（${cmd}），需要您确认后执行"
+      what="⛔ 分层验收开关需要用户在宿主界面批准：该命令会${layered_desc}。" ;;
     layered-disable)
       ask_reason="该命令会关闭分层验收（提案级验收将恢复为项目原有的验收范围）（${cmd}），需要您确认后执行"
       what="⛔ 分层验收开关需要用户在宿主界面批准：该命令会关闭分层验收（提案级验收将恢复为项目原有的验收范围）。" ;;

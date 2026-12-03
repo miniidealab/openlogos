@@ -340,7 +340,11 @@ export function normalizer(f) {
   };
 }
 
-/** 归一化一次运行，供与引入前 golden 比对：剔除 history（含 run_id）与本提案新增的 level。 */
+/**
+ * 归一化一次运行，供与引入前 golden 比对：剔除 history（含 run_id）与本提案新增的 level。
+ * layered-lite-tier：另剔除全量回归提醒（layers.release_debt / release_debt_reason 与报告中的「全量回归提醒」小节）——
+ * 它含运行所在平台与提交号，随环境变化，由 s13-layered-release-debt.test.ts 单独覆盖。
+ */
 export function normalizeRun(f, run) {
   const norm = normalizer(f);
   const envelope = run.envelope ? { ...run.envelope } : null;
@@ -349,13 +353,24 @@ export function normalizeRun(f, run) {
     envelope.data = { ...envelope.data };
     delete envelope.data.history;
     delete envelope.data.level;
+    if (envelope.data.layers && typeof envelope.data.layers === 'object') {
+      envelope.data.layers = { ...envelope.data.layers };
+      delete envelope.data.layers.release_debt;
+      delete envelope.data.layers.release_debt_reason;
+    }
   }
   return {
     status: run.status,
     envelope: envelope ? JSON.parse(norm(JSON.stringify(envelope))) : null,
     calls: JSON.parse(norm(JSON.stringify(run.calls))),
-    report: run.report === null ? null : norm(run.report),
+    report: run.report === null ? null : norm(stripReleaseDebtSection(run.report)),
   };
+}
+
+/** 去掉验收报告末尾的「全量回归提醒」小节（它是报告的最后一节）。 */
+export function stripReleaseDebtSection(report) {
+  const at = report.indexOf('## 全量回归提醒 / Full Regression Reminder');
+  return at === -1 ? report : report.slice(0, at);
 }
 
 /**

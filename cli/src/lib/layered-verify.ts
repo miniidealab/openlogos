@@ -10,7 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { NormalizedLayeredConfig } from './verify-config.js';
+import type { LayeredTier, NormalizedLayeredConfig } from './verify-config.js';
 import {
   SHARED_VERIFY_CONFIG_PATHS, compareSharedVerifyConfig, globToRegExp, moduleIdsOf, resolveProposalChangedFiles, testFileModule,
   type GitRunner, type VerifyScopeData,
@@ -20,6 +20,7 @@ import { readStrictSkipSet } from './verify-skip-classification.js';
 import { layeredDeltaTouchedScenarioIds, readAffectedDeclaration, scenarioIdOfFile, type AffectedDeclarationStatus } from './affected-scenarios.js';
 import { readMainPathSet, type MainPathProblemCode } from './main-path.js';
 import { MANUAL_MARKER_RE, TABLE_CELL_ID_RE } from './test-id.js';
+import type { ReleaseDebt, ReleaseDebtReason } from './release-debt.js';
 
 export type LayeredExpansionLevel = 'none' | 'module' | 'full';
 export type LayeredExpansionCode =
@@ -42,6 +43,9 @@ export interface LayeredIdSet { count: number; ids: string[] }
 
 /** verify JSON `data.layers`（spec/cli-json-output.md「verify 分层验收与发布级验收」）。 */
 export interface VerifyLayersData {
+  /** layered-lite-tier（§2.118.9）：本次验收的档位与「只跑本提案用例」的生效值。 */
+  tier: LayeredTier;
+  proposal_only: boolean;
   changed: LayeredIdSet;
   affected: LayeredIdSet & { scenarios: Array<{ id: string; sources: LayeredScenarioSource[] }> };
   main_path: LayeredIdSet & {
@@ -57,6 +61,12 @@ export interface VerifyLayersData {
   /** 可选：本次共享路径与验收配置改动的处理明细（shared-path-declared-coverage）。 */
   shared_paths?: LayeredSharedPathsData;
   outside_result_count: number;
+  /**
+   * layered-lite-tier（§2.118.8）：全量回归提醒，由 verify 在最终门禁之后回填（含本次运行）；
+   * 无法计算时为 null，原因见 `release_debt_reason`。
+   */
+  release_debt?: ReleaseDebt | null;
+  release_debt_reason?: ReleaseDebtReason | null;
 }
 
 export interface LayeredPlan {
@@ -70,8 +80,17 @@ export interface LayeredPlan {
    * 启用了按模块限定范围（或 --all）时，本次要执行命令组的模块（按模块登记顺序）；未启用时为 null。
    */
   commandModules: string[] | null;
-  /** 主链路门禁（执行预跑命令之前）：结构错误优先于超限；都没有时为 null。 */
-  mainPathBlock: 'main_path_invalid' | 'main_path_over_limit' | null;
+  /**
+   * 执行预跑命令之前的门禁原因（§2.109.10 第 1 条），按优先级取第一个：主链路小节结构错误 → 主链路超过上限 →
+   * 提案集合为空（layered-lite-tier，§2.118.4：未扩大到全量且 P 为空，完整档与简易档都适用）；都没有时为 null。
+   * 只跑本提案用例时不判定主链路两项（§2.118.3）。字段沿用原名，三种原因走同一个出口。
+   */
+  mainPathBlock: 'main_path_invalid' | 'main_path_over_limit' | 'layered_set_empty' | null;
+  /**
+   * layered-lite-tier（§2.118.2）：简易档下声明不可用、且没有因第 1 级扩大到全量时，本次没有按声明扩大范围——
+   * 取声明状态，由 verify 输出警告 `layered_declaration_not_expanded`；其余情形为 null。
+   */
+  declarationNotExpanded: Exclude<AffectedDeclarationStatus, 'usable'> | null;
 }
 
 export interface LayeredPlanInput {
@@ -215,24 +234,30 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   if (declaration?.sharedChange) reasons.push({ code: 'shared_change_declared', detail: '提案声明 shared_change: true' });
   const fullByLevelOne = reasons.length > 0;
 
-  // —— 第 2 级：按模块
+  // —— 第 2 级：按模块。只在完整档生效；简易档下声明不可用不扩大、不记录这四个原因代码（§2.109.7、§2.118.2），
+  // 声明状态与 detail 照常给出，改由 verify 以警告说明。
+  const lite = config.tier === 'lite';
   let declarationDetail: string | null = null;
   let moduleLevel = false;
-  if (declaration) {
+  let declarationNotExpanded: LayeredPlan['declarationNotExpanded'] = null;
+  if (declaration && declaration.status !== 'usable') {
+    let reason: { code: LayeredExpansionCode; detail: string };
     if (declaration.status === 'missing') {
-      moduleLevel = true;
-      reasons.push({ code: 'declaration_missing', detail: '提案没有「受影响场景」段' });
+      reason = { code: 'declaration_missing', detail: '提案没有「受影响场景」段' };
     } else if (declaration.status === 'invalid') {
-      moduleLevel = true;
       declarationDetail = declaration.problems.join('；');
-      reasons.push({ code: 'declaration_invalid', detail: declarationDetail });
+      reason = { code: 'declaration_invalid', detail: declarationDetail };
     } else if (declaration.status === 'unknown') {
-      moduleLevel = true;
-      reasons.push({ code: 'assessment_unknown', detail: '提案声明 assessment: unknown' });
-    } else if (declaration.status === 'scenario_unknown') {
-      moduleLevel = true;
+      reason = { code: 'assessment_unknown', detail: '提案声明 assessment: unknown' };
+    } else {
       declarationDetail = `不存在的场景：${declaration.unknownScenarioIds.join('、')}`;
-      reasons.push({ code: 'scenario_unknown', detail: declarationDetail });
+      reason = { code: 'scenario_unknown', detail: declarationDetail };
+    }
+    if (lite) {
+      if (!fullByLevelOne) declarationNotExpanded = declaration.status;
+    } else {
+      moduleLevel = true;
+      reasons.push(reason);
     }
   }
   // 第 2 级取分层口径的模块范围（§2.114.6）：验收配置变化与命中共享路径的未归属文件不再使它回落
@@ -262,7 +287,8 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     affectedIds = level === 'module'
       ? [...input.definedIds.filter(id => levelInScope!.has(id) && AUTOMATED_RE.test(id)), ...scenarioCases]
       : scenarioCases;
-    totalIds = [...changedIds, ...affectedIds, ...mainPathIds];
+    // 只跑本提案用例（§2.118.3）：P = C；A 与 MP 照常算出并输出，但不并入 P、不执行
+    totalIds = config.proposalOnly ? [...changedIds] : [...changedIds, ...affectedIds, ...mainPathIds];
   }
   const total = idSet(totalIds);
 
@@ -288,11 +314,17 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     }
   }
 
-  const mainPathBlock = problems.length > 0 ? 'main_path_invalid' as const
-    : mainPathIds.length > config.mainPathMax ? 'main_path_over_limit' as const : null;
+  // 只跑本提案用例时不做主链路判定（§2.118.3）：问题仍列在 layers.main_path.problems
+  const mainPathOnly = config.proposalOnly ? null
+    : problems.length > 0 ? 'main_path_invalid' as const
+      : mainPathIds.length > config.mainPathMax ? 'main_path_over_limit' as const : null;
+  // 集合为空（§2.118.4）：按提案集合 P 判定（不按 checkpoint 的执行集合）；扩大到全量时不适用
+  const mainPathBlock = mainPathOnly ?? (level !== 'full' && total.count === 0 ? 'layered_set_empty' as const : null);
 
   return {
     layers: {
+      tier: config.tier,
+      proposal_only: config.proposalOnly,
       changed: idSet(changedIds),
       affected: { ...idSet(affectedIds), scenarios },
       main_path: { ...idSet(mainPathIds), limit: config.mainPathMax, problems, flaky_ids: [] },
@@ -312,10 +344,15 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     narrowed: level !== 'full',
     commandModules,
     mainPathBlock,
+    declarationNotExpanded,
   };
 }
 
 export const LAYERED_LEVEL_LABEL = '提案级（分层）/ proposal (layered)';
+export const LAYERED_LITE_LEVEL_LABEL = '提案级（简易）/ proposal (lite)';
+/** 验收报告「级别 / Level」的取值（§2.118.9）：完整档不变，简易档为「提案级（简易）」。 */
+export const layeredLevelLabel = (layers: Pick<VerifyLayersData, 'tier'>): string =>
+  (layers.tier === 'lite' ? LAYERED_LITE_LEVEL_LABEL : LAYERED_LEVEL_LABEL);
 export const LAYERED_NOT_RELEASE_NOTE = '提案级通过不等于可以发布；发布前须有该提交的发布级全量结论 / A proposal-level pass does not mean the product can be released; a release-level full run for this commit is required before release';
 
 /** 验收报告「验收范围 / Verification Scope」小节（§2.109.13）；不含命令输出。 */
@@ -329,8 +366,26 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
   md += `| 合计（提案集合）/ Total | ${layers.total.count} |\n`;
   md += `| 本次执行集合 / Execution | ${layers.execution.count} |\n\n`;
   const scenarios = layers.affected.scenarios.map(s => `${s.id}（${s.sources.join('、')}）`).join('、');
+  // layered-lite-tier（§2.118.9）：档位与「只跑本提案用例」只在简易档下写出——完整档的报告正文不变
+  if (layers.tier === 'lite') {
+    md += `- 档位 / Tier：简易档 / lite\n`;
+    // 配置、提案集合的扩大级别与本次执行范围分别说明（评审 code-r1 F5、code-r2 F5）：配置值照实写出；
+    // 提案集合扩大到全量、且本次执行集合就是整个提案集合时，才说全部用例都已执行；
+    // 切片 checkpoint 的执行集合小于提案集合时，按本次执行集合的清单说明本轮范围。
+    const executedAll = layers.execution.count >= layers.total.count;
+    const proposalOnlyNote = !layers.proposal_only ? '否 / no'
+      : layers.expansion.level !== 'full'
+        ? '是 / yes（受影响用例与主链路用例未执行 / affected and main-path cases were not run）'
+        : executedAll
+          ? '是 / yes（本次已扩大到全量，全部用例都已执行 / expanded to full this time: every case was run）'
+          : `是 / yes（提案集合已扩大到全量；本次只执行其中 ${layers.execution.count} 条：${layers.execution.ids.join('、') || '无 / none'}，其余用例本次未执行 / the proposal set was expanded to full, but only the listed cases were run this time）`;
+    md += `- 只跑本提案用例 / Proposal cases only：${proposalOnlyNote}\n`;
+  }
   md += `- 受影响场景 / Affected scenarios：${scenarios || '无 / none'}\n`;
   md += `- 声明状态 / Declaration：\`${layers.declaration.status}\`${layers.declaration.detail ? ` — ${cell(layers.declaration.detail)}` : ''}\n`;
+  if (layers.tier === 'lite' && layers.declaration.status !== 'usable' && layers.declaration.status !== 'none' && layers.expansion.level === 'none') {
+    md += '  - 简易档：声明不可用，本次没有按它扩大范围，只按本提案用例、已识别场景与 delta 触及场景验收 / lite tier: the declaration is unusable and the scope was not widened\n';
+  }
   md += `- 扩大级别 / Expansion：\`${layers.expansion.level}\`\n`;
   for (const reason of layers.expansion.reasons) md += `  - \`${reason.code}\`：${cell(reason.detail)}\n`;
   md += `- 集合外结果行数 / Results outside the set：${layers.outside_result_count}\n\n`;
@@ -349,6 +404,13 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
     md += '### 主链路小节结构错误 / Main Path Section Invalid\n\n- Reason: `main_path_invalid`；本次未执行任何预跑命令 / no pre-run command was executed\n';
     for (const p of layers.main_path.problems) md += `- ${p.file}：\`${p.code}\`${p.id ? `（${p.id}）` : ''}\n`;
     md += '\n';
+  } else if (gateReason === 'layered_set_empty') {
+    md += '### 验收集合为空 / Verification Set Empty\n\n- Reason: `layered_set_empty`；本次未执行任何预跑命令 / no pre-run command was executed\n';
+    md += `- 本提案用例 / Changed：${layers.changed.count}；受影响用例 / Affected：${layers.affected.count}${layers.proposal_only ? '（未并入 / not included）' : ''}；主链路用例 / Main path：${layers.main_path.count}${layers.proposal_only ? '（未并入 / not included）' : ''}\n`;
+    md += '- 没有任何用例会验收这次改动。补救办法 / How to fix：\n';
+    md += '  - 为本次改动补充或修改测试用例（经规格 delta）/ add or modify test cases for this change (through a spec delta)；\n';
+    md += '  - 或在提案「受影响场景」段声明受波及的场景 / or declare the affected scenarios in the proposal\'s "Affected Scenarios" section；\n';
+    md += '  - 确实要执行全部用例时声明 `shared_change: true` / declare `shared_change: true` to run every case.\n\n';
   } else if (gateReason === 'main_path_over_limit') {
     md += '### 主链路超过上限 / Main Path Over Limit\n\n- Reason: `main_path_over_limit`；本次未执行任何预跑命令 / no pre-run command was executed\n';
     md += `- 上限 / limit：${layers.main_path.limit}；实际 / actual：${layers.main_path.count}\n\n`;
@@ -364,5 +426,28 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
     md += '- 主链路用例不得依赖复跑通过：修复该用例，或把它移出主链路 / main path cases must not rely on reruns: fix the case or remove it from the main path\n\n';
   }
   md += `> ${LAYERED_NOT_RELEASE_NOTE}\n\n`;
+  // layered-lite-tier（§2.118.8）：全量回归提醒（verify 已回填时才写）
+  if (layers.release_debt !== undefined) {
+    md += '## 全量回归提醒 / Full Regression Reminder\n\n';
+    for (const line of releaseDebtReportLines(layers)) md += `- ${line}\n`;
+    md += '- 全量回归用 `openlogos verify --release`；本提醒不改变门禁结论 / run `openlogos verify --release` for full regression; this reminder does not change the gate\n\n';
+  }
   return md;
+}
+
+/** 验收报告中全量回归提醒的各行（双语，不依赖 locale；§2.118.8）。 */
+function releaseDebtReportLines(layers: VerifyLayersData): string[] {
+  const debt = layers.release_debt;
+  if (!debt) return [`无法计算 / unavailable：\`${layers.release_debt_reason ?? 'ancestry_unavailable'}\``];
+  const lines: string[] = [];
+  lines.push(`代码线 / code line：\`${debt.head.slice(0, 7)}\`；平台 / platform：\`${debt.platform}\``);
+  lines.push(debt.release_commit
+    ? `依据的发布级提交 / release-level basis：\`${debt.release_commit.slice(0, 7)}\`（${debt.release_run_id ?? ''}）`
+    : '当前代码线在本平台尚无发布级通过记录 / no release-level pass on this code line for this platform yet');
+  lines.push(debt.count > 0
+    ? `尚未被发布级验收覆盖的提案 / proposals not yet covered：${debt.count} — ${debt.slugs.join('、')}`
+    : '当前代码线上的提案都已被发布级验收覆盖 / every proposal on this code line is covered by a release-level pass');
+  if (debt.unconfirmed.length > 0) lines.push(`其中无法确认当时业务工作区是否干净 / working tree state unconfirmed：${debt.unconfirmed.join('、')}`);
+  if (debt.unattributed.length > 0) lines.push(`验收提交不在当前代码线上 / not on this code line：${debt.unattributed.join('、')}`);
+  return lines;
 }

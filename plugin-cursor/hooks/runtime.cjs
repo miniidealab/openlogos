@@ -1031,6 +1031,19 @@ const SCOPE_CATEGORY_TEXT = {
     user: '该命令会开启分层验收（提案级验收将只执行本提案、受影响与主链路用例），需要您确认后执行',
     agent: '该命令开启分层验收',
   },
+  // layered-lite-tier（功能规格 §2.118.10）：类别仍是 layered-enable，提示按命令中独立的 --lite / --proposal-only 参数区分
+  'layered-enable:lite': {
+    compound: '分层验收开关命令必须单独执行：一次调用只能包含一条 openlogos layered enable 或 openlogos layered disable',
+    deny: '分层验收开关需要用户在宿主界面批准：该命令会开启分层验收的简易档（提案级验收将只执行本提案、已识别受影响场景与主链路用例；受影响场景声明缺失或无效时不再扩大范围，全量回归须在发布前用 openlogos verify --release 完成）。',
+    user: '该命令会开启分层验收的简易档（提案级验收将只执行本提案、已识别受影响场景与主链路用例；受影响场景声明缺失或无效时不再扩大范围，全量回归须在发布前用 openlogos verify --release 完成），需要您确认后执行',
+    agent: '该命令开启分层验收的简易档',
+  },
+  'layered-enable:lite-proposal-only': {
+    compound: '分层验收开关命令必须单独执行：一次调用只能包含一条 openlogos layered enable 或 openlogos layered disable',
+    deny: '分层验收开关需要用户在宿主界面批准：该命令会开启分层验收的简易档并只跑本提案用例（提案级验收将只执行本提案用例，不含受影响场景与主链路用例，全量回归须在发布前用 openlogos verify --release 完成）。',
+    user: '该命令会开启分层验收的简易档并只跑本提案用例（提案级验收将只执行本提案用例，不含受影响场景与主链路用例，全量回归须在发布前用 openlogos verify --release 完成），需要您确认后执行',
+    agent: '该命令开启分层验收的简易档并只跑本提案用例',
+  },
   'layered-disable': {
     compound: '分层验收开关命令必须单独执行：一次调用只能包含一条 openlogos layered enable 或 openlogos layered disable',
     deny: '分层验收开关需要用户在宿主界面批准：该命令会关闭分层验收（提案级验收将恢复为项目原有的验收范围）。',
@@ -1056,7 +1069,12 @@ function scopeChangeVerdict(trimmed, askPolicy) {
   if (!trimmed.includes('openlogos')) return null;
   const { kind, category } = classifyScopeCommand(trimmed);
   if (kind === 'none') return null;
-  const text = SCOPE_CATEGORY_TEXT[category] ?? SCOPE_CATEGORY_TEXT.scope;
+  let textKey = category;
+  if (category === 'layered-enable') {
+    const words = trimmed.split(/\s+/);
+    if (words.includes('--lite')) textKey = words.includes('--proposal-only') ? 'layered-enable:lite-proposal-only' : 'layered-enable:lite';
+  }
+  const text = SCOPE_CATEGORY_TEXT[textKey] ?? SCOPE_CATEGORY_TEXT.scope;
   if (kind === 'compound') {
     return {
       decision: 'deny',

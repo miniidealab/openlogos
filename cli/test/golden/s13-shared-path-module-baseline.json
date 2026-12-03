@@ -66,7 +66,9 @@
         }
       ]
     },
-    "outside_result_count": 0
+    "outside_result_count": 0,
+    "tier": "full",
+    "proposal_only": false
   },
   "scope": {
     "mode": "module",
