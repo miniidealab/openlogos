@@ -122,7 +122,9 @@ Commands:
                        OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS): --include <glob> [--exclude <glob>] [--format json]
   layered <sub>      Layered verification: status (read-only self-check: effective config, main path sections,
                        whether the last proposal-level verify was narrowed, readiness list) / enable / disable
-                       (only write verify.layered.enabled; need host approval when run by an AI agent): [--format json]
+                       (only write verify.layered.enabled and the tier; need host approval when run by an AI agent):
+                       enable [--lite [--proposal-only]] (--lite = lite tier; --proposal-only = only the cases of
+                       the proposal) [--format json]
   history <sub>      Verification history of verify / smoke runs (read-only): list [--kind verify|smoke] [--slug <s>]
                        [--result pass|fail|aborted] [--module <id>] [--level proposal|release]
                        [--commit <sha>] [--limit <n>] / show <run_id>
