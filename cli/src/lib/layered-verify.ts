@@ -28,6 +28,8 @@ export type LayeredExpansionCode =
   | 'declaration_missing' | 'declaration_invalid' | 'assessment_unknown' | 'scenario_unknown'
   | 'module_scope_unavailable';
 export type LayeredScenarioSource = 'declared' | 'delta' | 'shared_path';
+/** 提案起点不可用的原因（§2.96.6 的四种失败）。 */
+export type LayeredBaseRefCode = 'not_git_repository' | 'base_ref_missing' | 'base_ref_unreachable' | 'diff_failed';
 
 /**
  * 共享路径与验收配置改动的处理明细（功能规格 §2.114.2、§2.114.4、§2.114.7）。
@@ -56,6 +58,11 @@ export interface VerifyLayersData {
   total: LayeredIdSet;
   execution: LayeredIdSet;
   declaration: { status: AffectedDeclarationStatus | 'none'; detail: string | null };
+  /**
+   * layered-decl-fail-and-flow-timeline（§2.120.2）：提案起点不可用的原因。只在有活跃提案且起点不可用时出现；
+   * 声明 `shared_change: true` 时同样给出，但不判失败。
+   */
+  base_ref?: { code: LayeredBaseRefCode; detail: string };
   /** `modules` 只在按模块、且分层口径的模块范围与 data.scope 自身结果不同时出现（§2.114.7）。 */
   expansion: { level: LayeredExpansionLevel; modules?: string[]; reasons: Array<{ code: LayeredExpansionCode; detail: string }> };
   /** 可选：本次共享路径与验收配置改动的处理明细（shared-path-declared-coverage）。 */
@@ -81,7 +88,7 @@ export interface LayeredPlan {
    */
   commandModules: string[] | null;
   /**
-   * 执行预跑命令之前的门禁原因（§2.109.10 第 1 条），按优先级取第一个：「受影响场景」声明不可用
+   * 执行预跑命令之前的门禁原因（§2.109.10 第 1 条），按优先级取第一个：提案起点不可用（§2.120.2）→「受影响场景」声明不可用
    * （layered-decl-fail-and-flow-timeline，§2.120.1）→ 主链路小节结构错误 → 主链路超过上限 →
    * 提案集合为空（layered-lite-tier，§2.118.4：未扩大到全量且 P 为空，完整档与简易档都适用）；都没有时为 null。
    * 只跑本提案用例时不判定主链路两项（§2.118.3）。字段沿用原名，各原因走同一个出口。
@@ -90,7 +97,8 @@ export interface LayeredPlan {
 }
 
 /** 分层验收的执行前原因（§2.109.10 第 1 条），按优先级排列。 */
-export type LayeredPreRunBlock = 'layered_declaration_unusable' | 'main_path_invalid' | 'main_path_over_limit' | 'layered_set_empty';
+export type LayeredPreRunBlock =
+  | 'layered_base_ref_unavailable' | 'layered_declaration_unusable' | 'main_path_invalid' | 'main_path_over_limit' | 'layered_set_empty';
 
 export interface LayeredPlanInput {
   root: string;
@@ -152,14 +160,15 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   const mainPathIds = mainPathRead.ids.filter(id => defined.has(id));
   const problems = mainPathRead.problems.map(p => ({ file: p.file, id: p.id, code: p.code }));
 
-  // —— 第 1 级：全量（只剩没有活跃提案、提案起点不可用、提案声明要求全量三类）
+  // —— 第 1 级：全量（只剩没有活跃提案、提案声明要求全量两类）。提案起点不可用不再扩大（§2.120.2），记为 base_ref
   const sharedDetail: LayeredSharedPathsData = { covered: [], uncovered: [], unusable_declarations: [] };
   const sharedScenarioIds = new Set<string>();
   const byScenarioNumber = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1)) || a.localeCompare(b);
   const base = resolveProposalChangedFiles(root, input.git);
+  let baseRef: { code: LayeredBaseRefCode; detail: string } | null = null;
   const hasProposal = base.ok || base.code !== 'no_active_change';
   if (!hasProposal) reasons.push({ code: 'no_active_change', detail: '没有活跃提案' });
-  else if (!base.ok) reasons.push({ code: 'base_ref_unavailable', detail: `${base.code}：${base.detail}` });
+  else if (!base.ok) baseRef = { code: base.code as LayeredBaseRefCode, detail: base.detail };
   else {
     // 共享路径与验收配置改动不再扩大到全量（§2.114.2、§2.114.4）：逐个改动文件判断有没有覆盖。
     const entries = config.sharedPathEntries.map(entry => ({ ...entry, re: globToRegExp(entry.path) }));
@@ -232,6 +241,8 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   if (declaration && declaration.status === 'invalid') declarationDetail = declaration.problems.join('；');
   else if (declaration && declaration.status === 'scenario_unknown') declarationDetail = `不存在的场景：${declaration.unknownScenarioIds.join('、')}`;
   const declarationUnusable = !fullByLevelOne && declaration !== null && declaration.status !== 'usable';
+  // 提案起点不可用判失败（§2.120.2）：同样只在未因第 1 级扩大到全量时判定
+  const baseRefUnavailable = !fullByLevelOne && baseRef !== null;
   const level: LayeredExpansionLevel = fullByLevelOne ? 'full' : 'none';
 
   // —— 集合
@@ -264,13 +275,14 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     }
   }
 
-  // 执行前原因（§2.109.10 第 1 条）：声明不可用 → 主链路结构 → 主链路超限 → 集合为空。
+  // 执行前原因（§2.109.10 第 1 条、§2.120.4）：起点不可用 → 声明不可用 → 主链路结构 → 主链路超限 → 集合为空。
   // 只跑本提案用例时不做主链路判定（§2.118.3）：问题仍列在 layers.main_path.problems
   const mainPathOnly = config.proposalOnly ? null
     : problems.length > 0 ? 'main_path_invalid' as const
       : mainPathIds.length > config.mainPathMax ? 'main_path_over_limit' as const : null;
   // 集合为空（§2.118.4）：按提案集合 P 判定（不按 checkpoint 的执行集合）；扩大到全量时不适用
-  const mainPathBlock = (declarationUnusable ? 'layered_declaration_unusable' as const : null)
+  const mainPathBlock = (baseRefUnavailable ? 'layered_base_ref_unavailable' as const : null)
+    ?? (declarationUnusable ? 'layered_declaration_unusable' as const : null)
     ?? mainPathOnly ?? (level !== 'full' && total.count === 0 ? 'layered_set_empty' as const : null);
 
   return {
@@ -283,6 +295,7 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
       total,
       execution: { count: total.count, ids: [...total.ids] },
       declaration: { status: declaration ? declaration.status : 'none', detail: declarationDetail },
+      ...(baseRef ? { base_ref: baseRef } : {}),
       expansion: { level, reasons },
       ...(sharedDetail.covered.length + sharedDetail.uncovered.length + sharedDetail.unusable_declarations.length > 0 ? { shared_paths: sharedDetail } : {}),
       outside_result_count: 0,
@@ -317,6 +330,23 @@ function renderDeclarationUnusableSection(layers: VerifyLayersData): string {
         ? '逐个评估后改为 `assessment: assessed` / assess each scenario and set `assessment: assessed`'
         : '删除或更正不存在的场景编号 / remove or correct the scenario ids that do not exist';
   md += `- 修正办法 / How to fix：${fix}；说不清波及范围时声明 \`shared_change: true\` / declare \`shared_change: true\` when you cannot tell what is affected。修正后重新验收 / then verify again.\n\n`;
+  return md;
+}
+
+/** 「提案起点不可用」小节（§2.120.2）：起点原因与按原因给出的处理办法。 */
+function renderBaseRefUnavailableSection(layers: VerifyLayersData): string {
+  const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const baseRef = layers.base_ref;
+  let md = '### 提案起点不可用 / Proposal Base Unavailable\n\n';
+  md += '- Reason: `layered_base_ref_unavailable`；本次未执行任何预跑命令 / no pre-run command was executed\n';
+  if (baseRef) md += `- 起点原因 / Base ref：\`${baseRef.code}\` — ${cell(baseRef.detail)}\n`;
+  const code = baseRef?.code;
+  const fix = code === 'diff_failed'
+    ? '重新验收；持续失败时检查本地仓库状态 / verify again; if it keeps failing, check the local repository'
+    : code === 'base_ref_unreachable'
+      ? '先取回该提交（如 `git fetch`），验收本身不从远端取回对象 / fetch the base commit first (e.g. `git fetch`); verification never fetches from a remote'
+      : '本提案无法分层验收：关闭分层验收（`openlogos layered disable`，按宿主审批规则执行）后再验收，或在提案「受影响场景」段声明 `shared_change: true` / this proposal cannot be verified in layers: turn layered verification off (`openlogos layered disable`, under the host\'s approval rules) and verify again, or declare `shared_change: true` in the proposal\'s "Affected Scenarios" section';
+  md += `- 处理办法 / How to fix：${fix}\n\n`;
   return md;
 }
 
@@ -361,7 +391,11 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
     for (const item of sp.unusable_declarations) md += `- 不可用的覆盖声明 / unusable declaration：\`${cell(item.path)}\` → ${item.scenario}（\`${item.reason}\`）\n`;
     md += '\n';
   }
-  if (gateReason === 'layered_declaration_unusable') {
+  if (gateReason === 'layered_base_ref_unavailable') {
+    md += renderBaseRefUnavailableSection(layers);
+    // 声明同样不可用时一并列出，修正起点后不必再验收一次才看到（§2.120.4）
+    if (layers.declaration.status !== 'usable' && layers.declaration.status !== 'none') md += renderDeclarationUnusableSection(layers);
+  } else if (gateReason === 'layered_declaration_unusable') {
     md += renderDeclarationUnusableSection(layers);
   } else if (gateReason === 'main_path_invalid') {
     md += '### 主链路小节结构错误 / Main Path Section Invalid\n\n- Reason: `main_path_invalid`；本次未执行任何预跑命令 / no pre-run command was executed\n';

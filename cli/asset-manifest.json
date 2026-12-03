@@ -47,7 +47,7 @@
   "templates": [
     {
       "path": "dist/i18n.js",
-      "sha256": "e9917044d1640d4d079a3e11dad09d6d1d14735c9adad54cda39195f02e2e122"
+      "sha256": "ed8f7779de362303a5b11ff82ee51a89fb18665b3ebcce8856558e45c6169707"
     }
   ],
   "schemas": [
@@ -114,5 +114,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "61d735b8f9a0cf92b58576116384d53b48fb229adffe3ac222ae33c30d70ad40"
+  "payloadHash": "525d7302b1467846564fb20a282886ae41a630db92155cab3d1ffbfe15f1aaff"
 }

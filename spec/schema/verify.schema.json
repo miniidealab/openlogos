@@ -146,6 +146,13 @@
             "detail": { "type": ["string", "null"] }
           }
         },
+        "base_ref": {
+          "type": "object", "required": ["code", "detail"], "additionalProperties": true,
+          "properties": {
+            "code": { "enum": ["not_git_repository", "base_ref_missing", "base_ref_unreachable", "diff_failed"] },
+            "detail": { "type": "string" }
+          }
+        },
         "expansion": {
           "type": "object", "required": ["level", "reasons"], "additionalProperties": true,
           "properties": {

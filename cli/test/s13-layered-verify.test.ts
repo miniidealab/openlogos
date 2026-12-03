@@ -19,7 +19,7 @@ import { buildTestChangeSet } from '../src/lib/test-change-set.js';
 import { verify as runVerifyInProcess } from '../src/commands/verify.js';
 import {
   ALL_DEFAULT, P_DEFAULT, RESULTS, SLUG,
-  createLv, declarationYaml, destroyLv, lvEnv, mainPathSection, normalizeRun, observeDisabledFixture, put, readCalls, runVerify,
+  createLv, declarationYaml, destroyLv, lvEnv, mainPathSection, normalizeRun, observeDisabledFixture, readCalls, runVerify,
   setDeclaration, setScript, table,
 } from './golden/s13-layered-fixture.mjs';
 
@@ -309,18 +309,19 @@ describe('S13 分层验收 — 扩大规则', () => {
     expect(s02?.sources).toContain('declared');
   });
 
-  it('UT-S13-232: 提案起点不可用', () => {
+  it('UT-S13-232: 提案起点不可用判失败', () => {
     const arms: Array<[Record<string, unknown>, string]> = [
       [{ guard: 'no-base' }, 'base_ref_missing'],
       [{ guard: 'bad-base' }, 'base_ref_unreachable'],
       [{ git: false }, 'not_git_repository'],
     ];
-    for (const [opts, detail] of arms) {
+    for (const [opts, code] of arms) {
       const run = verify(lv(opts));
-      expect(run.data.layers.expansion.level, detail).toBe('full');
-      const reason = run.data.layers.expansion.reasons.find((r: any) => r.code === 'base_ref_unavailable');
-      expect(reason?.detail, detail).toContain(detail);
-      expect(run.data.gate.result, detail).toBe('PASS');
+      expect(run.data.gate, code).toEqual({ result: 'FAIL', reason: 'layered_base_ref_unavailable' });
+      expect(run.data.layers.base_ref.code, code).toBe(code);
+      expect(run.data.layers.base_ref.detail, code).toBeTruthy();
+      expect(run.data.layers.expansion, code).toEqual({ level: 'none', reasons: [] });
+      expect(run.calls, code).toHaveLength(0);
     }
   });
 

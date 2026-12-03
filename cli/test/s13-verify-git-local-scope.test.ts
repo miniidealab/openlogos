@@ -21,7 +21,7 @@ import {
 import { createScopeProject, runVerify as runMsVerify } from './golden/s13-module-scope-fixture.mjs';
 import { editConfig, msProposal } from './golden/s13-shared-config-fixture.mjs';
 import {
-  ALL_DEFAULT, P_DEFAULT, createLv, declarationSection, declarationYaml, destroyLv, lvEnv, put, runVerify as runLvVerify, table,
+  P_DEFAULT, createLv, declarationSection, declarationYaml, destroyLv, lvEnv, put, runVerify as runLvVerify, setDeclaration, table,
 } from './golden/s13-layered-fixture.mjs';
 import {
   cleanupScratch, installGitRecorder, lvWithRemote, makeContentMissing, makeRemoteOnlyCommit, msWithRemote, objectSnapshot,
@@ -63,7 +63,6 @@ function msPlain(): string {
 
 const labels = (run: { calls: any[] }): string[] => run.calls.map(c => c.label as string).sort();
 const executedOf = (run: { calls: any[] }): string[] => Array.from(new Set(run.calls.flatMap(c => c.executed as string[]))).sort();
-const expansionReason = (data: any, code: string) => data.layers.expansion.reasons.find((r: any) => r.code === code);
 const inject = (patterns: string[]) => ({ [TEST_TIMEOUT_INJECT_ENV]: JSON.stringify(patterns) });
 const hasCall = (calls: Array<{ args: string }>, prefix: string) => calls.some(c => c.args.startsWith(prefix));
 
@@ -81,18 +80,17 @@ describe('S13 验收期间的 git 调用只读本地 — 缺对象时不连接�
     expect(run.data.gate.result).toBe('PASS');
   });
 
-  it('UT-S13-310: 分层验收：缺文件内容时不连接远端并扩大到全量', () => {
+  it('UT-S13-310: 分层验收：缺文件内容时不连接远端，判起点不可用', () => {
     const { f, remote, baseRef } = lv();
     const { snapshot } = makeContentMissing(f.root, remote, baseRef, 'src/core.ts');
     const run = runLvVerify(CLI, f);
     expect(remoteHits(remote)).toBe(0);
     expect(objectSnapshot(f.root)).toEqual(snapshot);
-    expect(run.data.layers.expansion.level).toBe('full');
-    const reason = expansionReason(run.data, 'base_ref_unavailable');
-    expect(reason).toBeDefined();
-    expect(reason.detail).toContain(GIT_LOCAL_OBJECT_MISSING_NOTE);
-    expect(executedOf(run)).toEqual(ALL_DEFAULT);
-    expect(run.data.gate.result).toBe('PASS');
+    // layered-decl-fail-and-flow-timeline（§2.120.2）：不再扩大到全量，执行前判 FAIL
+    expect(run.data.gate.reason).toBe('layered_base_ref_unavailable');
+    expect(run.data.layers.base_ref.code).toBe('diff_failed');
+    expect(run.data.layers.base_ref.detail).toContain(GIT_LOCAL_OBJECT_MISSING_NOTE);
+    expect(run.calls).toHaveLength(0);
   });
 
   it('UT-S13-311: 缺起点提交对象时不连接远端，判为起点不可达且不执行差异计算', () => {
@@ -117,10 +115,9 @@ describe('S13 验收期间的 git 调用只读本地 — 缺对象时不连接�
     const rb = runLvVerify(CLI, b.f, { env: recB.env() });
     expect(remoteHits(b.remote)).toBe(0);
     expect(objectSnapshot(b.f.root)).toEqual(madeB.snapshot);
-    expect(rb.data.layers.expansion.level).toBe('full');
-    const reason = expansionReason(rb.data, 'base_ref_unavailable');
-    expect(reason.detail).toContain('base_ref_unreachable');
-    expect(reason.detail).not.toContain('diff_failed');
+    expect(rb.data.gate.reason).toBe('layered_base_ref_unavailable');
+    expect(rb.data.layers.base_ref.code).toBe('base_ref_unreachable');
+    expect(rb.calls).toHaveLength(0);
     const callsB = readGitCalls(recB);
     expect(hasCall(callsB, `cat-file -e ${madeB.commit}`)).toBe(true);
     expect(hasCall(callsB, 'diff')).toBe(false);
@@ -175,7 +172,7 @@ describe('S13 验收期间的 git 调用只读本地 — 缺对象时不连接�
     const rb = runLvVerify(CLI, b.f, { env: { ...simulate, GIT_TRACE: traceB } });
     expect(remoteHits(b.remote)).toBe(0);
     expect(objectSnapshot(b.f.root)).toEqual(madeB.snapshot);
-    expect(expansionReason(rb.data, 'base_ref_unavailable').detail).toContain('base_ref_unreachable');
+    expect(rb.data.layers.base_ref.code).toBe('base_ref_unreachable');
     fetchSeen.lv = sawFetch(traceB);
 
     // 是否出现过被启动又被拒绝的 fetch 子进程：只记录，不作为失败依据，也不作为通过依据
@@ -204,15 +201,14 @@ describe('S13 验收期间的 git 调用只读本地 — 时限', () => {
       expect(run.data.gate.result, name).toBe('PASS');
       if (name.startsWith('①')) expect(hasCall(readGitCalls(rec), 'diff'), name).toBe(false);
     }
-    for (const pattern of ['cat-file -e', 'diff --name-status']) {
+    // 分层：两臂都判起点不可用（layered-decl-fail-and-flow-timeline，§2.120.2）
+    for (const [pattern, code] of [['cat-file -e', 'base_ref_unreachable'], ['diff --name-status', 'diff_failed']]) {
       const f = createLv({ buildTestChangeSet });
       lvs.push(f);
       const run = runLvVerify(CLI, f, { env: inject([pattern]) });
-      expect(run.data.layers.expansion.level, pattern).toBe('full');
-      const reason = expansionReason(run.data, 'base_ref_unavailable');
-      expect(reason, pattern).toBeDefined();
-      expect(reason.detail, pattern).toContain('超时');
-      expect(run.data.gate.result, pattern).toBe('PASS');
+      expect(run.data.gate.reason, pattern).toBe('layered_base_ref_unavailable');
+      expect(run.data.layers.base_ref.code, pattern).toBe(code);
+      expect(run.data.layers.base_ref.detail, pattern).toContain('超时');
     }
   });
 
@@ -278,9 +274,11 @@ describe('S13 验收期间的 git 调用只读本地 — 时限', () => {
 });
 
 describe('S13 验收期间的 git 调用只读本地 — 门禁与对象齐全', () => {
-  it('UT-S13-315: 回落之后门禁按实际结果判定', () => {
+  it('UT-S13-315: 起点不可用但声明全量时，门禁按实际结果判定', () => {
+    // layered-decl-fail-and-flow-timeline（§2.120.3）：未声明全量时同一夹具判起点不可用（见 UT-S13-310）
+    const shared = declarationYaml({ shared: 'true' });
     const run = (script?: Record<string, unknown>) => {
-      const { f, remote, baseRef } = lv(script ? { script } : {});
+      const { f, remote, baseRef } = lv(script ? { script, declaration: shared } : { declaration: shared });
       makeContentMissing(f.root, remote, baseRef, 'src/core.ts');
       return runLvVerify(CLI, f);
     };
@@ -298,10 +296,12 @@ describe('S13 验收期间的 git 调用只读本地 — 门禁与对象齐全',
     const c = run({ cases: { 'UT-S03-02': 'fail', 'UT-S03-01': ['fail', 'pass'] } });
     expect(c.data.gate.result).toBe('FAIL');
     expect(c.data.gate.reason).toBe('main_path_flaky');
-    // 三臂的扩大原因相同
+    // 三臂的扩大原因相同：声明全量；起点原因照常给出但不判失败
     for (const r of [a, b, c]) {
       expect(r.data.layers.expansion.level).toBe('full');
-      expect(expansionReason(r.data, 'base_ref_unavailable').detail).toContain('diff_failed');
+      expect(r.data.layers.expansion.reasons.map((x: any) => x.code)).toEqual(['shared_change_declared']);
+      expect(r.data.layers.base_ref.code).toBe('diff_failed');
+      expect(r.data.gate.reason).not.toBe('layered_base_ref_unavailable');
     }
   });
 
@@ -344,7 +344,7 @@ describe('S13 验收期间的 git 调用只读本地 — 场景测试', () => {
     }
   });
 
-  it('ST-S13-58: 分层项目：对象齐全时照常收窄，缺对象后扩大并如实判定', () => {
+  it('ST-S13-58: 分层项目：对象齐全时照常收窄，缺对象后判提案起点不可用，声明全量后如实判定', () => {
     // 提案集合之外的 UT-S03-02 实际会失败，没有其他门禁原因
     const { f, remote, baseRef } = lv({ script: { cases: { 'UT-S03-02': 'fail' } } });
     // ① 对象齐全
@@ -353,15 +353,23 @@ describe('S13 验收期间的 git 调用只读本地 — 场景测试', () => {
     expect(first.data.layers.expansion.level).toBe('none');
     expect(executedOf(first)).not.toContain('UT-S03-02');
     const hitsFirst = remoteHits(remote);
-    // ② 制造 +缺内容 后再次执行
+    // ② 制造 +缺内容 后再次执行：执行前判起点不可用
     makeContentMissing(f.root, remote, baseRef, 'src/core.ts');
     const second = runLvVerify(CLI, f);
-    expect(second.data.layers.expansion.level).toBe('full');
-    expect(executedOf(second)).toContain('UT-S03-02');
+    expect(second.data.gate.reason).toBe('layered_base_ref_unavailable');
+    expect(second.data.layers.base_ref.code).toBe('diff_failed');
+    expect(second.calls).toHaveLength(0);
     expect(second.status).toBe(1);
-    expect(second.data.gate.reason).toBe('failed_cases');
-    expect(second.report).toContain('base_ref_unavailable');
-    // ③ 两次的远端接入记录都为空
+    expect(second.report).toContain('提案起点不可用');
+    // ③ 声明 shared_change: true 后扩大到全量，UT-S03-02 被执行并失败
+    setDeclaration(f, declarationYaml({ shared: 'true' }));
+    const third = runLvVerify(CLI, f);
+    expect(third.data.layers.expansion.level).toBe('full');
+    expect(third.data.layers.expansion.reasons.map((x: any) => x.code)).toEqual(['shared_change_declared']);
+    expect(executedOf(third)).toContain('UT-S03-02');
+    expect(third.status).toBe(1);
+    expect(third.data.gate.reason).toBe('failed_cases');
+    // ④ 三次的远端接入记录都为空
     expect(hitsFirst).toBe(0);
     expect(remoteHits(remote)).toBe(0);
   });

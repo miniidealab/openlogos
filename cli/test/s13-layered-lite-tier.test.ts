@@ -186,18 +186,19 @@ describe('S13 分层验收简易档 — 扩大规则', () => {
     }
   });
 
-  it('UT-S13-405: 简易档、提案起点不可用：仍为全量', () => {
-    // ① 对照：起点可读且缺声明时只执行选中的用例
-    const ok = verify(lv({ layered: LITE, declaration: null }));
+  it('UT-S13-405: 简易档、提案起点不可用：判失败', () => {
+    const usable = declarationYaml({ scenarios: [] });
+    // ① 对照：起点可读时只执行选中的用例
+    const ok = verify(lv({ layered: LITE, declaration: usable }));
     expect(executedOf(ok)).toEqual(LITE_NO_DECL);
-    // ②③ 同一项目：缺 baseRef、baseRef 本地不存在
-    for (const guard of ['no-base', 'bad-base']) {
-      const run = verify(lv({ layered: LITE, declaration: null, guard }));
+    expect(ok.data.gate.result).toBe('PASS');
+    // ②③ 缺 baseRef、baseRef 本地不存在：执行前判 FAIL（layered-decl-fail-and-flow-timeline，§2.120.2）
+    for (const [guard, code] of [['no-base', 'base_ref_missing'], ['bad-base', 'base_ref_unreachable']]) {
+      const run = verify(lv({ layered: LITE, declaration: usable, guard }));
       expect(run.data.layers.tier, guard).toBe('lite');
-      expect(run.data.layers.expansion.level, guard).toBe('full');
-      expect(reasonCodes(run.data), guard).toContain('base_ref_unavailable');
-      expect(executedOf(run), guard).toEqual(ALL_DEFAULT);
-      expect(warningCodes(run.data), guard).not.toContain('layered_declaration_not_expanded');
+      expect(run.data.gate.reason, guard).toBe('layered_base_ref_unavailable');
+      expect(run.data.layers.base_ref.code, guard).toBe(code);
+      expect(run.calls, guard).toHaveLength(0);
     }
   });
 

@@ -223,17 +223,19 @@ describe('S13 共享路径的覆盖声明 — 命中判定', () => {
     expect(runC.data.layers.shared_paths).toBeUndefined();
   });
 
-  it('UT-S13-379: 起点不可用与没有活跃提案仍然全量，不输出覆盖明细', () => {
+  it('UT-S13-379: 起点不可用判失败、没有活跃提案仍然全量，都不输出覆盖明细', () => {
     const paths = [{ path: 'infra/**', covered_by: ['S08'] }];
+    // ① 起点不可用：执行前判 FAIL（layered-decl-fail-and-flow-timeline，§2.120.2）
     const a = verify(sc(paths, { guard: 'no-base', changes: { 'infra/router.toml': 'a = 1\n' } }));
-    expect(a.data.layers.expansion.level).toBe('full');
-    expect(a.data.layers.expansion.reasons.map((r: any) => r.code)).toContain('base_ref_unavailable');
-    expect(executedOf(a)).toEqual(ALL_SC);
+    expect(a.data.gate.reason).toBe('layered_base_ref_unavailable');
+    expect(a.data.layers.base_ref.code).toBe('base_ref_missing');
+    expect(a.calls).toHaveLength(0);
     expect(a.data.layers.shared_paths).toBeUndefined();
     const f = sc(paths);
     rmSync(join(f.root, 'logos/.openlogos-guard'));
     put(f.root, 'infra/router.toml', 'a = 1\n');
     const b = verify(f);
+    expect(b.data.layers.expansion.level).toBe('full');
     expect(b.data.layers.expansion.reasons.map((r: any) => r.code)).toEqual(['no_active_change']);
     expect(executedOf(b)).toEqual(ALL_SC);
     expect(b.data.layers.shared_paths).toBeUndefined();
@@ -296,16 +298,16 @@ describe('S13 共享路径的覆盖声明 — 命中判定', () => {
     expect(bad.status).toBe(1);
   });
 
-  it('UT-S13-394: git 调用失败的位置决定结果：取不到改动清单时全量，只读不到配置旧内容时列入警告', () => {
+  it('UT-S13-394: git 调用失败的位置决定结果：取不到改动清单时判起点不可用，只读不到配置旧内容时列入警告', () => {
     const describeOnly = (root: string) => editConfig(root, (cfg: any) => { cfg.description = 'changed after baseRef'; });
     const inject = (pattern: string) => ({ [TEST_TIMEOUT_INJECT_ENV]: JSON.stringify([pattern]) });
     // ① 收集改动文件的调用超时
     const a = sc(undefined);
     describeOnly(a.root);
     const runA = verify(a, { env: inject('diff --name-status') });
-    expect(runA.data.layers.expansion.level).toBe('full');
-    expect(runA.data.layers.expansion.reasons.map((r: any) => r.code)).toContain('base_ref_unavailable');
-    expect(executedOf(runA)).toEqual(ALL_SC);
+    expect(runA.data.gate.reason).toBe('layered_base_ref_unavailable');
+    expect(runA.data.layers.base_ref.code).toBe('diff_failed');
+    expect(runA.calls).toHaveLength(0);
     expect(runA.data.layers.shared_paths).toBeUndefined();
     // ② 只让读取 baseRef 中 logos.config.json 内容的调用超时
     const detail = `${CONFIG}（提案起点中的内容读取失败）`;

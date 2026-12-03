@@ -65,21 +65,18 @@ const debtOf = (f: Lv): any => {
 };
 
 describe('S13 全量回归提醒 — 档位与非 git 项目', () => {
-  it('UT-S13-406: 简易档、不是 git 仓库：仍为全量', () => {
+  it('UT-S13-406: 简易档、不是 git 仓库：判起点不可用', () => {
     const f = lv({ layered: LITE_PO, git: false });
     const run = verify(f);
     const l = run.data.layers;
     expect(l.tier).toBe('lite');
     expect(l.proposal_only).toBe(true);
-    expect(l.expansion.level).toBe('full');
-    const reason = l.expansion.reasons.find((r: any) => r.code === 'base_ref_unavailable');
-    expect(reason).toBeDefined();
-    expect(reason.detail).toContain('not_git_repository');
-    expect(executedOf(run)).toEqual(ALL_DEFAULT);
+    // layered-decl-fail-and-flow-timeline（§2.120.2）：执行前判 FAIL，不再扩大到全量
+    expect(run.data.gate).toEqual({ result: 'FAIL', reason: 'layered_base_ref_unavailable' });
+    expect(l.base_ref.code).toBe('not_git_repository');
+    expect(run.calls).toHaveLength(0);
     expect(l.release_debt).toBeNull();
     expect(l.release_debt_reason).toBe('not_git_repository');
-    // 门禁按执行结果判定，不受提醒影响
-    expect(run.data.gate).toEqual({ result: 'PASS', reason: null });
   });
 
   it('UT-S13-430: status 的档位字段与上一次验收的档位', () => {

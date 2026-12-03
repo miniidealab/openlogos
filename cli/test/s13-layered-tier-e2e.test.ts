@@ -23,7 +23,6 @@ vi.setConfig({ testTimeout: 300_000 });
 const SLUG = 'lite-demo';
 const S01_ALL = ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04'];
 const SELECTED = [...S01_ALL, 'UT-S03-01'];
-const ALL = [...S01_ALL, 'UT-S02-01', 'UT-S02-02', 'UT-S03-01', 'UT-S03-02', 'UT-S04-02'].sort();
 
 type Lv = ReturnType<typeof createLv>;
 const made: Lv[] = [];
@@ -44,8 +43,6 @@ function run(f: Lv, args: string[]) {
 const verify = (f: Lv) => runVerify(CLI, f);
 const config = (f: Lv): Record<string, any> => JSON.parse(readFileSync(join(f.root, CONFIG), 'utf8'));
 const executedOf = (r: { calls: any[] }): string[] => Array.from(new Set(r.calls.flatMap(c => c.executed as string[]))).sort();
-const warningCodes = (data: any): string[] => (data.warnings ?? []).map((w: any) => w.code);
-const reasonCodes = (data: any): string[] => data.layers.expansion.reasons.map((r: any) => r.code);
 
 /** 把 `openlogos change` 的脚手架填成可通过 change-lint 的提案，并删去「受影响场景」段（缺段）。 */
 function fillProposal(dir: string): void {
@@ -188,20 +185,21 @@ describe('S13 分层验收简易档 — 场景测试', () => {
     expect(st.data.last_run.summary.tier).toBe('lite');
   });
 
-  it('ST-S13-82: 端到端：同一项目，起点可读时收窄、起点不可用时全量', () => {
+  it('ST-S13-82: 端到端：同一项目，起点不可用时判失败、恢复起点后收窄', () => {
+    // ST-S13-81 第 ④ 步之后的项目：已补回「受影响场景」段
     const f = liteProject();
+    restoreDeclaration(f);
     const guardPath = join(f.root, 'logos/.openlogos-guard');
     const guard = JSON.parse(readFileSync(guardPath, 'utf8'));
     expect(typeof guard.baseRef).toBe('string');
-    // ① 起点不可用：全量
+    // ① 起点不可用：执行前判 FAIL，入口没有被调用
     const { baseRef, ...withoutBase } = guard;
     writeFileSync(guardPath, JSON.stringify(withoutBase, null, 2));
-    const full = verify(f);
-    expect(full.data.layers.tier).toBe('lite');
-    expect(full.data.layers.expansion.level).toBe('full');
-    expect(reasonCodes(full.data)).toContain('base_ref_unavailable');
-    expect(executedOf(full)).toEqual(ALL);
-    expect(warningCodes(full.data)).not.toContain('layered_declaration_not_expanded');
+    const blocked = verify(f);
+    expect(blocked.data.layers.tier).toBe('lite');
+    expect(blocked.data.gate.reason).toBe('layered_base_ref_unavailable');
+    expect(blocked.data.layers.base_ref.code).toBe('base_ref_missing');
+    expect(blocked.calls).toHaveLength(0);
     // ② 恢复起点：只执行选中的用例
     writeFileSync(guardPath, JSON.stringify({ ...withoutBase, baseRef }, null, 2));
     const narrowed = verify(f);

@@ -19,11 +19,13 @@ import { readProposalRunRecord } from './verification-history.js';
 const VERIFY_FAIL_MARKER = 'VERIFY_FAIL';
 
 /**
- * verify-precheck-not-loop-iter（功能规格 §2.117.3）：活跃提案的 Gate FAIL 原因属于这四种时不计入修复迭代——
+ * verify-precheck-not-loop-iter（功能规格 §2.117.3）：活跃提案的 Gate FAIL 原因属于以下几种时不计入修复迭代——
  * 环境预检拒绝与用例分层错误要靠准备环境、声明要求或改标用例解决，修复 Agent 改代码消除不了。
  */
 export const LOOP_EXEMPT_REASONS: ReadonlySet<string> = new Set([
   'verify_requirements_invalid', 'acceptance_requirement_undeclared', 'verify_env_not_ready', 'case_tier_mismatch',
+  // layered-decl-fail-and-flow-timeline（§2.120.4）：提案起点不可用不是代码问题，不计入修复迭代
+  'layered_base_ref_unavailable',
 ]);
 
 /**

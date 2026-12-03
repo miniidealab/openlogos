@@ -2855,6 +2855,12 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   } else if (gate.reason === 'release_commit_changed') {
     console.log('\n❌ Gate 3.5: FAIL (release_commit_changed)');
     console.log(`  HEAD at finish: ${data.release?.head_at_finish ?? 'unreadable'}; working tree ${data.release?.worktree_clean ? 'clean' : 'dirty'}`);
+  } else if (gate.reason === 'layered_base_ref_unavailable') {
+    // layered-decl-fail-and-flow-timeline（§2.120.2）：提案起点不可用，执行前判 FAIL（不计入修复迭代）
+    console.log('\n❌ Gate 3.5: FAIL (layered_base_ref_unavailable)');
+    const baseRef = data.layers?.base_ref;
+    if (baseRef) console.log(`  base_ref: ${baseRef.code} — ${baseRef.detail}`);
+    console.log(`  ${t(locale, 'verify.layeredBaseRefUnavailableHint')}`);
   } else if (gate.reason === 'layered_declaration_unusable') {
     // layered-decl-fail-and-flow-timeline（§2.120.1）：「受影响场景」声明不可用，执行前判 FAIL
     console.log('\n❌ Gate 3.5: FAIL (layered_declaration_unusable)');

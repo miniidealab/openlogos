@@ -383,11 +383,14 @@ describe('S13 共享验收配置按字段判断 — 按模块限定范围', () =
     expect(rc.data.scope.mode).toBe('fallback-full');
     expect(rc.data.scope.fallback_reason.code).toBe('base_ref_missing');
     expect(rc.data.layers).toBeUndefined();
-    // ④ 分层：guard 没有 baseRef 且工作区项目 YAML 有重复顶层键 → base_ref_unavailable，没有 shared_path_changed
+    // ④ 分层：guard 没有 baseRef 且工作区项目 YAML 有重复顶层键 → 起点不可用判失败（layered-decl-fail-and-flow-timeline），
+    //    原因为空，没有 shared_path_changed
     const f = lv({ guard: 'no-base' });
     appendYaml(f.root, DUP_KEY);
     const rd = lvVerify(f);
-    expect(reasonCodes(rd.data)).toContain('base_ref_unavailable');
+    expect(rd.data.gate.reason).toBe('layered_base_ref_unavailable');
+    expect(rd.data.layers.base_ref.code).toBe('base_ref_missing');
+    expect(reasonCodes(rd.data)).toEqual([]);
     expect(reasonCodes(rd.data)).not.toContain('shared_path_changed');
     for (const text of [JSON.stringify(sa), JSON.stringify(sb), JSON.stringify(rc.data.scope), JSON.stringify(rd.data.layers)]) {
       expect(text).not.toContain('shared_config_changed');
