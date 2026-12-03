@@ -6,7 +6,8 @@
  *
  * 场景测试执行真实的 `openlogos sync`、`openlogos layered`、`openlogos change`、`openlogos merge` 与 `openlogos verify`
  * （构建后的 cli/dist/index.js）。提案经真实的 change 建立、填写后删去「受影响场景」段（缺段，change-lint 只警告），
- * 再经真实的 merge 写出 SPEC_MERGED——夹具到不了 verify 即判用例失败。测试入口是夹具自带的记录型小程序。
+ * 再经真实的 merge 写出 SPEC_MERGED——夹具到不了 verify 即判用例失败。缺段时验收判失败（layered-decl-fail-and-flow-timeline），
+ * 需要正常验收的步骤先补回该段。测试入口是夹具自带的记录型小程序。
  * 结果由全局 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl（scenario_id=S13）。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildTestChangeSet } from '../src/lib/test-change-set.js';
-import { commitAll, createLv, destroyLv, lvEnv, put, runVerify, table } from './golden/s13-layered-fixture.mjs';
+import { commitAll, createLv, declarationSection, declarationYaml, destroyLv, lvEnv, put, runVerify, table } from './golden/s13-layered-fixture.mjs';
 import { CLI, CONFIG, JSON_FMT, cli, createLp, record, writeHistory } from './layered-switch-fixture.js';
 
 vi.setConfig({ testTimeout: 300_000 });
@@ -79,6 +80,14 @@ function fillProposal(dir: string): void {
  * ST-S13-81 的前两步：已同步、没有提案、分层未开启的项目 → 经开关命令开启简易档并提交 →
  * 经真实的 change / merge 建立声明缺段的活跃提案（新增 UT-S01-04），提案期间修改一个源码文件。
  */
+/** 在 proposal.md 的「变更概述」之前补回「受影响场景」段（layered-decl-fail-and-flow-timeline：缺段的提案验收判失败）。 */
+function restoreDeclaration(f: Lv, scenarios: string[] = []): void {
+  const path = join(f.proposalDir!, 'proposal.md');
+  const p = readFileSync(path, 'utf8');
+  if (!p.includes('## 变更概述') || p.includes('## 受影响场景')) throw new Error('夹具：提案不是缺段状态');
+  writeFileSync(path, p.replace('## 变更概述', `${declarationSection(declarationYaml({ scenarios }))}\n## 变更概述`));
+}
+
 function liteProject(): Lv {
   const f = createLv({ buildTestChangeSet, guard: 'none', layered: null, config: { aiTool: 'claude-code' } });
   made.push(f);
@@ -149,20 +158,28 @@ describe('S13 分层验收简易档 — 验收历史的档位', () => {
 });
 
 describe('S13 分层验收简易档 — 场景测试', () => {
-  it('ST-S13-81: 端到端：开启简易档 → 声明缺失的提案只执行选中的用例', () => {
+  it('ST-S13-81: 端到端：开启简易档 → 声明缺失的提案判失败 → 补声明后只执行选中的用例', () => {
     const f = liteProject();
+    // ③ 声明缺段：执行前判 FAIL，入口没有被调用
+    const blocked = verify(f);
+    expect(blocked.data.gate, blocked.stderr).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
+    expect(blocked.data.layers.declaration.status).toBe('missing');
+    expect(blocked.calls).toHaveLength(0);
+    expect(blocked.report).toContain('受影响场景声明不可用');
+
+    // ④ 补回声明（assessed、scenarios: []）后只执行选中的用例
+    restoreDeclaration(f);
     const v = verify(f);
     expect(v.data.gate, v.stderr).toEqual({ result: 'PASS', reason: null });
     expect(v.status).toBe(0);
     expect(v.data.layers.tier).toBe('lite');
-    expect(v.data.layers.declaration.status).toBe('missing');
     expect(v.data.layers.expansion.level).toBe('none');
     expect(v.data.layers.changed.ids).toEqual(['UT-S01-04']);
     expect(v.calls[0].eligible).toEqual(SELECTED);
     expect(executedOf(v)).toEqual(SELECTED);
     for (const id of ['UT-S02-01', 'UT-S02-02']) expect(executedOf(v)).not.toContain(id);
-    expect(warningCodes(v.data)).toContain('layered_declaration_not_expanded');
 
+    // ⑤ 自检
     const st = run(f, ['layered', 'status', ...JSON_FMT]);
     expect(st.status, st.stderr).toBe(0);
     expect(st.data.config).toMatchObject({ enabled: true, tier: 'lite', proposal_only: false });
@@ -193,7 +210,9 @@ describe('S13 分层验收简易档 — 场景测试', () => {
   });
 
   it('ST-S13-83: 端到端：只跑本提案用例', () => {
+    // ST-S13-81 第 ④ 步之后的项目：已补回「受影响场景」段
     const f = liteProject();
+    restoreDeclaration(f);
     expect(verify(f).data.gate.result).toBe('PASS');
     const on = run(f, ['layered', 'enable', '--lite', '--proposal-only', ...JSON_FMT]);
     expect(on.status, on.stderr).toBe(0);

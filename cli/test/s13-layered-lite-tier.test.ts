@@ -27,12 +27,11 @@ vi.setConfig({ testTimeout: 180_000 });
 const CLI = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'dist', 'index.js');
 const LITE = { enabled: true, tier: 'lite' };
 const LITE_PO = { enabled: true, tier: 'lite', proposal_only: true };
-/** 简易档、声明不可用且未扩大时的集合：本提案用例 ∪ delta 触及的 S01 ∪ 主链路。 */
+/** 没有声明场景（或声明不可用时照常算出）的集合：本提案用例 ∪ delta 触及的 S01 ∪ 主链路。 */
 const LITE_NO_DECL = ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S03-01'];
 const S03_BAD_MAIN = { 'core-S03-test-cases.md': table(['UT-S03-01', 'UT-S03-02']) + mainPathSection(['UT-S03-01', 'UT-S03-99']) };
 const S03_TWO_MAIN = { 'core-S03-test-cases.md': table(['UT-S03-01', 'UT-S03-02']) + mainPathSection(['UT-S03-01', 'UT-S03-02']) };
 const S03_NO_MAIN = { 'core-S03-test-cases.md': table(['UT-S03-01', 'UT-S03-02']) };
-const NOT_EXPANDED_CODES = ['declaration_missing', 'declaration_invalid', 'assessment_unknown', 'scenario_unknown', 'module_scope_unavailable'];
 
 type Lv = ReturnType<typeof createLv>;
 const made: Lv[] = [];
@@ -123,15 +122,15 @@ describe('S13 分层验收简易档 — 档位字段', () => {
 });
 
 describe('S13 分层验收简易档 — 扩大规则', () => {
-  it('UT-S13-401: 完整档行为不变：声明不可用仍扩大', () => {
+  it('UT-S13-401: 完整档与简易档对声明不可用的结论相同', () => {
     for (const layered of [{ enabled: true }, { enabled: true, tier: 'full' }]) {
       const run = verify(lv({ layered, declaration: null }));
       const name = JSON.stringify(layered);
       expect(run.data.layers.tier, name).toBe('full');
       expect(run.data.layers.proposal_only, name).toBe(false);
-      expect(run.data.layers.expansion.level, name).toBe('full');
-      expect(reasonCodes(run.data), name).toEqual(expect.arrayContaining(['declaration_missing', 'module_scope_unavailable']));
-      expect(executedOf(run), name).toEqual(ALL_DEFAULT);
+      expect(run.data.gate.reason, name).toBe('layered_declaration_unusable');
+      expect(run.data.layers.expansion, name).toEqual({ level: 'none', reasons: [] });
+      expect(run.calls, name).toHaveLength(0);
       expect(warningCodes(run.data), name).not.toContain('layered_declaration_not_expanded');
     }
   });
@@ -155,40 +154,35 @@ describe('S13 分层验收简易档 — 扩大规则', () => {
     expect(full.data.layers.total.ids).toEqual(l.total.ids);
   });
 
-  it('UT-S13-403: 简易档、声明缺失：不扩大并给出警告', () => {
-    // P 之外的 UT-S02-01 实际会失败：未被执行，门禁仍 PASS
+  it('UT-S13-403: 简易档、声明缺失：判失败', () => {
+    // P 之外的 UT-S02-01 实际会失败：入口没有被启动，结论只取决于声明
     const run = verify(lv({ layered: LITE, declaration: null, script: { cases: { 'UT-S02-01': 'fail' } } }));
     const l = run.data.layers;
     expect(l.declaration.status).toBe('missing');
+    expect(run.data.gate).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
     expect(l.expansion).toEqual({ level: 'none', reasons: [] });
+    // 集合照常算出
     expect(l.total.ids).toEqual(LITE_NO_DECL);
-    expect(run.calls).toHaveLength(1);
-    expect(run.calls[0].eligible).toEqual(LITE_NO_DECL);
-    expect(executedOf(run)).toEqual(LITE_NO_DECL);
-    for (const id of ['UT-S02-01', 'UT-S02-02', 'UT-S03-02', 'UT-S04-02']) expect(executedOf(run)).not.toContain(id);
-    const warning = warningOf(run.data, 'layered_declaration_not_expanded');
-    expect(warning).toBeDefined();
-    expect(warning.declaration_status).toBe('missing');
-    expect(run.data.gate).toEqual({ result: 'PASS', reason: null });
-    expect(run.status).toBe(0);
+    expect(run.calls).toHaveLength(0);
+    expect(warningCodes(run.data)).not.toContain('layered_declaration_not_expanded');
+    expect(run.status).toBe(1);
   });
 
-  it('UT-S13-404: 简易档、声明未填写、无法评估、引用不存在的场景：都不扩大，已识别场景照常计入', () => {
-    const arms: Array<[string, string, string, string[]]> = [
-      ['未填写', declarationYaml({ assessment: 'pending', scenarios: [] }), 'invalid', LITE_NO_DECL],
-      ['无法评估', declarationYaml({ assessment: 'unknown', scenarios: ['S02'] }), 'unknown', P_DEFAULT],
-      ['不存在的场景', declarationYaml({ scenarios: ['S02', 'S99'] }), 'scenario_unknown', P_DEFAULT],
+  it('UT-S13-404: 简易档、声明未填写、无法评估、引用不存在的场景：都判失败，已识别场景照常列出', () => {
+    const arms: Array<[string, string, string, boolean]> = [
+      ['未填写', declarationYaml({ assessment: 'pending', scenarios: [] }), 'invalid', false],
+      ['无法评估', declarationYaml({ assessment: 'unknown', scenarios: ['S02'] }), 'unknown', true],
+      ['不存在的场景', declarationYaml({ scenarios: ['S02', 'S99'] }), 'scenario_unknown', true],
     ];
-    for (const [name, declaration, status, total] of arms) {
+    for (const [name, declaration, status, listsS02] of arms) {
       const run = verify(lv({ layered: LITE, declaration }));
       const l = run.data.layers;
-      expect(l.expansion.level, name).toBe('none');
-      for (const code of NOT_EXPANDED_CODES) expect(reasonCodes(run.data), name).not.toContain(code);
+      expect(run.data.gate.reason, name).toBe('layered_declaration_unusable');
+      expect(l.expansion, name).toEqual({ level: 'none', reasons: [] });
       expect(l.declaration.status, name).toBe(status);
-      expect(warningOf(run.data, 'layered_declaration_not_expanded')?.declaration_status, name).toBe(status);
-      expect(l.total.ids, name).toEqual(total);
-      expect(executedOf(run), name).toEqual(total);
-      if (total === P_DEFAULT) expect(scenariosOf(run.data).S02, name).toContain('declared');
+      expect(run.calls, name).toHaveLength(0);
+      if (listsS02) expect(scenariosOf(run.data).S02, name).toContain('declared');
+      expect(warningCodes(run.data), name).not.toContain('layered_declaration_not_expanded');
     }
   });
 
@@ -347,7 +341,9 @@ describe('S13 分层验收简易档 — 只跑本提案用例', () => {
 
 describe('S13 分层验收简易档 — 切片 checkpoint', () => {
   it('UT-S13-422: 切片 checkpoint 的基线部分按简易档计算', () => {
-    const lite = verify(ls('baseline', { layered: LITE, declaration: null }));
+    // 声明可用（assessed、scenarios: []）：基线部分为 delta 触及的 S01 与主链路（layered-decl-fail-and-flow-timeline 修改）
+    const usable = declarationYaml({ scenarios: [] });
+    const lite = verify(ls('baseline', { layered: LITE, declaration: usable }));
     expect(lite.data.verify_mode).toBe('slice-checkpoint');
     expect(lite.data.attempted_slice_id).toBe('slice-a');
     expect(lite.data.layers.expansion.level).toBe('none');
@@ -357,12 +353,11 @@ describe('S13 分层验收简易档 — 切片 checkpoint', () => {
     expect(lite.calls[0].eligible).toEqual(LITE_NO_DECL);
     expect(executedOf(lite)).toEqual(LITE_NO_DECL);
     for (const id of ['UT-S02-01', 'UT-S02-02']) expect(executedOf(lite)).not.toContain(id);
-    expect(warningCodes(lite.data)).toContain('layered_declaration_not_expanded');
 
-    // 同一夹具改用完整档：扩大到全量，基线部分为全部非本提案用例
-    const full = verify(ls('baseline', { layered: { enabled: true }, declaration: null }));
-    expect(full.data.layers.expansion.level).toBe('full');
-    expect(full.data.layers.execution.ids).toEqual([...ALL_DEFAULT].sort());
+    // 同一夹具改用完整档：结论相同（两个档位的集合一致，§2.120.6）
+    const full = verify(ls('baseline', { layered: { enabled: true }, declaration: usable }));
+    expect(full.data.layers.expansion.level).toBe('none');
+    expect(full.data.layers.execution.ids).toEqual(LITE_NO_DECL);
     expect(full.data.pending_test_ids).toEqual(['UT-S01-05']);
   });
 

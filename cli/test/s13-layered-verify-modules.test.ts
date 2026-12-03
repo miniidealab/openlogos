@@ -1,5 +1,5 @@
 /**
- * layered-verification 切片 2：分层验收与按模块限定范围（§2.96）并存——按模块级扩大、命令组选择、
+ * layered-verification 切片 2：分层验收与按模块限定范围（§2.96）并存——声明不可用判失败（不再按模块扩大）、命令组选择、
  * 共享标志独立采信、已识别场景保留、环境预检针对本次实际执行的命令组（多模块夹具 LV-mod）。
  * 用例 ID 与 logos/resources/test/core-S13-test-cases.md「S13 分层验收测试」严格对齐：UT-S13-236、237、270、271、272。
  * 测试结果由全局 OpenLogos reporter（vitest.config.ts 注册）写入 logos/resources/verify/test-results.jsonl。
@@ -32,15 +32,14 @@ const runners = (run: { calls: any[] }): string[] => run.calls.map(c => c.runner
 const reasonCodes = (data: any): string[] => data.layers.expansion.reasons.map((r: any) => r.code);
 
 describe('S13 分层验收 — 与按模块限定范围并存', () => {
-  it('UT-S13-236: 按模块级扩大', () => {
+  it('UT-S13-236: 不再按模块扩大', () => {
+    // layered-decl-fail-and-flow-timeline（§2.120.1）：声明缺失在执行前判 FAIL，不再扩大到按模块
     const run = verify(lvMod({ declaration: null }));
-    expect(run.data.layers.expansion.level).toBe('module');
-    expect(reasonCodes(run.data)).toEqual(['declaration_missing']);
-    expect(run.data.layers.affected.ids).toEqual(BACKEND);
-    expect(run.data.layers.changed.ids).toEqual(['UT-S05-03']);
-    expect(run.data.layers.main_path.ids).toEqual(['UT-S03-01']);
-    expect(run.data.layers.total.ids).toEqual(['UT-S03-01', ...BACKEND].sort());
-    expect(run.data.gate.result).toBe('PASS');
+    expect(run.data.gate).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
+    expect(run.data.layers.expansion.level).toBe('none');
+    expect(run.data.layers.expansion).not.toHaveProperty('modules');
+    expect(reasonCodes(run.data)).not.toContain('declaration_missing');
+    expect(run.calls).toHaveLength(0);
   });
 
   it('UT-S13-237: 与模块范围并存时的命令组', () => {
@@ -57,14 +56,11 @@ describe('S13 分层验收 — 与按模块限定范围并存', () => {
     expect(a.data.scope).toMatchObject({ mode: 'module', modules: ['backend'], fallback_reason: null });
     expect(a.data.summary.defined_count).toBe(4);
     expect(a.data.gate.result).toBe('PASS');
-    // ② 按模块扩大：范围 M 的 backend 命令组 + 主链路所属的 core 命令组
+    // ② 声明缺失：执行前判 FAIL，三个命令组都未被执行，data.scope 照旧输出
     const b = verify(lvMod({ declaration: null }));
-    expect(b.data.layers.expansion.level).toBe('module');
-    expect(runners(b)).toEqual(['core', 'backend']);
-    expect(b.calls.map(c => c.modules)).toEqual(['core', 'backend']);
-    expect(runners(b)).not.toContain('web');
+    expect(b.data.gate).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
+    expect(b.calls).toHaveLength(0);
     expect(b.data.scope).toMatchObject({ mode: 'module', modules: ['backend'] });
-    expect(b.data.gate.result).toBe('PASS');
   });
 
   it('UT-S13-270: 共享标志独立于评估状态被采信', () => {
@@ -84,33 +80,28 @@ describe('S13 分层验收 — 与按模块限定范围并存', () => {
     }
   });
 
-  it('UT-S13-271: 按模块扩大时保留已识别场景与 delta 触及场景', () => {
+  it('UT-S13-271: 声明不可用时判失败，已识别场景与 delta 触及场景照常列出', () => {
     const base = verify(lvMod({ declaration: declarationYaml({ scenarios: ['S07'] }) }));
     expect(base.data.layers.expansion.level).toBe('none');
     expect(base.data.layers.total.ids).toEqual(['UT-S03-01', 'UT-S05-01', 'UT-S05-02', 'UT-S05-03', 'UT-S07-01', 'UT-S07-02']);
     expect(runners(base)).toEqual(['core', 'backend', 'web']);
     const arms: Array<[string, string, string]> = [
       ['S07+S99', declarationYaml({ scenarios: ['S07', 'S99'] }), 'scenario_unknown'],
-      ['unknown+S07', declarationYaml({ assessment: 'unknown', scenarios: ['S07'] }), 'assessment_unknown'],
+      ['unknown+S07', declarationYaml({ assessment: 'unknown', scenarios: ['S07'] }), 'unknown'],
     ];
-    for (const [name, declaration, code] of arms) {
+    for (const [name, declaration, status] of arms) {
       const run = verify(lvMod({ declaration }));
-      expect(run.data.layers.expansion.level, name).toBe('module');
-      expect(reasonCodes(run.data), name).toEqual([code]);
-      const total: string[] = run.data.layers.total.ids;
-      for (const id of base.data.layers.total.ids) expect(total, `${name} ${id}`).toContain(id);
-      for (const id of [...BACKEND, 'UT-S07-01', 'UT-S07-02', 'UT-S03-01']) expect(total, `${name} ${id}`).toContain(id);
-      expect(total, name).not.toContain('UT-S01-01');
-      expect(runners(run), name).toContain('web');
-      expect(runners(run), name).toEqual(['core', 'backend', 'web']);
+      expect(run.data.gate, name).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
+      expect(run.data.layers.declaration.status, name).toBe(status);
       expect(run.data.layers.affected.scenarios, name).toEqual([{ id: 'S05', sources: ['delta'] }, { id: 'S07', sources: ['declared'] }]);
-      expect(run.data.gate.result, name).toBe('PASS');
+      expect(run.data.layers.total.ids, name).toEqual(base.data.layers.total.ids);
+      expect(run.calls, name).toHaveLength(0);
     }
   });
 
   it('UT-S13-272: 环境预检针对本次实际执行的命令组', () => {
     const f = lvMod({
-      declaration: null,
+      declaration: declarationYaml({ scenarios: ['S05'] }),
       verify: { modules: { core: { requirements: { env: ['LV_CORE_TOKEN'] } }, web: { requirements: { env: ['LV_WEB_TOKEN'] } } } },
     });
     const blocked = verify(f);

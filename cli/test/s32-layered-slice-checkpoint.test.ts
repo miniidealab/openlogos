@@ -199,20 +199,26 @@ describe('S32 分层开启时的切片 checkpoint', () => {
     expect(checkpoints(g).at(-1).result).toBe('PASS');
   });
 
-  it('UT-S32-125: 按模块扩大的 baseline checkpoint 保留模块外已识别场景', () => {
-    const f = ls('baseline', { mod: true, declaration: declarationYaml({ scenarios: ['S07', 'S99'] }) });
+  it('UT-S32-125: 多模块 baseline checkpoint 不再按模块扩大：声明不可用判失败，声明可用时保留模块外已识别场景', () => {
+    // ① 声明引用不存在的场景：执行前判 FAIL（layered-decl-fail-and-flow-timeline，§2.120.1），任何入口都没有被调用
+    const bad = verify(ls('baseline', { mod: true, declaration: declarationYaml({ scenarios: ['S07', 'S99'] }) }));
+    expect(bad.data.gate, JSON.stringify(bad.data).slice(0, 900) + bad.stderr.slice(0, 300)).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
+    expect(bad.data.layers.declaration.status).toBe('scenario_unknown');
+    expect(bad.calls).toHaveLength(0);
+
+    // ② 声明可用：不扩大；模块范围之外已识别的 web-S07 照常在基线部分
+    const f = ls('baseline', { mod: true, declaration: declarationYaml({ scenarios: ['S07'] }) });
     const run = verify(f);
-    expect(run.data.layers, JSON.stringify(run.data).slice(0, 900) + run.stderr.slice(0, 300)).toBeDefined();
-    expect(run.data.layers.expansion.level).toBe('module');
-    expect(run.data.layers.expansion.reasons.map((r: any) => r.code)).toEqual(['scenario_unknown']);
+    expect(run.data.layers.expansion).toEqual({ level: 'none', reasons: [] });
     const execution: string[] = run.data.layers.execution.ids;
     const web = run.calls.find(c => c.runner === 'web');
     for (const id of ['UT-S07-01', 'UT-S07-02']) {
       expect(web.eligible, id).toContain(id);
       expect(execution, id).toContain(id);
     }
-    // backend 模块的基线用例、主链路用例与本片 owned 都在；pending 的本提案用例不在
-    for (const id of ['UT-S05-01', 'UT-S05-02', 'UT-S06-01', 'UT-S03-01', 'UT-S05-03']) expect(execution, id).toContain(id);
+    // delta 触及的 backend-S05 的基线用例、主链路用例与本片 owned 都在；backend 其他场景（S06）与 pending 的本提案用例不在
+    for (const id of ['UT-S05-01', 'UT-S05-02', 'UT-S03-01', 'UT-S05-03']) expect(execution, id).toContain(id);
+    expect(execution).not.toContain('UT-S06-01');
     expect(execution).not.toContain('UT-S05-04');
     expect(run.data.pending_test_ids).toEqual(['UT-S05-04']);
     expect(run.data.eligible_test_ids).toEqual(execution);
@@ -221,7 +227,7 @@ describe('S32 分层开启时的切片 checkpoint', () => {
     for (const call of run.calls) expect(call.slice_scope, call.runner).toBe('baseline');
     expect(run.data.gate.result).toBe('PASS');
 
-    // 扩大到全量（code-r1 F2）：声明 shared_change: true 时，模块范围之外的 web 基线同样进入清单并被执行；pending 仍不进入
+    // ③ 扩大到全量（code-r1 F2）：声明 shared_change: true 时，模块范围之外的 web 基线同样进入清单并被执行；pending 仍不进入
     const shared = declarationYaml({ shared: 'true', scenarios: [] });
     const g = ls('baseline', { mod: true, declaration: shared });
     const full = verify(g);

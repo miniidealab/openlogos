@@ -9,7 +9,7 @@
     },
     {
       "path": "skills/change-writer/SKILL.md",
-      "sha256": "969fcbbe947ad5ded8129142203bf7740473244685399bae6f4a7f9a8c38c3f8"
+      "sha256": "19d07314c43c6aacbb4d5bbd26f5e4fbe9f2cd2b3f8abb2c488aa39fae2f753d"
     },
     {
       "path": "skills/change-writer/SKILL.en.md",
@@ -47,7 +47,7 @@
   "templates": [
     {
       "path": "dist/i18n.js",
-      "sha256": "a315396eee952ef1a6ea65237f7149bba7150d4fb78c42a793ef8dfa6c07f92c"
+      "sha256": "e9917044d1640d4d079a3e11dad09d6d1d14735c9adad54cda39195f02e2e122"
     }
   ],
   "schemas": [
@@ -114,5 +114,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "e798674f0ac503fea68ed49ef434345e95d04e00c51f88c1fb51028688c443ed"
+  "payloadHash": "61d735b8f9a0cf92b58576116384d53b48fb229adffe3ac222ae33c30d70ad40"
 }

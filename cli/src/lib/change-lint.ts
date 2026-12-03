@@ -2224,13 +2224,14 @@ function runChangeLintChecks(root: string, proposalDir: string, slug: string): C
 
   // L12：proposal「受影响场景」段（§2.109.4）——可用性判定与 verify 同源（parseAffectedDeclaration）。
   // 缺段只警告；未填写（pending）、结构非法、理由为空、编号重复、场景不存在报违规；unknown 通过并提示。
+  // §2.120.5：两条警告提示分层开启时提案级验收将判 FAIL（change-lint 不读取分层开关）。
   const affected = parseAffectedDeclaration(proposalContent, knownScenarioIds(root, proposalDir));
   const layeredWarnings: ChangeLintWarning[] = [];
   const AFFECTED_FIX_HINT = '在「受影响场景」段的 YAML 中：assessment 写 assessed（已逐个评估）或 unknown（无法评估，不猜测）；shared_change 写布尔值；scenarios 每项写已存在的场景编号 id 与非空 reason，编号不重复';
   if (affected.status === 'missing') {
     layeredWarnings.push({
       code: 'affected_scenarios_missing',
-      message: `${relProposal}：缺少「受影响场景」段；分层验收开启时验收范围会按「评估不可用」扩大`,
+      message: `${relProposal}：缺少「受影响场景」段；分层验收开启时，提案级验收将判 FAIL（layered_declaration_unusable）`,
       fix_hint: '按 openlogos change 脚手架在「变更概述」之前补回「## 受影响场景」段（fenced YAML：schema、assessment、shared_change、scenarios）',
     });
   } else if (affected.status === 'invalid') {
@@ -2252,8 +2253,8 @@ function runChangeLintChecks(root: string, proposalDir: string, slug: string): C
   } else if (affected.status === 'unknown') {
     layeredWarnings.push({
       code: 'affected_scenarios_unknown',
-      message: `${relProposal}：受影响场景声明为「无法评估」（assessment: unknown）；分层验收开启时验收范围会扩大`,
-      fix_hint: '能够评估时改为 assessment: assessed 并列出受影响场景；确实无法判断时保持 unknown',
+      message: `${relProposal}：受影响场景声明为「无法评估」（assessment: unknown）；分层验收开启时，提案级验收将判 FAIL。请逐个评估后改为 assessed，说不清波及范围时声明 shared_change: true`,
+      fix_hint: '逐个评估后改为 assessment: assessed 并列出受影响场景；说不清波及范围时声明 shared_change: true（执行全部用例）',
     });
   }
 

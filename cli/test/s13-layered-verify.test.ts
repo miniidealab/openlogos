@@ -65,14 +65,9 @@ function history(f: Lv, args: string[] = []) {
   return { status: r.status, stderr: r.stderr ?? '', data: line ? JSON.parse(line).data : null };
 }
 
-/** 各扩大情形（UT-S13-226～233 的代表臂），供 UT-S13-234 复用。共享路径改动自 shared-path-declared-coverage 起不再扩大。 */
+/** 两种扩大情形（UT-S13-226、UT-S13-233 的代表臂），供 UT-S13-234 复用。提案缺陷自 layered-decl-fail-and-flow-timeline 起判失败、不再扩大。 */
 const EXPANSION_ARMS: Array<{ name: string; opts?: Record<string, unknown>; after?: (f: Lv) => void; code: string }> = [
   { name: '声明共享改动', opts: { declaration: declarationYaml({ shared: 'true' }) }, code: 'shared_change_declared' },
-  { name: '声明缺失', opts: { declaration: null }, code: 'declaration_missing' },
-  { name: '声明未填写', opts: { declaration: declarationYaml({ assessment: 'pending' }) }, code: 'declaration_invalid' },
-  { name: '无法评估', opts: { declaration: declarationYaml({ assessment: 'unknown' }) }, code: 'assessment_unknown' },
-  { name: '不存在的场景', opts: { declaration: declarationYaml({ scenarios: ['S02', 'S99'] }) }, code: 'scenario_unknown' },
-  { name: '缺 baseRef', opts: { guard: 'no-base' }, code: 'base_ref_unavailable' },
   { name: '没有活跃提案', after: f => rmSync(join(f.root, 'logos/.openlogos-guard')), code: 'no_active_change' },
 ];
 
@@ -264,17 +259,27 @@ describe('S13 分层验收 — 扩大规则', () => {
     expect(d.data.layers.shared_paths).toBeUndefined();
   });
 
-  it('UT-S13-228: 声明缺失退回按模块', () => {
-    const run = verify(lv({ declaration: null }));
-    expect(reasonCodes(run.data)).toEqual(['declaration_missing', 'module_scope_unavailable']);
-    expect(run.data.layers.expansion.level).toBe('full');
-    expect(run.data.layers.declaration.status).toBe('missing');
-    expect(run.status).toBe(0);
-    expect(run.data.gate.result).toBe('PASS');
-    expect(run.data.summary.defined_count).toBe(9);
+  /** 声明不可用判失败（§2.120.1）的共同断言：执行前 FAIL、入口没有被启动、不扩大。 */
+  const expectDeclarationBlocked = (run: ReturnType<typeof verify>, status: string, label: string) => {
+    expect(run.data.gate, label).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
+    expect(run.data.layers.declaration.status, label).toBe(status);
+    expect(run.data.layers.expansion, label).toEqual({ level: 'none', reasons: [] });
+    expect(run.calls, label).toHaveLength(0);
+    expect(run.status, label).toBe(1);
+  };
+
+  it('UT-S13-228: 声明缺失判失败', () => {
+    const f = lv({ declaration: null });
+    const run = verify(f);
+    expectDeclarationBlocked(run, 'missing', 'missing');
+    expect(run.report).toContain('受影响场景声明不可用');
+    expect(existsSync(join(f.proposalDir!, 'VERIFY_PASS'))).toBe(false);
+    const latest = history(f).data.runs[0];
+    expect(latest.result_source).toBe('none');
+    expect(latest.gate).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
   });
 
-  it('UT-S13-229: 声明非法或未填写', () => {
+  it('UT-S13-229: 声明非法或未填写判失败', () => {
     const head = 'schema: openlogos/affected-scenarios@1\nassessment: assessed\nshared_change: false\nscenarios:';
     const arms: Array<[string, string]> = [
       ['pending', declarationYaml({ assessment: 'pending' })],
@@ -285,29 +290,23 @@ describe('S13 分层验收 — 扩大规则', () => {
     ];
     for (const [name, declaration] of arms) {
       const run = verify(lv({ declaration }));
-      expect(reasonCodes(run.data), name).toContain('declaration_invalid');
-      expect(run.data.layers.declaration.status, name).toBe('invalid');
+      expectDeclarationBlocked(run, 'invalid', name);
       expect(run.data.layers.declaration.detail, name).toBeTruthy();
-      expect(run.data.layers.expansion.level, name).toBe('full');
-      expect(run.data.layers.total.ids, name).toEqual(ALL_DEFAULT);
     }
   });
 
-  it('UT-S13-230: 无法评估', () => {
+  it('UT-S13-230: 无法评估判失败', () => {
     const run = verify(lv({ declaration: declarationYaml({ assessment: 'unknown' }) }));
-    expect(reasonCodes(run.data)).toContain('assessment_unknown');
-    expect(run.data.layers.declaration.status).toBe('unknown');
-    expect(run.data.layers.total.ids).toEqual(ALL_DEFAULT);
+    expectDeclarationBlocked(run, 'unknown', 'unknown');
   });
 
-  it('UT-S13-231: 声明了不存在的场景', () => {
+  it('UT-S13-231: 声明了不存在的场景判失败', () => {
     const run = verify(lv({ declaration: declarationYaml({ scenarios: ['S02', 'S99'] }) }));
-    const reason = run.data.layers.expansion.reasons.find((r: any) => r.code === 'scenario_unknown');
-    expect(reason.detail).toContain('S99');
-    expect(run.data.layers.declaration.status).toBe('scenario_unknown');
-    // 不以 S02 缩小范围；已识别的 S02 仍被列出
-    expect(run.data.layers.total.ids).toEqual(ALL_DEFAULT);
-    expect(run.data.layers.affected.scenarios.map((s: any) => s.id)).toEqual(['S01', 'S02']);
+    expectDeclarationBlocked(run, 'scenario_unknown', 'scenario_unknown');
+    expect(run.data.layers.declaration.detail).toContain('S99');
+    // 已识别的 S02 仍被列出（来源含 declared）
+    const s02 = run.data.layers.affected.scenarios.find((s: any) => s.id === 'S02');
+    expect(s02?.sources).toContain('declared');
   });
 
   it('UT-S13-232: 提案起点不可用', () => {
@@ -347,7 +346,7 @@ describe('S13 分层验收 — 扩大规则', () => {
       arm.after?.(f);
       const run = verify(f);
       expect(reasonCodes(run.data), arm.name).toContain(arm.code);
-      expect(run.data.layers.expansion.level, arm.name).not.toBe('none');
+      expect(run.data.layers.expansion.level, arm.name).toBe('full');
       for (const id of P_DEFAULT) expect(run.data.layers.total.ids, `${arm.name} ${id}`).toContain(id);
       expect(run.data.gate.result, arm.name).toBe('PASS');
       expect(executedOf(run).filter(id => P_DEFAULT.includes(id)), arm.name).toEqual(P_DEFAULT);

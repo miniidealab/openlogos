@@ -23,7 +23,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 /** 从 spec/agents-md.md「分层验收开关的生成指令」一节取出 zh / en 逐字文案（各自 markdown 代码块内的唯一一行）。 */
 function specParagraph(locale: Locale): string {
   const section = SPEC.slice(SPEC.indexOf('## 分层验收开关的生成指令（layered-status-enable）'));
-  const after = section.slice(section.indexOf(locale === 'zh' ? 'zh 文案（逐字）' : 'en 文案（逐字）'));
+  const after = section.slice(section.indexOf(locale === 'zh' ? 'zh 文案（逐字' : 'en 文案（逐字'));
   const start = after.indexOf('```markdown') + '```markdown'.length;
   return after.slice(start, after.indexOf('```', start)).trim();
 }
@@ -34,7 +34,7 @@ function specParagraph(locale: Locale): string {
  */
 function liteParagraph(locale: Locale): string {
   const section = SPEC.slice(SPEC.indexOf('## 分层验收开关的生成指令：简易档（layered-lite-tier）'));
-  const after = section.slice(section.indexOf(locale === 'zh' ? 'zh 文案（逐字）' : 'en 文案（逐字）'));
+  const after = section.slice(section.indexOf(locale === 'zh' ? 'zh 文案（逐字' : 'en 文案（逐字'));
   const start = after.indexOf('```markdown') + '```markdown'.length;
   return after.slice(start, after.indexOf('```', start)).trim();
 }

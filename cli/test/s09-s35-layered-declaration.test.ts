@@ -166,10 +166,12 @@ describe('S09 提案脚手架「受影响场景」段（layered-verification）'
 });
 
 describe('S35 受影响场景声明与主链路小节检查（layered-verification）', () => {
-  it('UT-S35-231: 缺段只警告', () => {
+  it('UT-S35-231: 缺段只警告，提示分层开启时验收将判失败', () => {
     const f = ll(null);
     const r = lintOk(f);
     expect(layeredWarnings(r).map(w => w.code)).toEqual(['affected_scenarios_missing']);
+    // layered-decl-fail-and-flow-timeline（§2.120.5）
+    expect(layeredWarnings(r)[0].message).toContain('layered_declaration_unusable');
     expect(affViolations(r)).toEqual([]);
     expect(r.violations).toEqual([]);
     expect(r.checks.some(c => c.id === 12)).toBe(false);
@@ -228,10 +230,19 @@ describe('S35 受影响场景声明与主链路小节检查（layered-verificati
     expect(affViolations(lintOk(f))).toEqual([]);
   });
 
-  it('UT-S35-236: 无法评估通过但提示', () => {
-    const r = lintOk(ll(DECL('unknown', '[]')));
+  it('UT-S35-236: 无法评估通过但提示验收将判失败', () => {
+    const f = ll(DECL('unknown', '[]'));
+    const r = lintOk(f);
     expect(affViolations(r)).toEqual([]);
+    expect(r.violations).toEqual([]);
     expect(layeredWarnings(r).map(w => w.code)).toEqual(['affected_scenarios_unknown']);
+    // layered-decl-fail-and-flow-timeline（§2.120.5）：提示声明 shared_change: true，不再说「范围会扩大」
+    const message: string = layeredWarnings(r)[0].message;
+    expect(message).toContain('shared_change: true');
+    expect(message).not.toContain('范围会扩大');
+    const cli = invoke(['change-lint', '--slug', f.slug, '--format', 'json'], f.root);
+    expect(cli.status, cli.stderr).toBe(0);
+    expect(JSON.parse(cli.stdout.trim().split('\n').pop()!).data.pass).toBe(true);
   });
 
   it('UT-S35-237: 主链路小节结构错误给出警告', () => {

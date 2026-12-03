@@ -193,7 +193,7 @@ describe('S13 测试用例文档按用例变化判断 delta 触及 — 没有改
     for (const id of S02) expect(run.data.layers.total.ids).toContain(id);
   });
 
-  it('UT-S13-307: 场景没有 delta 来源时扩大规则照常生效', () => {
+  it('UT-S13-307: 场景没有 delta 来源时扩大与判失败规则照常生效', () => {
     const shared = verify(ld({ deltas: D_MAIN_S02, shared: true }));
     expect(scenariosOf(shared.data).find(s => s.id === 'S02')).toBeUndefined();
     expect(shared.data.layers.expansion.level).toBe('full');
@@ -201,11 +201,11 @@ describe('S13 测试用例文档按用例变化判断 delta 触及 — 没有改
     expect(executedOf(shared)).toEqual(ALL);
     expect(shared.data.gate.result).toBe('PASS');
 
+    // 声明缺失：执行前判 FAIL（layered-decl-fail-and-flow-timeline，§2.120.1），不再扩大
     const missing = verify(ld({ deltas: D_MAIN_S02, declaration: false }));
     expect(scenariosOf(missing.data).find(s => s.id === 'S02')).toBeUndefined();
-    expect(reasonCodes(missing.data)).toEqual(expect.arrayContaining(['declaration_missing', 'module_scope_unavailable']));
-    expect(missing.data.layers.expansion.level).toBe('full');
-    expect(executedOf(missing)).toEqual(expect.arrayContaining(['UT-S02-02', 'UT-JSON-90']));
+    expect(missing.data.gate.reason).toBe('layered_declaration_unusable');
+    expect(missing.calls).toHaveLength(0);
   });
 });
 

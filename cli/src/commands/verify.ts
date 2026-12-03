@@ -49,7 +49,7 @@ import { MODULE_ROW_LABEL, moduleReportPath, publishReportAtomically, registered
 import { readStrictSkipSet, classifySkips, type SkipClassification } from '../lib/verify-skip-classification.js';
 import {
   computeLayeredPlan, renderLayeredScopeSection, layeredLevelLabel,
-  type LayeredPlan, type VerifyLayersData,
+  type LayeredPlan, type LayeredPreRunBlock, type VerifyLayersData,
 } from '../lib/layered-verify.js';
 import { checkReleasePreconditions, readDirtyPaths, recheckRelease, type VerifyReleaseData } from './verify-release.js';
 import { captureRunIdentity, computeReleaseDebt, releaseDebtLines } from '../lib/release-debt.js';
@@ -195,8 +195,6 @@ export interface VerifyData {
     // layered-verification（§2.109.8、§2.109.2）：测试入口上报了提案集合之外的用例；verify.layered 有非法项
     | { code: 'layered_runner_not_narrowed'; ids: string[] }
     | { code: 'layered_config_invalid'; ids: string[]; fields: string[] }
-    // layered-lite-tier（§2.118.2）：简易档下声明不可用，本次没有按它扩大范围
-    | { code: 'layered_declaration_not_expanded'; ids: string[]; declaration_status: string }
     // shared-path-declared-coverage（§2.114.7）：共享路径或验收配置改动没有被针对性验证；被命中的覆盖声明接不住
     | { code: 'layered_shared_change_unverified'; ids: string[]; files: string[] }
     | { code: 'layered_coverage_declaration_unusable'; ids: string[]; declarations: Array<{ path: string; scenario: string; reason: string }> }
@@ -977,22 +975,6 @@ export function computeInScopeIds(root: string, scope: VerifyScopeData): Set<str
   }
   for (const id of readChangedTestIdsForScope(root)) inScope.add(id);
   return inScope;
-}
-
-/**
- * 分层口径的模块范围（§2.114.6）。只在 §2.96 自身因验收配置变化或未归属文件回落全量时另算一次——其余情形两者相同，
- * 省略即由分层计划沿用 §2.96 的结果。
- */
-function layeredModuleScope(
-  root: string, scopeContext: VerifyScopeContext, sharedPaths: readonly string[],
-): { layeredScope?: VerifyScopeData | null; layeredScopeInScope?: Set<string> | null } {
-  const code = scopeContext.scope?.mode === 'fallback-full' ? scopeContext.scope.fallback_reason?.code : null;
-  if (code !== 'shared_config_changed' && code !== 'unmapped_file') return {};
-  const layeredScope = resolveVerifyScope(root, { layeredSharedPaths: sharedPaths });
-  return {
-    layeredScope,
-    layeredScopeInScope: layeredScope && layeredScope.mode === 'module' ? computeInScopeIds(root, layeredScope) : null,
-  };
 }
 
 /** 文本模式下警告的明细：按警告码取相应字段（shared-path-declared-coverage 的两条警告的 ids 为空）。 */
@@ -2094,7 +2076,7 @@ export interface LayeredPlanPreview {
   total_count: number | null;
   eligible_test_ids: string[] | null;
   pending_test_ids: string[] | null;
-  gate_block: 'test_change_set_invalid' | 'main_path_invalid' | 'main_path_over_limit' | 'layered_set_empty' | null;
+  gate_block: 'test_change_set_invalid' | LayeredPreRunBlock | null;
   available: boolean;
   reason: string | null;
 }
@@ -2111,7 +2093,7 @@ export interface LayeredPlanPreview {
  */
 /**
  * 执行前判定：verify 在环境预检通过之后、执行任何预跑命令之前是否停止，以及停止时的门禁原因。
- * 只有主链路两项或空集合会在执行前停止；此时测试变更集同时无效的，原因按优先级取 test_change_set_invalid。
+ * 声明不可用、主链路两项或空集合会在执行前停止；此时测试变更集同时无效的，原因按优先级取 test_change_set_invalid。
  * 正式验收的阻断响应与集合预览共用这一处判定。
  */
 function preRunGateBlock(plan: LayeredPlan, changeSetInvalid: boolean): 'test_change_set_invalid' | NonNullable<LayeredPlan['mainPathBlock']> | null {
@@ -2134,8 +2116,7 @@ export function previewLayeredPlan(root: string): LayeredPlanPreview | null {
   const scopeContext = resolveVerifyScopeContext(root, {});
   const plan = computeLayeredPlan({
     root, config: layeredCfg, definedIds: extractDefinedIndex(root).ids,
-    scope: scopeContext.scope, scopeInScope: scopeContext.inScope,
-    ...layeredModuleScope(root, scopeContext, layeredCfg.sharedPaths),
+    scope: scopeContext.scope,
   });
   const sliceContext = activeSliceVerification(root, scopeContext.inScope, new Set(plan.total));
   const slice = sliceContext?.state ?? null;
@@ -2163,7 +2144,7 @@ export function previewLayeredPlan(root: string): LayeredPlanPreview | null {
     total_count: plan.total.length,
     eligible_test_ids: eligible,
     pending_test_ids: checkpoint ? [...slice!.pending_test_ids].sort() : [],
-    // 与 verify 的执行前判定相同（评审 code-r1 F1）：只有主链路两项或空集合会让 verify 在执行预跑命令之前停止；
+    // 与 verify 的执行前判定相同（评审 code-r1 F1）：只有执行前原因（声明不可用、主链路两项、空集合）会让 verify 在执行预跑命令之前停止；
     // 此时若测试变更集同时无效，门禁原因按优先级取 test_change_set_invalid。单独的变更集无效不在执行前阻断——
     // verify 照常执行预跑命令，收集结果时才判 test_change_set_invalid——预览不把它报成执行前阻断。不含环境预检类原因。
     gate_block: preRunGateBlock(plan, strict.state === 'invalid'),
@@ -2258,8 +2239,7 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   const layeredPlan: LayeredPlan | null = layeredCfg.enabled && !release
     ? computeLayeredPlan({
       root, config: layeredCfg, definedIds: extractDefinedIndex(root).ids,
-      scope: scopeContext.scope, scopeInScope: scopeContext.inScope,
-      ...layeredModuleScope(root, scopeContext, layeredCfg.sharedPaths),
+      scope: scopeContext.scope,
     })
     : null;
   const sliceContext = release ? null
@@ -2559,10 +2539,6 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   }
   if (layeredCfg.invalid.length > 0 && !release) {
     data.warnings = [...(data.warnings ?? []), { code: 'layered_config_invalid', ids: [], fields: [...layeredCfg.invalid] }];
-  }
-  // layered-lite-tier（§2.118.2）：简易档下声明不可用且未扩大到全量——照常给出声明状态，另以警告说明本次没有按它扩大范围
-  if (layeredPlan?.declarationNotExpanded && data.layers && !release) {
-    data.warnings = [...(data.warnings ?? []), { code: 'layered_declaration_not_expanded', ids: [], declaration_status: layeredPlan.declarationNotExpanded }];
   }
   // §2.114.7：未验证警告只在未扩大到全量时给出（全量时全部用例都执行）；不可用的声明照常提示。都不改变门禁结论。
   const sharedPaths = data.layers?.shared_paths;
@@ -2879,6 +2855,12 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   } else if (gate.reason === 'release_commit_changed') {
     console.log('\n❌ Gate 3.5: FAIL (release_commit_changed)');
     console.log(`  HEAD at finish: ${data.release?.head_at_finish ?? 'unreadable'}; working tree ${data.release?.worktree_clean ? 'clean' : 'dirty'}`);
+  } else if (gate.reason === 'layered_declaration_unusable') {
+    // layered-decl-fail-and-flow-timeline（§2.120.1）：「受影响场景」声明不可用，执行前判 FAIL
+    console.log('\n❌ Gate 3.5: FAIL (layered_declaration_unusable)');
+    const decl = data.layers?.declaration;
+    if (decl) console.log(`  declaration: ${decl.status}${decl.detail ? ` — ${decl.detail}` : ''}`);
+    console.log(`  ${t(locale, 'verify.layeredDeclarationUnusableHint')}`);
   } else if (gate.reason === 'layered_set_empty') {
     // layered-lite-tier（§2.118.4）：未扩大到全量且提案集合为空，执行前判 FAIL
     console.log('\n❌ Gate 3.5: FAIL (layered_set_empty)');

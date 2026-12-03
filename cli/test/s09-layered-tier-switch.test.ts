@@ -210,7 +210,7 @@ function specParagraph(heading: string, locale: Locale): string {
   const at = SPEC.indexOf(heading);
   expect(at, heading).toBeGreaterThan(-1);
   const section = SPEC.slice(at);
-  const after = section.slice(section.indexOf(locale === 'zh' ? 'zh 文案（逐字）' : 'en 文案（逐字）'));
+  const after = section.slice(section.indexOf(locale === 'zh' ? 'zh 文案（逐字' : 'en 文案（逐字'));
   const start = after.indexOf('```markdown') + '```markdown'.length;
   return after.slice(start, after.indexOf('```', start)).trim();
 }

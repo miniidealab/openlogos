@@ -1,0 +1,52 @@
+{
+  "LV": {
+    "gate": {
+      "result": "PASS",
+      "reason": null
+    },
+    "level": "none",
+    "total": [
+      "UT-S01-01",
+      "UT-S01-02",
+      "UT-S01-03",
+      "UT-S01-04",
+      "UT-S02-01",
+      "UT-S02-02",
+      "UT-S03-01"
+    ],
+    "executed": [
+      "UT-S01-01",
+      "UT-S01-02",
+      "UT-S01-03",
+      "UT-S01-04",
+      "UT-S02-01",
+      "UT-S02-02",
+      "UT-S03-01"
+    ]
+  },
+  "LT": {
+    "gate": {
+      "result": "PASS",
+      "reason": null
+    },
+    "level": "none",
+    "total": [
+      "UT-S01-01",
+      "UT-S01-02",
+      "UT-S01-03",
+      "UT-S01-04",
+      "UT-S02-01",
+      "UT-S02-02",
+      "UT-S03-01"
+    ],
+    "executed": [
+      "UT-S01-01",
+      "UT-S01-02",
+      "UT-S01-03",
+      "UT-S01-04",
+      "UT-S02-01",
+      "UT-S02-02",
+      "UT-S03-01"
+    ]
+  }
+}

@@ -81,17 +81,16 @@ export interface LayeredPlan {
    */
   commandModules: string[] | null;
   /**
-   * 执行预跑命令之前的门禁原因（§2.109.10 第 1 条），按优先级取第一个：主链路小节结构错误 → 主链路超过上限 →
+   * 执行预跑命令之前的门禁原因（§2.109.10 第 1 条），按优先级取第一个：「受影响场景」声明不可用
+   * （layered-decl-fail-and-flow-timeline，§2.120.1）→ 主链路小节结构错误 → 主链路超过上限 →
    * 提案集合为空（layered-lite-tier，§2.118.4：未扩大到全量且 P 为空，完整档与简易档都适用）；都没有时为 null。
-   * 只跑本提案用例时不判定主链路两项（§2.118.3）。字段沿用原名，三种原因走同一个出口。
+   * 只跑本提案用例时不判定主链路两项（§2.118.3）。字段沿用原名，各原因走同一个出口。
    */
-  mainPathBlock: 'main_path_invalid' | 'main_path_over_limit' | 'layered_set_empty' | null;
-  /**
-   * layered-lite-tier（§2.118.2）：简易档下声明不可用、且没有因第 1 级扩大到全量时，本次没有按声明扩大范围——
-   * 取声明状态，由 verify 输出警告 `layered_declaration_not_expanded`；其余情形为 null。
-   */
-  declarationNotExpanded: Exclude<AffectedDeclarationStatus, 'usable'> | null;
+  mainPathBlock: LayeredPreRunBlock | null;
 }
+
+/** 分层验收的执行前原因（§2.109.10 第 1 条），按优先级排列。 */
+export type LayeredPreRunBlock = 'layered_declaration_unusable' | 'main_path_invalid' | 'main_path_over_limit' | 'layered_set_empty';
 
 export interface LayeredPlanInput {
   root: string;
@@ -100,13 +99,6 @@ export interface LayeredPlanInput {
   definedIds: readonly string[];
   /** §2.96 的计算结果；未启用按模块限定范围时为 null。 */
   scope: VerifyScopeData | null;
-  /** §2.96 的范围内用例集 S = D_M ∪ C；scope.mode 不是 module 时为 null。 */
-  scopeInScope: ReadonlySet<string> | null;
-  /**
-   * 分层口径的模块范围（§2.114.6）及其范围内用例集；与 §2.96 自身结果相同（或未启用）时省略，第 2 级取 scope / scopeInScope。
-   */
-  layeredScope?: VerifyScopeData | null;
-  layeredScopeInScope?: ReadonlySet<string> | null;
   git?: GitRunner;
 }
 
@@ -149,7 +141,7 @@ const idSet = (ids: Iterable<string>): LayeredIdSet => {
 
 /** 计算分层验收的三层集合、扩大级别与本次命令组（只读）。 */
 export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
-  const { root, config, scope, scopeInScope } = input;
+  const { root, config, scope } = input;
   const defined = new Set(input.definedIds);
   const moduleIds = moduleIdsOf(root);
   const docs = indexTestDocs(root, defined, moduleIds);
@@ -234,48 +226,13 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   if (declaration?.sharedChange) reasons.push({ code: 'shared_change_declared', detail: '提案声明 shared_change: true' });
   const fullByLevelOne = reasons.length > 0;
 
-  // —— 第 2 级：按模块。只在完整档生效；简易档下声明不可用不扩大、不记录这四个原因代码（§2.109.7、§2.118.2），
-  // 声明状态与 detail 照常给出，改由 verify 以警告说明。
-  const lite = config.tier === 'lite';
+  // —— 声明不可用判失败（layered-decl-fail-and-flow-timeline，§2.120.1）：不再扩大到按模块，两个档位相同。
+  // 只在未因第 1 级扩大到全量时判定（共享标志为真即全量，§2.120.3）；声明状态与 detail 照常给出。
   let declarationDetail: string | null = null;
-  let moduleLevel = false;
-  let declarationNotExpanded: LayeredPlan['declarationNotExpanded'] = null;
-  if (declaration && declaration.status !== 'usable') {
-    let reason: { code: LayeredExpansionCode; detail: string };
-    if (declaration.status === 'missing') {
-      reason = { code: 'declaration_missing', detail: '提案没有「受影响场景」段' };
-    } else if (declaration.status === 'invalid') {
-      declarationDetail = declaration.problems.join('；');
-      reason = { code: 'declaration_invalid', detail: declarationDetail };
-    } else if (declaration.status === 'unknown') {
-      reason = { code: 'assessment_unknown', detail: '提案声明 assessment: unknown' };
-    } else {
-      declarationDetail = `不存在的场景：${declaration.unknownScenarioIds.join('、')}`;
-      reason = { code: 'scenario_unknown', detail: declarationDetail };
-    }
-    if (lite) {
-      if (!fullByLevelOne) declarationNotExpanded = declaration.status;
-    } else {
-      moduleLevel = true;
-      reasons.push(reason);
-    }
-  }
-  // 第 2 级取分层口径的模块范围（§2.114.6）：验收配置变化与命中共享路径的未归属文件不再使它回落
-  const levelScope = input.layeredScope !== undefined ? input.layeredScope : scope;
-  const levelInScope = input.layeredScope !== undefined ? (input.layeredScopeInScope ?? null) : scopeInScope;
-  const moduleScopeUsable = levelScope !== null && levelScope.mode === 'module' && levelInScope !== null;
-  let level: LayeredExpansionLevel = 'none';
-  if (fullByLevelOne) level = 'full';
-  else if (moduleLevel) {
-    if (moduleScopeUsable) level = 'module';
-    else {
-      level = 'full';
-      reasons.push({
-        code: 'module_scope_unavailable',
-        detail: levelScope === null ? '按模块限定范围未启用' : `按模块限定范围为 ${levelScope.mode}${levelScope.fallback_reason ? `（${levelScope.fallback_reason.code}）` : ''}`,
-      });
-    }
-  }
+  if (declaration && declaration.status === 'invalid') declarationDetail = declaration.problems.join('；');
+  else if (declaration && declaration.status === 'scenario_unknown') declarationDetail = `不存在的场景：${declaration.unknownScenarioIds.join('、')}`;
+  const declarationUnusable = !fullByLevelOne && declaration !== null && declaration.status !== 'usable';
+  const level: LayeredExpansionLevel = fullByLevelOne ? 'full' : 'none';
 
   // —— 集合
   let affectedIds: string[];
@@ -284,29 +241,22 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     affectedIds = [...input.definedIds];
     totalIds = [...input.definedIds];
   } else {
-    affectedIds = level === 'module'
-      ? [...input.definedIds.filter(id => levelInScope!.has(id) && AUTOMATED_RE.test(id)), ...scenarioCases]
-      : scenarioCases;
+    affectedIds = scenarioCases;
     // 只跑本提案用例（§2.118.3）：P = C；A 与 MP 照常算出并输出，但不并入 P、不执行
     totalIds = config.proposalOnly ? [...changedIds] : [...changedIds, ...affectedIds, ...mainPathIds];
   }
   const total = idSet(totalIds);
 
-  // —— 命令组（§2.109.8）：只在启用了按模块限定范围或 --all 时区分
+  // —— 命令组（§2.109.8）：只在启用了按模块限定范围或 --all 时区分；未扩大时取 P 中用例所属模块
   let commandModules: string[] | null = null;
   if (scope !== null) {
     if (level === 'full' || scope.mode === 'all') commandModules = [...moduleIds];
     else {
-      const wanted = new Set<string>(level === 'module' ? levelScope!.modules : []);
+      const wanted = new Set<string>();
       let global = false;
       const totalSet = new Set(total.ids);
-      const mainPathSet = new Set(mainPathIds);
       for (const doc of docs) {
-        // none：P 中用例所属模块；module：范围 M 之外只再取 MP 与 AS 中用例所属模块
-        const relevant = level === 'none'
-          ? doc.ids.some(id => totalSet.has(id))
-          : doc.ids.some(id => mainPathSet.has(id)) || (doc.scenario !== null && sources.has(doc.scenario) && doc.ids.length > 0);
-        if (!relevant) continue;
+        if (!doc.ids.some(id => totalSet.has(id))) continue;
         if (doc.module === null) global = true;
         else wanted.add(doc.module);
       }
@@ -314,12 +264,14 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     }
   }
 
+  // 执行前原因（§2.109.10 第 1 条）：声明不可用 → 主链路结构 → 主链路超限 → 集合为空。
   // 只跑本提案用例时不做主链路判定（§2.118.3）：问题仍列在 layers.main_path.problems
   const mainPathOnly = config.proposalOnly ? null
     : problems.length > 0 ? 'main_path_invalid' as const
       : mainPathIds.length > config.mainPathMax ? 'main_path_over_limit' as const : null;
   // 集合为空（§2.118.4）：按提案集合 P 判定（不按 checkpoint 的执行集合）；扩大到全量时不适用
-  const mainPathBlock = mainPathOnly ?? (level !== 'full' && total.count === 0 ? 'layered_set_empty' as const : null);
+  const mainPathBlock = (declarationUnusable ? 'layered_declaration_unusable' as const : null)
+    ?? mainPathOnly ?? (level !== 'full' && total.count === 0 ? 'layered_set_empty' as const : null);
 
   return {
     layers: {
@@ -331,12 +283,7 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
       total,
       execution: { count: total.count, ids: [...total.ids] },
       declaration: { status: declaration ? declaration.status : 'none', detail: declarationDetail },
-      expansion: {
-        level,
-        ...(level === 'module' && levelScope && (scope?.mode !== 'module' || scope.modules.join('\u0000') !== levelScope.modules.join('\u0000'))
-          ? { modules: [...levelScope.modules] } : {}),
-        reasons,
-      },
+      expansion: { level, reasons },
       ...(sharedDetail.covered.length + sharedDetail.uncovered.length + sharedDetail.unusable_declarations.length > 0 ? { shared_paths: sharedDetail } : {}),
       outside_result_count: 0,
     },
@@ -344,7 +291,6 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     narrowed: level !== 'full',
     commandModules,
     mainPathBlock,
-    declarationNotExpanded,
   };
 }
 
@@ -356,6 +302,24 @@ export const layeredLevelLabel = (layers: Pick<VerifyLayersData, 'tier'>): strin
 export const LAYERED_NOT_RELEASE_NOTE = '提案级通过不等于可以发布；发布前须有该提交的发布级全量结论 / A proposal-level pass does not mean the product can be released; a release-level full run for this commit is required before release';
 
 /** 验收报告「验收范围 / Verification Scope」小节（§2.109.13）；不含命令输出。 */
+/** 「受影响场景声明不可用」小节（§2.120.1）：声明状态、具体问题与修正办法。 */
+function renderDeclarationUnusableSection(layers: VerifyLayersData): string {
+  const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const status = layers.declaration.status;
+  let md = '### 受影响场景声明不可用 / Affected Scenarios Declaration Unusable\n\n';
+  md += '- Reason: `layered_declaration_unusable`；本次未执行任何预跑命令 / no pre-run command was executed\n';
+  md += `- 声明状态 / Declaration：\`${status}\`${layers.declaration.detail ? ` — ${cell(layers.declaration.detail)}` : ''}\n`;
+  const fix = status === 'missing'
+    ? '在提案中补「受影响场景」段 / add the "Affected Scenarios" section to the proposal'
+    : status === 'invalid'
+      ? '按上面列出的问题修正「受影响场景」段 / fix the problems listed above'
+      : status === 'unknown'
+        ? '逐个评估后改为 `assessment: assessed` / assess each scenario and set `assessment: assessed`'
+        : '删除或更正不存在的场景编号 / remove or correct the scenario ids that do not exist';
+  md += `- 修正办法 / How to fix：${fix}；说不清波及范围时声明 \`shared_change: true\` / declare \`shared_change: true\` when you cannot tell what is affected。修正后重新验收 / then verify again.\n\n`;
+  return md;
+}
+
 export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: string | null): string {
   const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ');
   let md = '## 验收范围 / Verification Scope\n\n';
@@ -383,9 +347,6 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
   }
   md += `- 受影响场景 / Affected scenarios：${scenarios || '无 / none'}\n`;
   md += `- 声明状态 / Declaration：\`${layers.declaration.status}\`${layers.declaration.detail ? ` — ${cell(layers.declaration.detail)}` : ''}\n`;
-  if (layers.tier === 'lite' && layers.declaration.status !== 'usable' && layers.declaration.status !== 'none' && layers.expansion.level === 'none') {
-    md += '  - 简易档：声明不可用，本次没有按它扩大范围，只按本提案用例、已识别场景与 delta 触及场景验收 / lite tier: the declaration is unusable and the scope was not widened\n';
-  }
   md += `- 扩大级别 / Expansion：\`${layers.expansion.level}\`\n`;
   for (const reason of layers.expansion.reasons) md += `  - \`${reason.code}\`：${cell(reason.detail)}\n`;
   md += `- 集合外结果行数 / Results outside the set：${layers.outside_result_count}\n\n`;
@@ -400,7 +361,9 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
     for (const item of sp.unusable_declarations) md += `- 不可用的覆盖声明 / unusable declaration：\`${cell(item.path)}\` → ${item.scenario}（\`${item.reason}\`）\n`;
     md += '\n';
   }
-  if (gateReason === 'main_path_invalid') {
+  if (gateReason === 'layered_declaration_unusable') {
+    md += renderDeclarationUnusableSection(layers);
+  } else if (gateReason === 'main_path_invalid') {
     md += '### 主链路小节结构错误 / Main Path Section Invalid\n\n- Reason: `main_path_invalid`；本次未执行任何预跑命令 / no pre-run command was executed\n';
     for (const p of layers.main_path.problems) md += `- ${p.file}：\`${p.code}\`${p.id ? `（${p.id}）` : ''}\n`;
     md += '\n';

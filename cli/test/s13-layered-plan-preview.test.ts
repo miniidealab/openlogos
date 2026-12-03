@@ -18,7 +18,7 @@ import { buildTestChangeSet } from '../src/lib/test-change-set.js';
 import { planSlices } from '../src/commands/slice.js';
 import {
   ALL_DEFAULT, SLUG,
-  commitAll, createLv, declarationYaml, destroyLv, lvEnv, mainPathSection, put, runVerify, table,
+  commitAll, createLv, declarationSection, declarationYaml, destroyLv, lvEnv, mainPathSection, put, runVerify, table,
 } from './golden/s13-layered-fixture.mjs';
 import { HISTORY_DIR, JSON_FMT } from './layered-switch-fixture.js';
 import {
@@ -118,7 +118,8 @@ function tickNextSlice(f: Lv): void {
 
 describe('S13 分层验收简易档 — 集合预览', () => {
   it('UT-S13-424: 集合预览与正式验收一致，读取不写任何文件', () => {
-    const f = lv({ layered: LITE, declaration: null });
+    // 声明可用（assessed、scenarios: []）：集合为本提案用例 ∪ delta 触及的 S01 ∪ 主链路（layered-decl-fail-and-flow-timeline 修改）
+    const f = lv({ layered: LITE, declaration: declarationYaml({ scenarios: [] }) });
     const before = snapshot(f.root);
     const p = plan(f);
     expect(p).toMatchObject({
@@ -315,7 +316,7 @@ function fillProposal(dir: string): void {
 
 describe('S13 分层验收简易档 — 场景测试：交付前自测', () => {
   it('ST-S13-85: 端到端：交付前从集合预览取清单自测，再做正式验收', () => {
-    // ST-S13-81 第 ② 步之后的项目：经开关命令开启简易档并提交，经真实的 change / merge 建立声明缺段的提案
+    // ST-S13-81 第 ② 步之后、补回「受影响场景」段的项目：经开关命令开启简易档并提交，经真实的 change / merge 建立提案
     const f = createLv({ buildTestChangeSet, guard: 'none', layered: null, config: { aiTool: 'claude-code' } });
     made.push(f);
     expect(cliRun(f, ['sync']).status).toBe(0);
@@ -332,6 +333,9 @@ describe('S13 分层验收简易档 — 场景测试：交付前自测', () => {
     expect(existsSync(join(dir, 'SPEC_MERGED')), `merge 须生成 SPEC_MERGED\n${merge.stdout}`).toBe(true);
     put(f.root, 'src/core.ts', 'export const core = 2;\n');
     f.proposalDir = dir;
+    // 补回「受影响场景」段（assessed、scenarios: []）：缺段的提案验收判失败（layered-decl-fail-and-flow-timeline）
+    const proposalPath = join(dir, 'proposal.md');
+    writeFileSync(proposalPath, readFileSync(proposalPath, 'utf8').replace('## 变更概述', `${declarationSection(declarationYaml({ scenarios: [] }))}\n## 变更概述`));
 
     // ① 只读取得清单
     const p = plan(f);
