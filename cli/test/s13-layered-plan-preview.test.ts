@@ -17,7 +17,7 @@ import { delimiter, join, relative } from 'node:path';
 import { buildTestChangeSet } from '../src/lib/test-change-set.js';
 import { planSlices } from '../src/commands/slice.js';
 import {
-  ALL_DEFAULT, SLUG,
+  SLUG,
   commitAll, createLv, declarationSection, declarationYaml, destroyLv, lvEnv, mainPathSection, put, runVerify, table,
 } from './golden/s13-layered-fixture.mjs';
 import { HISTORY_DIR, JSON_FMT } from './layered-switch-fixture.js';
@@ -30,7 +30,8 @@ vi.setConfig({ testTimeout: 600_000 });
 
 const LITE = { enabled: true, tier: 'lite' };
 const LITE_PO = { enabled: true, tier: 'lite', proposal_only: true };
-const LITE_NO_DECL = ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S03-01'];
+/** 简易档的提案集合（layered-two-tier-scope，§2.121.2）：P = C ∪ MP。 */
+const LT_SET = ['UT-S01-04', 'UT-S03-01'];
 const S03_NO_MAIN = { 'core-S03-test-cases.md': table(['UT-S03-01', 'UT-S03-02']) };
 const S03_BAD_MAIN = { 'core-S03-test-cases.md': table(['UT-S03-01', 'UT-S03-02']) + mainPathSection(['UT-S03-01', 'UT-S03-99']) };
 
@@ -65,7 +66,6 @@ function plan(f: Lv, env: Record<string, string | undefined> = {}): any {
 }
 const verify = (f: Lv, env: Record<string, string | undefined> = {}) => runVerify(CLI, f, { env });
 const executedOf = (run: { calls: any[] }): string[] => Array.from(new Set(run.calls.flatMap(c => c.executed as string[]))).sort();
-const reasonCodes = (p: any): string[] => p.expansion.reasons.map((r: any) => r.code);
 const historyCount = (f: Lv): number => (existsSync(join(f.root, HISTORY_DIR)) ? readdirSync(join(f.root, HISTORY_DIR)).length : 0);
 const checkpointsExist = (f: Lv): boolean => existsSync(join(f.proposalDir!, 'SLICE_CHECKPOINTS.jsonl'));
 
@@ -117,17 +117,17 @@ function tickNextSlice(f: Lv): void {
 }
 
 describe('S13 分层验收简易档 — 集合预览', () => {
-  it('UT-S13-424: 集合预览与正式验收一致，读取不写任何文件', () => {
-    // 声明可用（assessed、scenarios: []）：集合为本提案用例 ∪ delta 触及的 S01 ∪ 主链路（layered-decl-fail-and-flow-timeline 修改）
+  it('UT-S13-424: 集合预览与正式验收一致，读取不写任何文件（layered-two-tier-scope 修改）', () => {
+    // 简易档：集合为本提案用例 ∪ 主链路
     const f = lv({ layered: LITE, declaration: declarationYaml({ scenarios: [] }) });
     const before = snapshot(f.root);
     const p = plan(f);
     expect(p).toMatchObject({
       active_change: SLUG, tier: 'lite', proposal_only: false, verify_mode: null, attempted_slice_id: null, verify_scope: null,
-      available: true, reason: null, gate_block: null, pending_test_ids: [], total_count: 5,
+      available: true, reason: null, gate_block: null, pending_test_ids: [], total_count: 2,
     });
     expect(p.expansion.level).toBe('none');
-    expect(p.eligible_test_ids).toEqual(LITE_NO_DECL);
+    expect(p.eligible_test_ids).toEqual(LT_SET);
     expect(Object.keys(p).sort()).toEqual([
       'active_change', 'attempted_slice_id', 'available', 'eligible_test_ids', 'expansion', 'gate_block', 'pending_test_ids',
       'proposal_only', 'reason', 'tier', 'total_count', 'verify_mode', 'verify_scope',
@@ -159,11 +159,10 @@ describe('S13 分层验收简易档 — 集合预览', () => {
     expect(v.data.layers.execution.ids).toEqual(p.eligible_test_ids);
   });
 
-  it('UT-S13-426: 扩大级别为 full 时切片的清单仍只含当前切片', () => {
+  it('UT-S13-426: 声明要求全量：简易档不扩大，切片的清单只含当前切片（layered-two-tier-scope 修改）', () => {
     const f = ls('owned', { layered: LITE, declaration: declarationYaml({ shared: 'true' }) });
     const p = plan(f);
-    expect(p.expansion.level).toBe('full');
-    expect(reasonCodes(p)).toContain('shared_change_declared');
+    expect(p.expansion).toEqual({ level: 'none', reasons: [] });
     expect(p.verify_scope).toBe('owned');
     expect(p.eligible_test_ids).toEqual(['UT-S01-04']);
     expect(p.pending_test_ids).toEqual(['UT-S01-05']);
@@ -196,7 +195,7 @@ describe('S13 分层验收简易档 — 集合预览', () => {
     expect(blockedRecord.result_source).toBe('none');
   });
 
-  it('UT-S13-427: 全部切片确认后的集合预览为最终验收的集合', () => {
+  it('UT-S13-427: 最终验收的集合预览：简易档为两片的本提案用例与主链路用例（layered-two-tier-scope 修改）', () => {
     const f = ls('owned', { layered: LITE, declaration: declarationYaml({ shared: 'true' }) });
     // 两片的 checkpoint 依次通过
     for (const slice of ['slice-a', 'slice-b']) {
@@ -206,14 +205,17 @@ describe('S13 分层验收简易档 — 集合预览', () => {
       expect(c.data.gate.result, slice).toBe('PASS');
       tickNextSlice(f);
     }
-    const all = [...ALL_DEFAULT, 'UT-S01-05'].sort();
+    // 声明 shared_change: true 不使简易档全量
+    const all = ['UT-S01-04', 'UT-S01-05', 'UT-S03-01'];
     const p = plan(f);
     expect(p).toMatchObject({ verify_mode: 'final', pending_test_ids: [], available: true });
+    expect(p.expansion.level).toBe('none');
     expect(p.eligible_test_ids).toEqual(all);
     const v = verify(f);
     expect(v.data.verify_mode).toBe('final');
     expect(executedOf(v)).toEqual(all);
     expect(v.data.layers.execution.ids).toEqual(p.eligible_test_ids);
+    for (const id of ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S02-01', 'UT-S02-02']) expect(executedOf(v), id).not.toContain(id);
   });
 
   it('UT-S13-428: 集合预览为 null 或不可用', () => {
@@ -234,7 +236,7 @@ describe('S13 分层验收简易档 — 集合预览', () => {
     expect(p.total_count).toBeNull();
   });
 
-  it('UT-S13-429: 集合预览给出执行前会判 FAIL 的原因', () => {
+  it('UT-S13-429: 集合预览给出执行前会判 FAIL 的原因（layered-two-tier-scope 修改）', () => {
     // ① 集合为空（夹具 LE：提案没有任何测试变更，没有主链路小节，声明 scenarios: []）
     const empty = lv({ layered: LITE, docs: S03_NO_MAIN, declaration: declarationYaml({ scenarios: [] }) });
     rmSync(join(empty.proposalDir!, 'deltas/test'), { recursive: true, force: true });
@@ -252,12 +254,10 @@ describe('S13 分层验收简易档 — 集合预览', () => {
     expect(plan(bad).gate_block).toBe('main_path_invalid');
     expect(verify(bad).data.gate.reason).toBe('main_path_invalid');
 
-    // ③ 只跑本提案用例：不因主链路判 FAIL
+    // ③ 配置残留 proposal_only（layered-two-tier-scope：已不生效）：同 ② 照常因主链路判 FAIL
     const po = lv({ layered: LITE_PO, docs: S03_BAD_MAIN });
-    const p3 = plan(po);
-    expect(p3.gate_block).toBeNull();
-    expect(p3.eligible_test_ids).toEqual(['UT-S01-04']);
-    expect(verify(po).data.gate).toEqual({ result: 'PASS', reason: null });
+    expect(plan(po).gate_block).toBe('main_path_invalid');
+    expect(verify(po).data.gate.reason).toBe('main_path_invalid');
 
     // 评审 code-r1 F1：预览只在 verify 确实会在执行前停止时给出 gate_block
     const breakChangeSet = (f: Lv) => {
@@ -315,7 +315,7 @@ function fillProposal(dir: string): void {
 }
 
 describe('S13 分层验收简易档 — 场景测试：交付前自测', () => {
-  it('ST-S13-85: 端到端：交付前从集合预览取清单自测，再做正式验收', () => {
+  it('ST-S13-85: 端到端：交付前从集合预览取清单自测，再做正式验收（layered-two-tier-scope：简易档清单为本提案与主链路用例）', () => {
     // ST-S13-81 第 ② 步之后、补回「受影响场景」段的项目：经开关命令开启简易档并提交，经真实的 change / merge 建立提案
     const f = createLv({ buildTestChangeSet, guard: 'none', layered: null, config: { aiTool: 'claude-code' } });
     made.push(f);
@@ -340,7 +340,7 @@ describe('S13 分层验收简易档 — 场景测试：交付前自测', () => {
     // ① 只读取得清单
     const p = plan(f);
     expect(p).toMatchObject({ active_change: E2E_SLUG, tier: 'lite', available: true, gate_block: null });
-    expect(p.eligible_test_ids).toEqual(LITE_NO_DECL);
+    expect(p.eligible_test_ids).toEqual(LT_SET);
 
     // ② 把清单放进环境变量，直接执行项目的测试入口（不经 verify）
     rmSync(f.log, { force: true });
@@ -409,7 +409,8 @@ function sliceProject(outside: Outside, runtimeNameForA: boolean): Lv {
     docsOnly: true,
     docs: { 'core-S01-test-cases.md': table([BASE]) },
     change: { target: 'core-S90-test-cases.md', added: [A, B] },
-    layered: LITE,
+    // layered-two-tier-scope（ST-S13-86 修改）：简易档只执行本提案与主链路用例，本用例要验证的集合由完整档给出
+    layered: { enabled: true, tier: 'full' },
     declaration: declarationYaml({ shared: 'true', scenarios: [] }),
     config: { sourceRoots: { src: ['src'], test: ['tests'] } },
     verify: { pre_run_command: 'node scripts/run-tests.mjs', rerun_failed: { enabled: false }, slice_scope: 'owned' },
@@ -457,7 +458,7 @@ function runEntry(root: string, f: Lv, outside: Outside, ids: string[]): number 
 }
 
 describe('S13 分层验收简易档 — 场景测试：两片的用例在同一个测试文件', () => {
-  it('ST-S13-86: 端到端：两片提案从没有历史开始，每片只执行当片应跑的用例；入口选不出文件时自测不启动后续切片的用例', () => {
+  it('ST-S13-86: 端到端：两片提案从没有历史开始，每片只执行当片应跑的用例；入口选不出文件时自测不启动后续切片的用例（layered-two-tier-scope 修改）', () => {
     // ───── 甲：A 的编号是完整字面量 ─────
     const outside = createOutside();
     const f = sliceProject(outside, false);

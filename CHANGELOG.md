@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.40] - 2026-12-03
+
+本机全局发布（未发布到 npm）。
+
+### Changed
+
+- 分层验收只有两个档位。简易档（`openlogos layered enable --lite`）的提案级验收只执行本提案用例与主链路用例，不评估受影响场景，「受影响场景」声明写坏、提案起点不可用时不再判失败；完整档的受影响场景只纳入有 delta 的场景与共享路径覆盖的场景，只在声明中写了的场景不再整场执行。
+
+### Removed
+
+- `openlogos layered enable --proposal-only`；配置中残留的 `verify.layered.proposal_only` 不生效，verify 与 `layered status` 给出警告 `layered_proposal_only_ignored`。
+
+### Added
+
+- change-lint 警告 `affected_scenarios_without_delta`；verify JSON 的 `layers.declaration.status` 新增 `not_evaluated`。
+
+### 升级提示
+
+- 已开启简易档的项目，提案级验收将不再执行受影响场景的用例——回归由主链路用例与发布前的 `openlogos verify --release` 承担；需要回归受影响场景的项目改用完整档。使用前先在项目执行一次 `openlogos sync` 更新生成指令、guard 与技能副本。
+
 ## [0.16.39] - 2026-12-03
 
 本机全局发布（未发布到 npm）。

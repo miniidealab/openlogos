@@ -221,6 +221,18 @@ export type ProposalChangedFiles =
  * 模块范围计算与分层验收的扩大规则（§2.109.7）共用这一份判定：没有活跃提案、不是 git 仓库、缺 baseRef、
  * baseRef 不可达、差异计算失败，依次判断。
  */
+/**
+ * 活跃提案（layered-two-tier-scope，§2.121.2）：只读 guard 的 `activeChange` 并确认提案目录存在，不调用 git。
+ * 与 `resolveProposalChangedFiles` 判「没有活跃提案」的条件相同；简易档的分层选集与集合预览用它取提案名。
+ */
+export function readActiveProposal(root: string): { slug: string; proposalDir: string } | null {
+  const guard = readGuard(root);
+  const slug = typeof guard?.activeChange === 'string' ? guard.activeChange : null;
+  if (!guard || !slug) return null;
+  const proposalDir = join(root, 'logos', 'changes', slug);
+  return existsSync(proposalDir) ? { slug, proposalDir } : null;
+}
+
 export function resolveProposalChangedFiles(root: string, git: GitRunner = defaultGitRunner): ProposalChangedFiles {
   const guard = readGuard(root);
   const slug = typeof guard?.activeChange === 'string' ? guard.activeChange : null;

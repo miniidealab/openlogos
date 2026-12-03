@@ -336,8 +336,9 @@ describe('S13 分层验收的开启与自检 — 用法、提示与文本输出'
     expect(help.status).toBe(0);
     for (const sub of ['status', 'enable', 'disable']) expect(help.stdout, sub).toContain(sub);
     expect(help.stdout).toContain('layered <sub>');
-    // layered-lite-tier（SMOKE-core-412 回流）：帮助列出开启命令的档位参数
-    for (const flag of ['--lite', '--proposal-only']) expect(help.stdout, flag).toContain(flag);
+    // layered-lite-tier（SMOKE-core-412 回流）：帮助列出开启命令的档位参数；layered-two-tier-scope 起只有 --lite
+    expect(help.stdout).toContain('--lite');
+    expect(help.stdout).not.toContain('--proposal-only');
   });
 
   it('UT-S13-365: 有活跃提案时的提示按方向给出', () => {

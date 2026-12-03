@@ -2,7 +2,8 @@
  * S09 分层验收开关的档位参数（layered-lite-tier，切片 2）：guard 的审批提示按档位区分。
  *
  * 覆盖 UT-S09-529～UT-S09-534，对应场景「S09 分层验收开关的档位参数（layered-lite-tier）」Step 1～4、EX-9.57～EX-9.59，
- * 功能规格 §2.118.10，spec/pretooluse-guard.md「分层验收开关的档位参数（layered-lite-tier）」。
+ * 功能规格 §2.118.10，spec/pretooluse-guard.md「分层验收开关的档位参数（layered-lite-tier）」；
+ * layered-two-tier-scope（§2.121.8）起简易档提示改为新文案、删除 --proposal-only 分支（UT-S09-530、533 修改，新增 UT-S09-549）。
  * 与既有 UT-S09-507～517 同一夹具形态：以真实 plugin/bin/guard-check 与构造的 PreToolUse 输入执行；
  * Cursor、qoder、workbuddy、zcode 以分发源 runtime 的函数层调用判定。用例只调用 guard 入口与适配层，不执行真实的开关命令。
  * 结果由全局 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl（scenario_id=S09）。
@@ -32,8 +33,9 @@ const ENABLE = 'openlogos layered enable';
 const DISABLE = 'openlogos layered disable';
 const LITE = `${ENABLE} --lite`;
 const LITE_PO = `${ENABLE} --lite --proposal-only`;
-const LITE_TEXT = '该命令会开启分层验收的简易档（提案级验收将只执行本提案、已识别受影响场景与主链路用例；受影响场景声明缺失或无效时不再扩大范围，全量回归须在发布前用 openlogos verify --release 完成）';
-const LITE_PO_TEXT = '该命令会开启分层验收的简易档并只跑本提案用例（提案级验收将只执行本提案用例，不含受影响场景与主链路用例，全量回归须在发布前用 openlogos verify --release 完成）';
+// layered-two-tier-scope（S09「分层验收开关两档测试」导言）：「简易档提示」的新取值；「只跑本提案用例提示」不再产生
+const LITE_TEXT = '该命令会开启分层验收的简易档（提案级验收将只执行本提案用例与主链路用例，不评估受影响场景；全量回归须在发布前用 openlogos verify --release 完成）';
+const LITE_TEXT_EN = "This command turns on the lite tier of layered verification (proposal-level verification will run only this proposal's cases and the main-path cases, without evaluating affected scenarios; full regression must be done before release with openlogos verify --release)";
 const ENABLE_TEXT = '该命令会开启分层验收（提案级验收将只执行本提案、受影响与主链路用例）';
 const DISABLE_TEXT = '该命令会关闭分层验收（提案级验收将恢复为项目原有的验收范围）';
 const TIMEOUT = 120_000;
@@ -48,10 +50,10 @@ function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 /** 项目（缺省 launched、git 仓库）；proposal 为 true 时带活跃提案。 */
-function project(opts: { lifecycle?: 'launched' | 'initial'; proposal?: boolean } = {}): string {
+function project(opts: { lifecycle?: 'launched' | 'initial'; proposal?: boolean; locale?: 'zh' | 'en' } = {}): string {
   const { root, cleanup } = makeTempRoot();
   cleanups.push(cleanup);
-  scaffoldProject(root, { locale: 'zh' });
+  scaffoldProject(root, { locale: opts.locale ?? 'zh' });
   writeFileSync(join(root, 'logos/logos-project.yaml'), `project:\n  name: g\nmodules:\n  - id: core\n    name: Core\n    lifecycle: ${opts.lifecycle ?? 'launched'}\n`);
   if (opts.proposal) {
     mkdirSync(join(root, 'logos/changes/ship-it'), { recursive: true });
@@ -95,20 +97,32 @@ describe('S09 分层验收开关的档位参数 — Claude Code', () => {
     }
   }, TIMEOUT);
 
-  it('UT-S09-530: 带 --lite --proposal-only 的提示写明只跑本提案用例，与参数顺序无关', () => {
+  it('UT-S09-530: 带已删除的 --proposal-only 时按有无 --lite 选择提示，与参数顺序无关（layered-two-tier-scope 修改）', () => {
     const root = project();
     const commands = [LITE_PO, `${ENABLE} --proposal-only --lite`, `${ENABLE} --format json --proposal-only --lite`];
     const stripped: string[] = [];
     for (const mode of ['default', 'acceptEdits']) {
       for (const cmd of commands) {
         const reason = askReason(bash(root, cmd, mode), `${mode} ${cmd}`);
-        expect(reason, cmd).toContain(LITE_PO_TEXT);
+        expect(reason, cmd).toContain(LITE_TEXT);
         expect(reason, cmd).toContain(cmd);
+        expect(reason, cmd).not.toContain('只跑本提案用例');
         if (mode === 'default') stripped.push(reason.replace(cmd, '<cmd>'));
       }
     }
     // 三条命令的提示文字除命令原文外相同
     expect(new Set(stripped).size).toBe(1);
+  }, TIMEOUT);
+
+  it('UT-S09-549: 简易档审批提示的新文案（中英文）', () => {
+    const zh = askReason(bash(project(), LITE, 'default'), 'zh');
+    expect(zh).toBe(`${LITE_TEXT}（${LITE}），需要您确认后执行`);
+    const en = askReason(bash(project({ locale: 'en' }), LITE, 'default'), 'en');
+    expect(en).toBe(`${LITE_TEXT_EN} (${LITE}). It runs only after you confirm.`);
+    for (const reason of [zh, en]) {
+      expect(reason).not.toContain('已识别受影响场景');
+      expect(reason).not.toContain('声明缺失或无效时不再扩大范围');
+    }
   }, TIMEOUT);
 
   it('UT-S09-531: 不带 --lite 的形态与关闭命令沿用既有提示', () => {
@@ -152,17 +166,17 @@ describe('S09 分层验收开关的档位参数 — Claude Code', () => {
 });
 
 describe('S09 分层验收开关的档位参数 — Cursor 与不能审批的宿主', () => {
-  it('UT-S09-533: Cursor 同口径', () => {
+  it('UT-S09-533: Cursor 同口径（layered-two-tier-scope 修改）', () => {
     const root = project();
-    for (const [cmd, text] of [[LITE, LITE_TEXT], [LITE_PO, LITE_PO_TEXT], [ENABLE, ENABLE_TEXT]] as const) {
+    for (const [cmd, text] of [[LITE, LITE_TEXT], [LITE_PO, LITE_TEXT], [ENABLE, ENABLE_TEXT]] as const) {
       const d = cursor.decideShell(root, cmd, 'darwin');
       expect(d.decision, cmd).toBe('ask');
       expect(d.userMessage, cmd).toContain(text);
       expect(d.userMessage, cmd).toContain(cmd);
+      expect(d.userMessage, cmd).not.toContain('只跑本提案用例');
     }
-    // 不带 --lite 的提示不含简易档字样；带 --lite 不带 --proposal-only 的提示不含「只跑本提案用例」
+    // 不带 --lite 的提示不含简易档字样
     expect(cursor.decideShell(root, ENABLE, 'darwin').userMessage).not.toContain('简易档');
-    expect(cursor.decideShell(root, LITE, 'darwin').userMessage).not.toContain('只跑本提案用例');
     const compound = cursor.decideShell(root, `${LITE} && openlogos verify`, 'darwin');
     expect(compound.decision).toBe('deny');
     expect(compound.reason).toContain('分层验收开关命令必须单独执行');

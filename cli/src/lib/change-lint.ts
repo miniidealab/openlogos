@@ -10,7 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { parseAcceptanceCriteria, describeAcceptanceProblem } from './acceptance-criteria.js';
-import { parseAffectedDeclaration, knownScenarioIds } from './affected-scenarios.js';
+import { parseAffectedDeclaration, knownScenarioIds, layeredDeltaTouchedScenarioIds, lintMergedDeltaTouchedScenarioIds, scenarioIdOfFile } from './affected-scenarios.js';
 import { readMainPathSet, readMainPathLimit } from './main-path.js';
 import { join } from 'node:path';
 import {
@@ -267,6 +267,8 @@ export type ChangeLintWarningCode =
   | 'affected_scenarios_missing'
   // §2.109.4：声明 assessment: unknown——合法，但分层开启时验收范围会扩大。
   | 'affected_scenarios_unknown'
+  // §2.121.7（layered-two-tier-scope）：声明可用，但声明的场景中有本提案 delta 没有触及的——只提醒。
+  | 'affected_scenarios_without_delta'
   // §2.109.3：主链路小节结构错误 / 超过上限——写规格时的提醒；分层开启时 verify 据此判 FAIL。
   | 'main_path_invalid'
   | 'main_path_over_limit';
@@ -275,6 +277,10 @@ export interface ChangeLintWarning {
   code: ChangeLintWarningCode;
   message: string;
   fix_hint: string;
+  /** `affected_scenarios_without_delta` 列出的场景编号（字典序）；其余警告没有该字段。 */
+  scenarios?: string[];
+  /** `affected_scenarios_without_delta` 所在提案 `proposal.md` 的仓库相对路径（spec/cli-json-output.md，评审 code-r1 F4）。 */
+  path?: string;
 }
 
 // ── L4 族：delta 测试规格 ID 表首格可提取性（§2.82.2，fix-table-test-id-manual-marker）──
@@ -1203,6 +1209,16 @@ export function computeDecisionRecordWarnings(
 export const SLUG_STRICT_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 /** slug 词法硬拒绝：空值、路径分隔符、`.`、`..`、绝对路径（F8：显式 flag 缺值同拒）。 */
+/** delta 目录下（不递归）的 Markdown 文件名；目录不存在时为空。 */
+function listDeltaMarkdown(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  try {
+    return readdirSync(dir).map(String).filter(f => f.endsWith('.md')).sort();
+  } catch {
+    return [];
+  }
+}
+
 export function isDangerousSlug(slug: string): boolean {
   if (!slug) return true;
   if (slug === '.' || slug === '..') return true;
@@ -2256,6 +2272,61 @@ function runChangeLintChecks(root: string, proposalDir: string, slug: string): C
       message: `${relProposal}：受影响场景声明为「无法评估」（assessment: unknown）；分层验收开启时，提案级验收将判 FAIL。请逐个评估后改为 assessed，说不清波及范围时声明 shared_change: true`,
       fix_hint: '逐个评估后改为 assessment: assessed 并列出受影响场景；说不清波及范围时声明 shared_change: true（执行全部用例）',
     });
+  }
+
+  // §2.121.7（layered-two-tier-scope）：声明可用时，声明的场景中没有本提案 delta 的给出警告。
+  // 「delta 触及」按逐份测试用例文档比较用例行（§2.109.5）：首次合并前与修正待应用时用上方 L4 同一次合成的
+  // 合成前后字节；SPEC_MERGED 之后用已合并的测试变更集。不采用 verify 侧未合并时按文件名并入的回退。
+  if (affected.status === 'usable' && affected.recognized.length > 0) {
+    const touched = new Set<string>();
+    for (const file of listDeltaMarkdown(join(proposalDir, 'deltas/prd/3-technical-plan/2-scenario-implementation'))) {
+      const id = scenarioIdOfFile(file);
+      if (id) touched.add(id);
+    }
+    if (!specCompleteRaw || amendCtx !== null) {
+      const compared = new Set<string>();
+      for (const state of testAfterStates) {
+        const targetPath = state.target.targetPath;
+        if (!targetPath.endsWith('-test-cases.md')) continue;
+        const id = scenarioIdOfFile(targetPath);
+        if (!id) continue;
+        compared.add(targetPath);
+        try {
+          const one = buildTestChangeSet({ change: 'delta-touch', module: 'delta-touch', targets: [state.target] });
+          if (one.changed_test_ids.length > 0 || one.removed_test_ids.length > 0) touched.add(id);
+        } catch {
+          // 合成后态无法比较（已由 L4 报违规）：不据此提示，避免在违规之上叠加派生警告
+          touched.add(id);
+        }
+      }
+      // 有 delta 却没有合成后态的测试用例文档（合成失败，已由 L4 报违规）：同样不据此提示
+      for (const file of listDeltaMarkdown(join(proposalDir, 'deltas/test'))) {
+        if (!file.endsWith('-test-cases.md')) continue;
+        const id = scenarioIdOfFile(file);
+        if (id && !compared.has(`logos/resources/test/${file}`)) touched.add(id);
+      }
+    } else {
+      // SPEC_MERGED 之后：以已校验的测试变更集为证据逐份判断，无法比较合并前内容时不按文件名并入（评审 code-r1 F2）。
+      // 测试变更集本身不可读或无效时由既有判据另行报告，这里按文件名并入，不在无效证据上叠加提醒。
+      let read: ReturnType<typeof readTestChangeSet> | null = null;
+      try {
+        read = readTestChangeSet(root, proposalDir, { change: slug, module: moduleCtx.moduleId });
+      } catch { read = null; }
+      const ids = read && read.valid
+        ? lintMergedDeltaTouchedScenarioIds(root, proposalDir)
+        : layeredDeltaTouchedScenarioIds(root, proposalDir, 'invalid');
+      for (const id of ids) touched.add(id);
+    }
+    const without = affected.recognized.map(item => item.id).filter(id => !touched.has(id)).sort();
+    if (without.length > 0) {
+      layeredWarnings.push({
+        code: 'affected_scenarios_without_delta',
+        path: relProposal,
+        message: `受影响场景声明中的 ${without.join('、')} 没有本提案的 delta：完整档不会为它额外执行用例，简易档不评估受影响场景。只声明有 delta 的场景；确实受波及而没有改动规格或测试时，补对应的 delta，或声明 \`shared_change: true\``,
+        fix_hint: '从「受影响场景」段删去没有 delta 的场景；确实受波及时补对应的规格或测试 delta，或声明 shared_change: true',
+        scenarios: without,
+      });
+    }
   }
 
   // 主链路小节（§2.109.3）——读取与 verify 同源（readMainPathSet）；对象是测试文档的有效视图：

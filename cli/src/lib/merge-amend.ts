@@ -19,7 +19,7 @@ import {
   type ApplyBatchFn, type PlannedTarget,
 } from './merge-direct.js';
 import {
-  AMEND_INVALIDATED_MARKERS, captureBaselineTarget, changedPrototypeIdentities, collectPrototypeIdentities,
+  AMEND_INVALIDATED_MARKERS, captureBaselineTarget, caseChangesOf, changedPrototypeIdentities, collectPrototypeIdentities,
   computeDeltaDigest, gitBlobExists, MERGE_BASELINE_SCHEMA,
   readBaselineBefore, readSpecMergedRecord, sha256Hex,
   type MergeAmendmentRecord, type MergeBaseline, type MergeBaselineTarget,
@@ -212,7 +212,11 @@ function executeAmendInner(root: string, proposalDir: string, slug: string, plan
       const composed = composeTargetBytes(root, proposalDir, item.target, item.recorded.mode, item.beforeBytes, true);
       inputs.push({ kind: 'prepared', targetPath: item.target.targetPath, mode: 'MODIFY', bytes: composed.afterBytes });
       if (isTestTarget(item.target)) tests.push({ targetPath: item.target.targetPath, beforeBytes: item.beforeBytes, afterBytes: composed.afterBytes });
-      nextTargets.push({ ...item.recorded, after_sha256: sha256Hex(composed.afterBytes) });
+      // 修正后按基线 before → 本次 after 重算该文档的用例变化（评审 code-r2 F2）；算不出时去掉旧值
+      const recorded = { ...item.recorded };
+      delete recorded.case_changes;
+      const caseChanges = caseChangesOf(item.target.targetPath, item.recorded.mode === 'MODIFY' ? item.beforeBytes : null, composed.afterBytes);
+      nextTargets.push({ ...recorded, after_sha256: sha256Hex(composed.afterBytes), ...(caseChanges ? { case_changes: caseChanges } : {}) });
     }
     for (const item of plan.added) {
       const composed = composeTargetBytes(root, proposalDir, item.target, item.target.mode, item.beforeBytes, true);

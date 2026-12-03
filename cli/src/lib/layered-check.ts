@@ -90,6 +90,8 @@ export interface ReadinessProbe {
   mainPath: MainPathView;
   /** 阻塞项在前、提示在后；不含 `runner_not_narrowed`（由调用方按上一次验收的结论追加）。 */
   items: ReadinessItem[];
+  /** layered-two-tier-scope（§2.121.5）：配置残留 `proposal_only` 且不是 false，由调用方给出 `layered_proposal_only_ignored`。 */
+  proposalOnlyIgnored: boolean;
 }
 
 const item = (
@@ -113,10 +115,10 @@ export function sharedPathEntriesOf(view: LayeredConfigView): Array<{ path: stri
  * §2.113.3：配置结构与主链路的只读检查。
  * 阻塞项的判据与 verify 的 `main_path_invalid` / `main_path_over_limit` 相同（结构问题优先，另列超限）。
  *
- * layered-lite-tier（§2.118.6）：主链路两项的级别随档位变化——只跑本提案用例时主链路不参与验收，这两项降为提示，
- * 排在提示一组的最前。`proposalOnly` 省略时取配置中的实际档位（`status`）；`enable` 传入本次请求的目标档位。
+ * layered-two-tier-scope（§2.121.5）：主链路两项在两个档位下都是阻塞项（原「只跑本提案用例时降为提示」随
+ * `proposal_only` 删除）；残留的 `proposal_only` 只经 `proposalOnlyIgnored` 交给调用方给出警告。
  */
-export function probeReadiness(root: string, config: Record<string, unknown>, proposalOnly?: boolean): ReadinessProbe {
+export function probeReadiness(root: string, config: Record<string, unknown>): ReadinessProbe {
   const blockers: ReadinessItem[] = [];
   const notices: ReadinessItem[] = [];
 
@@ -158,7 +160,7 @@ export function probeReadiness(root: string, config: Record<string, unknown>, pr
   const problems = mainPath.problems
     .map(p => ({ file: p.file, id: p.id, code: p.code, line: p.line }))
     .sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
-  const mainPathSeverity: ReadinessSeverity = (proposalOnly ?? normalized.proposalOnly) ? 'notice' : 'blocker';
+  const mainPathSeverity: ReadinessSeverity = 'blocker';
   const mainPathItems: ReadinessItem[] = [];
   for (const p of problems) {
     mainPathItems.push(item(mainPathSeverity, 'main_path_invalid', `main path section problem: ${p.code}`, {
@@ -169,13 +171,13 @@ export function probeReadiness(root: string, config: Record<string, unknown>, pr
     mainPathItems.push(item(mainPathSeverity, 'main_path_over_limit',
       `main path cases ${mainPath.ids.length} exceed the limit ${normalized.mainPathMax}`));
   }
-  if (mainPathSeverity === 'blocker') blockers.push(...mainPathItems);
-  else notices.unshift(...mainPathItems);
+  blockers.push(...mainPathItems);
 
   return {
     config: configView,
     mainPath: { count: mainPath.ids.length, limit: normalized.mainPathMax, files: [...mainPath.files].sort(), problems },
     items: [...blockers, ...notices],
+    proposalOnlyIgnored: normalized.proposalOnlyIgnored,
   };
 }
 

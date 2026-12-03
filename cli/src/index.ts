@@ -123,8 +123,8 @@ Commands:
   layered <sub>      Layered verification: status (read-only self-check: effective config, main path sections,
                        whether the last proposal-level verify was narrowed, readiness list) / enable / disable
                        (only write verify.layered.enabled and the tier; need host approval when run by an AI agent):
-                       enable [--lite [--proposal-only]] (--lite = lite tier; --proposal-only = only the cases of
-                       the proposal) [--format json]
+                       enable [--lite] (--lite = lite tier: only this proposal's cases and the main-path cases;
+                       without it = full tier) [--format json]
   history <sub>      Verification history of verify / smoke runs (read-only): list [--kind verify|smoke] [--slug <s>]
                        [--result pass|fail|aborted] [--module <id>] [--level proposal|release]
                        [--commit <sha>] [--limit <n>] / show <run_id>
@@ -208,6 +208,12 @@ async function main() {
     const { selectTestsCommand } = await import('./commands/select-tests.js');
     selectTestsCommand(args.slice(1));
     return;
+  }
+
+  if (args[0] === 'layered' && globalTokens.includes('--proposal-only')) {
+    // layered-two-tier-scope（§2.121.5，评审 code-r1 F5）：已删除的参数先于全局 --help / --version 按用法错误处理
+    const { rejectRemovedLayeredFlags } = await import('./commands/layered.js');
+    rejectRemovedLayeredFlags(args.slice(1));
   }
 
   if (args.length === 0 || globalTokens.includes('--help') || globalTokens.includes('-h')) {

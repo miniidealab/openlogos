@@ -121,12 +121,17 @@ describe('S13 分层验收 — 配置与未开启', () => {
 });
 
 describe('S13 分层验收 — 三层集合与受影响场景', () => {
-  it('UT-S13-221: 三层合集与去重', () => {
+  it('UT-S13-221: 三层合集与去重（layered-two-tier-scope 修改）', () => {
     const run = verify(lv({ docs: { 'core-S01-test-cases.md': table(['UT-S01-01', 'UT-S01-02', 'UT-S01-03']) + mainPathSection(['UT-S01-01']) } }));
     const l = run.data.layers;
+    // 缺省 P 为 5 条：只来自声明的 S02 不额外纳入用例
     expect(l.total.ids).toEqual(P_DEFAULT);
-    expect(l.total.count).toBe(7);
-    expect(new Set(l.total.ids).size).toBe(7);
+    expect(l.total.count).toBe(5);
+    expect(new Set(l.total.ids).size).toBe(5);
+    for (const id of ['UT-S02-01', 'UT-S02-02']) {
+      expect(l.total.ids, id).not.toContain(id);
+      expect(l.affected.ids, id).not.toContain(id);
+    }
     expect(l.changed.ids).toEqual(['UT-S01-04']);
     const scenarios = Object.fromEntries(l.affected.scenarios.map((s: any) => [s.id, s.sources]));
     expect(scenarios.S01).toContain('delta');
@@ -136,7 +141,7 @@ describe('S13 分层验收 — 三层集合与受影响场景', () => {
     expect(l.execution.ids).toEqual(P_DEFAULT);
   });
 
-  it('UT-S13-222: 清单交给测试入口，集合外用例不计未覆盖', () => {
+  it('UT-S13-222: 清单交给测试入口，集合外用例不计未覆盖（layered-two-tier-scope 修改）', () => {
     const f = lv();
     // 进程内调用：断言调用结束后进程环境中两个变量恢复原状
     const saved = { e: process.env.OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS, s: process.env.OPENLOGOS_VERIFY_SLICE_SCOPE, l: process.env.LV_LOG, c: process.env.LV_SCRIPT };
@@ -162,8 +167,9 @@ describe('S13 分层验收 — 三层集合与受影响场景', () => {
     expect(calls[0].eligible).toEqual(P_DEFAULT);
     expect(calls[0].slice_scope).toBeNull();
     expect(calls[0].executed).toEqual(P_DEFAULT);
-    expect(data.summary.defined_count).toBe(7);
+    expect(data.summary.defined_count).toBe(5);
     expect(data.uncovered_cases).toEqual([]);
+    for (const id of ['UT-S02-01', 'UT-S02-02', 'UT-S03-02', 'UT-S04-02']) expect(data.uncovered_cases.map((c: any) => c.id), id).not.toContain(id);
     expect(data.gate.result).toBe('PASS');
     expect(data.layers.outside_result_count).toBe(0);
   });
@@ -176,18 +182,22 @@ describe('S13 分层验收 — 三层集合与受影响场景', () => {
     expect(run.data.gate.result).toBe('PASS');
   });
 
-  it('UT-S13-224: 人工用例不进入受影响用例', () => {
+  it('UT-S13-224: 人工用例不进入受影响用例；只来自声明的 S04 不额外纳入（layered-two-tier-scope 修改）', () => {
     const run = verify(lv({ declaration: declarationYaml({ scenarios: ['S04'] }) }));
-    expect(run.data.layers.affected.ids).toContain('UT-S04-02');
-    expect(run.data.layers.affected.ids).not.toContain('UT-S04-01');
-    expect(run.data.layers.total.ids).not.toContain('UT-S04-01');
-    expect(executedOf(run)).toContain('UT-S04-02');
+    const s04 = run.data.layers.affected.scenarios.find((s: any) => s.id === 'S04');
+    expect(s04?.sources).toEqual(['declared']);
+    for (const id of ['UT-S04-01', 'UT-S04-02']) {
+      expect(run.data.layers.affected.ids, id).not.toContain(id);
+      expect(run.data.layers.total.ids, id).not.toContain(id);
+      expect(executedOf(run), id).not.toContain(id);
+    }
   });
 
-  it('UT-S13-235: 提案尚未合并时本提案用例为空', () => {
+  it('UT-S13-235: 提案尚未合并时本提案用例为空（layered-two-tier-scope 夹具更新）', () => {
     const run = verify(lv({ merged: false }));
     expect(run.data.layers.changed).toEqual({ count: 0, ids: [] });
-    expect(run.data.layers.affected.ids).toEqual(['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S02-01', 'UT-S02-02']);
+    // 只来自声明的 S02 不额外纳入用例
+    expect(run.data.layers.affected.ids).toEqual(['UT-S01-01', 'UT-S01-02', 'UT-S01-03']);
     expect(run.data.layers.main_path.ids).toEqual(['UT-S03-01']);
     expect(run.data.gate.reason).not.toBe('test_change_set_invalid');
     expect(run.data.change_set_diagnostic).toBeUndefined();
@@ -420,8 +430,8 @@ describe('S13 分层验收 — 主链路约束', () => {
     expect(run.report).toContain('移出主链路');
   });
 
-  it('UT-S13-242: 非主链路偶发与未开启时的主链路偶发照常放行', () => {
-    const a = verify(lv({ script: { cases: { 'UT-S02-01': ['fail', 'pass'] } } }));
+  it('UT-S13-242: 非主链路偶发与未开启时的主链路偶发照常放行（layered-two-tier-scope 修改）', () => {
+    const a = verify(lv({ script: { cases: { 'UT-S01-01': ['fail', 'pass'] } } }));
     expect(a.data.gate.result).toBe('PASS');
     expect(warningCodes(a.data)).toContain('flaky_cases_present');
     expect(a.data.layers.main_path.flaky_ids).toEqual([]);
@@ -431,10 +441,10 @@ describe('S13 分层验收 — 主链路约束', () => {
     expect(b.data.layers).toBeUndefined();
   });
 
-  it('UT-S13-243: 分层下的原因优先级', () => {
+  it('UT-S13-243: 分层下的原因优先级（layered-two-tier-scope 夹具更新）', () => {
     const flaky = { 'UT-S03-01': ['fail', 'pass'] };
     const arms: Array<[string, Record<string, unknown>, Record<string, unknown>, string]> = [
-      ['另有用例失败', { cases: { ...flaky, 'UT-S02-01': 'fail' } }, { cases: { 'UT-S02-01': 'fail' } }, 'failed_cases'],
+      ['另有用例失败', { cases: { ...flaky, 'UT-S01-01': 'fail' } }, { cases: { 'UT-S01-01': 'fail' } }, 'failed_cases'],
       ['预跑命令非零退出', { cases: flaky, exit: { 2: 3 } }, { exit: { 1: 3 } }, 'pre_run_failed'],
       ['账本有非法行', { cases: flaky, invalidLine: [1, 2] }, { invalidLine: [1, 2] }, 'result_ledger_inconsistent'],
     ];
@@ -449,11 +459,12 @@ describe('S13 分层验收 — 主链路约束', () => {
 });
 
 describe('S13 分层验收 — 测试入口未收窄', () => {
-  it('UT-S13-244: 测试入口未收窄且因集合外失败而非零退出', () => {
+  it('UT-S13-244: 测试入口未收窄且因集合外失败而非零退出（layered-two-tier-scope 修改）', () => {
     const run = verify(lv({ mode: 'wide', script: { cases: { 'UT-S03-02': 'fail' } } }));
     expect(run.calls[0].executed).toEqual(ALL_DEFAULT);
     expect(run.data.failed_cases).toEqual([]);
-    expect(run.data.layers.outside_result_count).toBe(2);
+    // P 为 5 条：上报的 9 条中 UT-S02-01、UT-S02-02、UT-S03-02、UT-S04-02 在集合外
+    expect(run.data.layers.outside_result_count).toBe(4);
     expect(warningCodes(run.data)).toContain('layered_runner_not_narrowed');
     expect(run.data.consistency.ok).toBe(true);
     expect(run.data.consistency.outside_eligible_result_ids).toEqual([]);
@@ -464,36 +475,36 @@ describe('S13 分层验收 — 测试入口未收窄', () => {
     expect(run.data.gate).toEqual({ result: 'FAIL', reason: 'pre_run_failed' });
   });
 
-  it('UT-S13-269: 集合外失败行被忽略且入口零退出时放行', () => {
+  it('UT-S13-269: 集合外失败行被忽略且入口零退出时放行（layered-two-tier-scope 修改）', () => {
     const run = verify(lv({ mode: 'wide', script: { cases: { 'UT-S03-02': 'fail' }, exit: { 1: 0 } } }));
     expect(run.data.failed_cases).toEqual([]);
-    expect(run.data.layers.outside_result_count).toBe(2);
+    expect(run.data.layers.outside_result_count).toBe(4);
     expect(warningCodes(run.data)).toContain('layered_runner_not_narrowed');
     expect(run.data.pre_run.commands[0].status).toBe('pass');
     expect(run.data.gate).toEqual({ result: 'PASS', reason: null });
     expect(run.status).toBe(0);
   });
 
-  it('UT-S13-245: 入口未收窄但未上报时不告警', () => {
+  it('UT-S13-245: 入口未收窄但未上报时不告警（layered-two-tier-scope 夹具更新）', () => {
     const run = verify(lv({ mode: 'quiet' }));
     expect(run.calls[0].executed).toEqual(ALL_DEFAULT);
     expect(run.data.layers.outside_result_count).toBe(0);
     expect(warningCodes(run.data)).not.toContain('layered_runner_not_narrowed');
-    expect(run.data.summary.defined_count).toBe(7);
+    expect(run.data.summary.defined_count).toBe(5);
     expect(run.data.gate.result).toBe('PASS');
   });
 
-  it('UT-S13-246: 失败复跑的范围在 P 之内', () => {
-    const run = verify(lv({ mode: 'wide', script: { cases: { 'UT-S02-01': ['fail', 'pass'], 'UT-S03-02': ['fail', 'pass'] } } }));
-    expect(run.data.rerun.requested_ids).toEqual(['UT-S02-01']);
-    expect(run.data.flaky_cases.map((c: any) => c.id)).toEqual(['UT-S02-01']);
+  it('UT-S13-246: 失败复跑的范围在 P 之内（layered-two-tier-scope 修改）', () => {
+    const run = verify(lv({ mode: 'wide', script: { cases: { 'UT-S01-01': ['fail', 'pass'], 'UT-S03-02': ['fail', 'pass'] } } }));
+    expect(run.data.rerun.requested_ids).toEqual(['UT-S01-01']);
+    expect(run.data.flaky_cases.map((c: any) => c.id)).toEqual(['UT-S01-01']);
     expect(run.calls).toHaveLength(2);
-    expect(run.calls[1].eligible).toEqual(['UT-S02-01']);
+    expect(run.calls[1].eligible).toEqual(['UT-S01-01']);
   });
 });
 
 describe('S13 分层验收 — 报告、JSON 与验收历史', () => {
-  it('UT-S13-247: 提案级报告的级别与验收范围小节', () => {
+  it('UT-S13-247: 提案级报告的级别与验收范围小节（layered-two-tier-scope 夹具更新）', () => {
     const f = lv();
     const run = verify(f, { args: [] });
     expect(run.status).toBe(0);
@@ -501,10 +512,12 @@ describe('S13 分层验收 — 报告、JSON 与验收历史', () => {
     expect(report).toContain('| 级别 / Level | 提案级（分层）/ proposal (layered) |');
     expect(report).toContain('## 验收范围 / Verification Scope');
     expect(report).toContain('| 本提案用例 / Changed | 1 |');
-    expect(report).toContain('| 受影响用例 / Affected | 6 |');
+    expect(report).toContain('| 受影响用例 / Affected | 4 |');
     expect(report).toMatch(/\| 主链路用例 \/ Main path \| 1（上限 \/ limit 50） \|/);
-    expect(report).toContain('| 合计（提案集合）/ Total | 7 |');
+    expect(report).toContain('| 合计（提案集合）/ Total | 5 |');
     expect(report).toContain('S01（delta）、S02（declared）');
+    // 只来自声明的场景单列并写明未额外纳入用例
+    expect(report).toMatch(/只来自声明的场景 \/ Declared only：S02（该声明未额外纳入用例/);
     expect(report).toContain('扩大级别 / Expansion：`none`');
     expect(report).toContain('集合外结果行数 / Results outside the set：0');
     expect(report).toContain('提案级通过不等于可以发布');
@@ -599,7 +612,7 @@ describe('S13 分层验收 — 报告、JSON 与验收历史', () => {
 });
 
 describe('S13 分层验收 — 场景测试', () => {
-  it('ST-S13-48: 分层开启的提案级验收只跑该跑的部分', () => {
+  it('ST-S13-48: 分层开启的提案级验收只跑该跑的部分（layered-two-tier-scope 修改）', () => {
     const f = lv();
     const run = verify(f);
     expect(run.status).toBe(0);
@@ -608,8 +621,8 @@ describe('S13 分层验收 — 场景测试', () => {
     expect(run.data.layers.expansion.level).toBe('none');
     expect(run.calls).toHaveLength(1);
     expect(run.calls[0].executed).toEqual(P_DEFAULT);
-    expect(run.calls[0].executed).not.toContain('UT-S03-02');
-    expect(run.calls[0].executed).not.toContain('UT-S04-02');
+    // 只来自声明的 S02 与 P 之外的 UT-S03-02、UT-S04-02 都未执行
+    for (const id of ['UT-S02-01', 'UT-S02-02', 'UT-S03-02', 'UT-S04-02']) expect(run.calls[0].executed, id).not.toContain(id);
     const rows = readFileSync(join(f.root, RESULTS), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l).id).sort();
     expect(rows).toEqual(P_DEFAULT);
     expect(run.report).toContain('提案级（分层）');
@@ -619,7 +632,7 @@ describe('S13 分层验收 — 场景测试', () => {
     const latest = history(f).data.runs[0];
     expect(latest.level).toBe('proposal');
     expect(latest.gate.result).toBe('PASS');
-    expect(latest.counts.defined).toBe(7);
+    expect(latest.counts.defined).toBe(5);
   });
 
   it('ST-S13-49: 评估不可用时扩大而不是放过', () => {

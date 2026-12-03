@@ -11,6 +11,7 @@ import { basename, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { readBaselineBefore, readSpecMergedRecord, sha256Hex } from './merge-baseline.js';
 import { buildTestChangeSet } from './test-change-set.js';
+import { TEST_ID_ANCHORED_RE } from './test-id.js';
 import { runGitReadonly, runGitReadonlyBuffer, withGitReadonlyEnv } from './git-readonly.js';
 
 export const AFFECTED_SCENARIOS_SECTION_TITLES = ['受影响场景', 'Affected Scenarios'] as const;
@@ -246,6 +247,100 @@ export function layeredDeltaTouchedScenarioIds(
     }
   }
   return Array.from(ids).sort();
+}
+
+/**
+ * change-lint 在 `SPEC_MERGED` 之后的「本提案 delta 触及的场景」（功能规格 §2.121.7，评审 code-r1 F2、code-r2 F2），字典序。
+ *
+ * 与 `layeredDeltaTouchedScenarioIds` 的区别只在「无法逐份比较」时：verify 侧按文件名并入（§2.109.5 的回退），
+ * change-lint 不采用该回退，逐份文档取证据，不用提案级的新增 / 删除数组去推断归属（跨文档删除、移动会归错）：
+ *   ① 能逐份比较（合并基线的合并前内容可读、合并后内容未变）：结论与 verify 相同；
+ *   ② 否则，合并基线为该文档记下了合并时逐份比较的用例变化（`case_changes`），且合并后内容未变：有新增、修改或删除即触及；
+ *   ③ 否则（本字段之前写入的合并记录、或合并后内容已变）：从该文档自己的 delta 恢复归属——delta 中有用例定义行
+ *      或删除用例 / 章节的块即算触及（保守：只会少报提醒，不会误报）；只改主链路小节、覆盖说明等的 delta 不算触及。
+ * 场景文档的 delta 照常算触及。
+ */
+export function lintMergedDeltaTouchedScenarioIds(
+  root: string,
+  proposalDir: string,
+  seams: DeltaTouchSeams = {},
+): string[] {
+  const ids = new Set<string>();
+  for (const file of listMarkdown(join(proposalDir, DELTA_SCENARIO_DIR), false)) {
+    const id = scenarioIdOfFile(file);
+    if (id) ids.add(id);
+  }
+  const docs = deltaTestCaseDocs(proposalDir);
+  if (docs.length === 0) return Array.from(ids).sort();
+  const baseline = readSpecMergedRecord(proposalDir).baseline;
+  const compare = seams.compare ?? buildTestChangeSet;
+  let gate: LocalBlobGate | null = null;
+  const canRead: LocalBlobGate = blobId => (gate ??= localBlobGate(root, seams.gitVersion ?? gitVersionOf))(blobId);
+  for (const doc of docs) {
+    if (ids.has(doc.scenario)) continue;
+    const targetPath = `${TEST_DOC_DIR}/${doc.file}`;
+    // ① 逐份比较
+    const exact = baseline === null ? null : testCaseDocChanged(root, targetPath, baseline, compare, canRead, seams.readBaselineBefore);
+    if (exact !== null) {
+      if (exact) ids.add(doc.scenario);
+      continue;
+    }
+    // ② 合并时记下的该文档用例变化（合并后内容未变时才采信）
+    const target = baseline?.targets.find(t => t.path === targetPath);
+    if (target?.case_changes && currentSha256(root, targetPath) === target.after_sha256) {
+      if (target.case_changes.changed.length > 0 || target.case_changes.removed.length > 0) ids.add(doc.scenario);
+      continue;
+    }
+    // ③ 从该文档自己的 delta 恢复归属
+    if (deltaChangesCases(join(proposalDir, DELTA_TEST_DIR, doc.file), compare)) ids.add(doc.scenario);
+  }
+  return Array.from(ids).sort();
+}
+
+function currentSha256(root: string, targetPath: string): string | null {
+  try {
+    const abs = join(root, ...targetPath.split('/'));
+    return existsSync(abs) ? sha256Hex(readFileSync(abs)) : null;
+  } catch {
+    return null;
+  }
+}
+
+const REMOVAL_HEADING_RE = /^#{2,6}\s+REMOVED(?:-ITEMS)?\b/;
+/** REMOVED-ITEMS 列表项：取首个记号，再交给权威测试 ID 语法（test-id.ts）判断，不另写 ID 语法。 */
+const LIST_ITEM_FIRST_TOKEN_RE = /^\s*[-*]\s+`?([^\s`]+)/;
+const listItemIsTestId = (line: string): boolean => {
+  const m = LIST_ITEM_FIRST_TOKEN_RE.exec(line);
+  return m !== null && TEST_ID_ANCHORED_RE.test(m[1]);
+};
+
+/**
+ * 测试用例文档的 delta 是否改动用例：delta 中的表格含用例定义行，或有删除用例（REMOVED-ITEMS 列出用例编号）
+ * 或删除整节（REMOVED）的块。只新增 / 改写主链路小节、覆盖说明、导言的 delta 不算。读不了时按改动处理。
+ */
+function deltaChangesCases(deltaPath: string, compare: typeof buildTestChangeSet): boolean {
+  let text: string;
+  try {
+    text = readFileSync(deltaPath, 'utf8');
+  } catch {
+    return true;
+  }
+  try {
+    const defined = compare({ change: 'delta-touch', module: 'delta-touch', targets: [{ targetPath: 'delta.md', beforeBytes: null, afterBytes: Buffer.from(text) }] });
+    if (defined.changed_test_ids.length > 0) return true;
+  } catch {
+    return true;
+  }
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const h = REMOVAL_HEADING_RE.exec(lines[i]);
+    if (!h) continue;
+    if (!/REMOVED-ITEMS/.test(lines[i])) return true; // 删除整节：按改动处理
+    for (let k = i + 1; k < lines.length && !/^#{1,6}\s/.test(lines[k]); k += 1) {
+      if (listItemIsTestId(lines[k])) return true;
+    }
+  }
+  return false;
 }
 
 /**

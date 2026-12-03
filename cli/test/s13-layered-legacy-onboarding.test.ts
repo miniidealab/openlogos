@@ -92,7 +92,8 @@ function legacyProject(outside: Outside, record: string): Lv {
     // 已合并测试规格只定义 UT-S01-01（S01）与 UT-S02-01（S02）；本提案在 S01 新增 UT-S01-03
     docs: { 'core-S01-test-cases.md': table(['UT-S01-01']), 'core-S02-test-cases.md': table([OUTSIDE]) },
     change: { target: 'core-S01-test-cases.md', added: ['UT-S01-03'] },
-    layered: { enabled: true, tier: 'lite' },
+    // layered-two-tier-scope（ST-S13-87 修改）：简易档只执行本提案与主链路用例，本用例要验证的集合由完整档给出
+    layered: { enabled: true, tier: 'full' },
     declaration: declarationYaml({ scenarios: [] }),
     config: { sourceRoots: { src: ['src'], test: ['tests'] } },
     // 存量项目：测试命令直接运行测试框架
@@ -124,7 +125,7 @@ function lastRun(f: Lv, outside: Outside): any {
 }
 
 describe('S13 分层验收简易档 — 场景测试：存量项目接入', () => {
-  it('ST-S13-87: 端到端：存量 vitest 项目接入前后，以各测试文件的执行记录与两边的结果行为证', () => {
+  it('ST-S13-87: 端到端：存量 vitest 项目接入前后，以各测试文件的执行记录与两边的结果行为证（layered-two-tier-scope 修改）', () => {
     expect(existsSync(VITEST_BIN), `缺少 vitest 入口文件：${VITEST_BIN}`).toBe(true);
     const totals: string[][] = [];
 
@@ -138,7 +139,7 @@ describe('S13 分层验收简易档 — 场景测试：存量项目接入', () =
       const v1 = runVerify(CLI, f, { env: nestedEnv(outside, { LLT_FILE_ORDER: order }) });
       const label = `接入前（${order}）\n${v1.stdout}\n${v1.stderr}`;
       expect(v1.data?.gate, label).toEqual({ result: 'PASS', reason: null });
-      expect(v1.data.layers.tier, label).toBe('lite');
+      expect(v1.data.layers.tier, label).toBe('full');
       expect(v1.data.layers.expansion.level, label).toBe('none');
       expect(v1.data.layers.total.ids, label).toEqual(IN_SET);
       // 文件确实按指定顺序执行；两个文件都留下了执行记录

@@ -283,11 +283,12 @@ describe('S13 共享路径的覆盖声明 — 命中判定', () => {
     expect(withObject.data.warnings).toEqual(plain.data.warnings);
   });
 
-  it('UT-S13-393: 警告不改变门禁结论', () => {
+  it('UT-S13-393: 警告不改变门禁结论（layered-two-tier-scope 修改）', () => {
     const paths = ['**/package.json', { path: 'infra/**', covered_by: ['S99'] }];
     const changes = { 'package.json': '{}\n', 'infra/router.toml': 'a = 1\n' };
     const ok = verify(sc(paths, { changes }));
-    const bad = verify(sc(paths, { changes, script: { cases: { 'UT-S02-01': 'fail' } }, verify: { rerun_failed: { enabled: false } } }));
+    // P 内的 UT-S01-01 失败（S02 只来自声明，已不在 P 内）
+    const bad = verify(sc(paths, { changes, script: { cases: { 'UT-S01-01': 'fail' } }, verify: { rerun_failed: { enabled: false } } }));
     for (const run of [ok, bad]) {
       expect(warningCodes(run.data)).toContain('layered_shared_change_unverified');
       expect(warningCodes(run.data)).toContain('layered_coverage_declaration_unusable');
@@ -352,14 +353,18 @@ describe('S13 共享路径的覆盖声明 — 切片 checkpoint、发布级与�
     return f;
   }
 
-  it('UT-S13-386: 切片 checkpoint：baseline 范围并入覆盖场景，owned 范围不变', () => {
+  it('UT-S13-386: 切片 checkpoint：baseline 范围并入覆盖场景，owned 范围不变（layered-two-tier-scope 修改）', () => {
     const base = verify(scSliced('baseline'));
     expect(base.data.verify_mode).toBe('slice-checkpoint');
     const exec = base.data.layers.execution.ids;
-    for (const id of ['UT-S03-01', ...S08, 'UT-S02-01', 'UT-S02-02']) expect(exec, id).toContain(id);
-    expect(exec).not.toContain('UT-S90-03');
-    for (const id of ['UT-S03-01', ...S08]) expect(executedOf(base), id).toContain(id);
+    // 基线部分 = (A′ ∪ MP) 去掉 pending：主链路 + 覆盖场景 S08；S90 没有既有用例；只来自声明的 S02 不纳入
+    expect([...exec].sort()).toEqual(['UT-S03-01', ...S08, 'UT-S90-01', 'UT-S90-02'].sort());
+    expect(sourcesOf(base.data, 'S02')).toEqual(['declared']);
+    for (const id of ['UT-S02-01', 'UT-S02-02', 'UT-S90-03']) expect(exec, id).not.toContain(id);
+    expect(executedOf(base)).toEqual([...exec].sort());
+    for (const id of ['UT-S02-01', 'UT-S02-02']) expect(executedOf(base), id).not.toContain(id);
     expect(base.data.layers.total.ids).toEqual(expect.arrayContaining(S08));
+    for (const id of ['UT-S02-01', 'UT-S02-02']) expect(base.data.layers.total.ids, id).not.toContain(id);
     expect(base.data.layers.shared_paths.covered).toEqual([{ file: 'infra/router.toml', scenarios: ['S08'] }]);
     const owned = verify(scSliced('owned'));
     expect(owned.data.verify_mode).toBe('slice-checkpoint');

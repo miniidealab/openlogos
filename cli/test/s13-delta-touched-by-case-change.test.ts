@@ -187,10 +187,15 @@ describe('S13 测试用例文档按用例变化判断 delta 触及 — 没有改
     expect(run.data.layers.total.ids).toEqual(['UT-S03-01']);
   });
 
-  it('UT-S13-302: 声明的场景不受影响', () => {
+  it('UT-S13-302: 声明的场景不受影响（layered-two-tier-scope 修改）', () => {
     const run = verify(ld({ deltas: D_MAIN_S02, scenarios: ['S02'] }));
     expect(scenariosOf(run.data)).toEqual([{ id: 'S02', sources: ['declared'] }]);
-    for (const id of S02) expect(run.data.layers.total.ids).toContain(id);
+    // 只来自声明：S02 的其余用例不进 P；经 D-main 列入主链路的 UT-S02-01 照常入选
+    expect(run.data.layers.total.ids).toContain('UT-S02-01');
+    for (const id of ['UT-S02-02', 'UT-JSON-90']) expect(run.data.layers.total.ids, id).not.toContain(id);
+    const executed = executedOf(run);
+    expect(executed).toContain('UT-S02-01');
+    for (const id of ['UT-S02-02', 'UT-JSON-90']) expect(executed, id).not.toContain(id);
   });
 
   it('UT-S13-307: 场景没有 delta 来源时扩大与判失败规则照常生效', () => {

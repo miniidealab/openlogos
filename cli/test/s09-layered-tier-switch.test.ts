@@ -38,35 +38,39 @@ const sw = (root: string, sub: string, ...flags: string[]) => cli(root, ['layere
 const layeredOf = (root: string): Record<string, any> | undefined => readConfig(root).verify?.layered;
 
 describe('S09 分层验收开关的档位参数 — 写入规则', () => {
-  it('UT-S09-535: 开启简易档与只跑本提案用例：写入与输出', () => {
-    const arms: Array<[string[], boolean, Record<string, unknown>]> = [
-      [['--lite'], false, { enabled: true, tier: 'lite' }],
-      [['--lite', '--proposal-only'], true, { enabled: true, tier: 'lite', proposal_only: true }],
-    ];
-    for (const [flags, proposalOnly, expected] of arms) {
-      const root = lp();
-      const before = readConfig(root);
-      const r = sw(root, 'enable', ...flags);
-      const name = flags.join(' ');
-      expect(r.status, `${name}\n${r.stderr}`).toBe(0);
-      expect(r.data, name).toMatchObject({
-        enabled: true, changed: true, tier: 'lite', proposal_only: proposalOnly,
-        previous_enabled: null, previous_tier: null, previous_proposal_only: null,
-      });
-      expect(r.data.hints, name).toContain('runner_must_select_files');
-      const raw = readFileSync(join(root, 'logos/logos.config.json'), 'utf8');
-      const after = JSON.parse(raw);
-      expect(after.verify.layered, name).toEqual(expected);
-      // 其他键的顺序与取值不变：顶层键顺序相同，verify 内既有键在前、新建的 layered 在末尾
-      expect(Object.keys(after), name).toEqual(Object.keys(before));
-      expect(Object.keys(after.verify), name).toEqual([...Object.keys(before.verify), 'layered']);
-      expect(after.zzz_marker, name).toBe('keep');
-      expect(after.verify.result_path, name).toBe(before.verify.result_path);
-      expect(raw, name).toBe(`${JSON.stringify(after, null, 2)}\n`);
-    }
+  it('UT-S09-535: 开启简易档：写入与输出；--proposal-only 不再写入（layered-two-tier-scope 修改）', () => {
+    // ① 开启简易档
+    const root = lp();
+    const before = readConfig(root);
+    const r = sw(root, 'enable', '--lite');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.data).toMatchObject({
+      enabled: true, changed: true, tier: 'lite', proposal_only: false,
+      previous_enabled: null, previous_tier: null, previous_proposal_only: null,
+    });
+    expect(r.data.hints).toContain('runner_must_select_files');
+    const raw = readFileSync(join(root, 'logos/logos.config.json'), 'utf8');
+    const after = JSON.parse(raw);
+    expect(after.verify.layered).toEqual({ enabled: true, tier: 'lite' });
+    // 其他键的顺序与取值不变：顶层键顺序相同，verify 内既有键在前、新建的 layered 在末尾
+    expect(Object.keys(after)).toEqual(Object.keys(before));
+    expect(Object.keys(after.verify)).toEqual([...Object.keys(before.verify), 'layered']);
+    expect(after.zzz_marker).toBe('keep');
+    expect(after.verify.result_path).toBe(before.verify.result_path);
+    expect(raw).toBe(`${JSON.stringify(after, null, 2)}\n`);
+
+    // ② 带已删除的 --proposal-only：用法错误，stdout 为空、stderr 说明已删除，配置不变
+    const other = lp();
+    const otherBefore = mark(other);
+    const removed = sw(other, 'enable', '--lite', '--proposal-only');
+    expect(removed.status).toBe(1);
+    expect(removed.stdout).toBe('');
+    expect(removed.stderr).toContain('--proposal-only');
+    expect(removed.stderr).toContain('已删除');
+    expect(mark(other)).toEqual(otherBefore);
   });
 
-  it('UT-S09-536: 只改档位、写回完整档、不创建档位键、已是目标时零写入', () => {
+  it('UT-S09-536: 只改档位、写回完整档、不创建档位键、已是目标时零写入（layered-two-tier-scope 修改）', () => {
     // ① 已开启完整档 → 简易档
     const a = lp({ layered: { enabled: true } });
     const ra = sw(a, 'enable', '--lite');
@@ -83,12 +87,14 @@ describe('S09 分层验收开关的档位参数 — 写入规则', () => {
     expect(layeredOf(b)).toEqual({ enabled: true, tier: 'full' });
     expect(Object.prototype.hasOwnProperty.call(layeredOf(b), 'proposal_only')).toBe(false);
 
-    // ③ 简易档 → 只跑本提案用例
+    // ③ 带已删除的 --proposal-only：用法错误，配置文件字节不变（layered-two-tier-scope）
     const c = lp({ layered: { enabled: true, tier: 'lite' } });
+    const cBefore = mark(c);
     const rc = sw(c, 'enable', '--lite', '--proposal-only');
-    expect(rc.status, rc.stderr).toBe(0);
-    expect(rc.data).toMatchObject({ changed: true, tier: 'lite', proposal_only: true, previous_proposal_only: null });
-    expect(layeredOf(c)).toEqual({ enabled: true, tier: 'lite', proposal_only: true });
+    expect(rc.status).toBe(1);
+    expect(rc.stdout).toBe('');
+    expect(rc.stderr).toContain('--proposal-only');
+    expect(mark(c)).toEqual(cBefore);
 
     // ④ 没有 verify.layered 的项目执行不带参数的 enable：只有 enabled，没有 tier 键
     const d = lp();
@@ -123,22 +129,24 @@ describe('S09 分层验收开关的档位参数 — 写入规则', () => {
       const name = args.join(' ');
       expect(r.status, name).toBe(1);
       expect(r.stdout, name).toBe('');
-      expect(r.stderr, name).toContain('openlogos layered enable [--lite [--proposal-only]]');
+      expect(r.stderr, name).toContain('openlogos layered enable [--lite]');
       expect(mark(root), name).toEqual(before);
     }
   });
 
-  it('UT-S09-538: 关闭保留档位，之后不带参数的开启写回完整档', () => {
+  it('UT-S09-538: 关闭保留档位，之后不带参数的开启写回完整档（layered-two-tier-scope 修改）', () => {
     const root = lp({ layered: { enabled: true, tier: 'lite', proposal_only: true } });
     const off = sw(root, 'disable');
     expect(off.status, off.stderr).toBe(0);
-    expect(off.data).toMatchObject({ enabled: false, changed: true, tier: 'lite', proposal_only: true });
+    expect(off.data).toMatchObject({ enabled: false, changed: true, tier: 'lite', proposal_only: false });
     expect(off.data.previous_tier).toBeUndefined();
+    // disable 不动其他键：残留的 proposal_only 原样保留
     expect(layeredOf(root)).toEqual({ enabled: false, tier: 'lite', proposal_only: true });
 
     const st = sw(root, 'status');
     expect(st.status, st.stderr).toBe(0);
-    expect(st.data.config).toMatchObject({ enabled: false, tier: 'lite', proposal_only: true });
+    expect(st.data.config).toMatchObject({ enabled: false, tier: 'lite', proposal_only: false });
+    expect(st.data.warnings.map((w: any) => w.code)).toContain('layered_proposal_only_ignored');
 
     const on = sw(root, 'enable');
     expect(on.status, on.stderr).toBe(0);
@@ -146,7 +154,7 @@ describe('S09 分层验收开关的档位参数 — 写入规则', () => {
     expect(layeredOf(root)).toEqual({ enabled: true, tier: 'full' });
   });
 
-  it('UT-S09-539: 开启前自检按目标档位判断主链路两项', () => {
+  it('UT-S09-539: 开启前自检：主链路两项在两个档位下都是阻塞项（layered-two-tier-scope 修改）', () => {
     const arms: Array<[string, Parameters<typeof createLp>[0], (root: string) => void, string]> = [
       ['甲：超限', { layered: { main_path_max: 1 } },
         root => put(root, S01, table(['UT-S01-01', 'UT-S01-02']) + mainPathSection(['UT-S01-01', 'UT-S01-02'])), 'main_path_over_limit'],
@@ -157,27 +165,9 @@ describe('S09 分层验收开关的档位参数 — 写入规则', () => {
       const root = lp(opts);
       breakMainPath(root);
       const itemOf = (items: any[]) => items.filter((i: any) => i.code === code);
-
-      // ① 目标为只跑本提案用例：开启成功，主链路问题列为提示
-      const po = sw(root, 'enable', '--lite', '--proposal-only');
-      expect(po.status, `${name}\n${po.stderr}`).toBe(0);
-      expect(po.data.changed, name).toBe(true);
-      expect(itemOf(po.data.notices), name).toHaveLength(1);
-      expect(itemOf(po.data.notices)[0].severity, name).toBe('notice');
-      if (code === 'main_path_invalid') {
-        expect(itemOf(po.data.notices)[0], name).toMatchObject({ file: S01, problem: 'undefined_id' });
-        expect(itemOf(po.data.notices)[0].line, name).toBeGreaterThan(0);
-      }
-      expect(po.data.hints, name).not.toContain('main_path_empty');
-      expect(layeredOf(root), name).toMatchObject({ enabled: true, tier: 'lite', proposal_only: true });
-
-      // ② status 按实际档位：提示，ready 为 true
-      const s1 = sw(root, 'status');
-      expect(s1.data.readiness.ready, name).toBe(true);
-      expect(itemOf(s1.data.readiness.items).map((i: any) => i.severity), name).toEqual(['notice']);
-
-      // ③④ 改回带主链路的档位：拒绝，配置不变
       const before = mark(root);
+
+      // ①③ 两个档位的开启都被拒绝，配置不变
       for (const flags of [['--lite'], []]) {
         const r = sw(root, 'enable', ...flags);
         const label = `${name} enable ${flags.join(' ')}`;
@@ -185,21 +175,96 @@ describe('S09 分层验收开关的档位参数 — 写入规则', () => {
         expect(r.error.code, label).toBe('LAYERED_NOT_READY');
         expect(itemOf(r.error.details.blockers), label).toHaveLength(1);
         expect(itemOf(r.error.details.blockers)[0].severity, label).toBe('blocker');
+        if (code === 'main_path_invalid') {
+          expect(itemOf(r.error.details.blockers)[0], label).toMatchObject({ file: S01, problem: 'undefined_id' });
+          expect(itemOf(r.error.details.blockers)[0].line, label).toBeGreaterThan(0);
+        }
         expect(mark(root), label).toEqual(before);
       }
 
-      // ⑤ 仍为只跑本提案用例：与 ② 相同
-      const s2 = sw(root, 'status');
-      expect(s2.data.readiness.ready, name).toBe(true);
-      expect(itemOf(s2.data.readiness.items).map((i: any) => i.severity), name).toEqual(['notice']);
-      expect(s2.data.config, name).toMatchObject({ tier: 'lite', proposal_only: true });
+      // ② status：阻塞项，ready 为 false
+      const s1 = sw(root, 'status');
+      expect(s1.data.readiness.ready, name).toBe(false);
+      expect(itemOf(s1.data.readiness.items).map((i: any) => i.severity), name).toEqual(['blocker']);
 
-      // ⑥ 同一问题、配置为未开启的完整档：阻塞项
-      const off = lp({ layered: { enabled: false, ...((opts.layered as object) ?? {}) } });
-      breakMainPath(off);
-      const s3 = sw(off, 'status');
-      expect(s3.data.readiness.ready, name).toBe(false);
-      expect(itemOf(s3.data.readiness.items).map((i: any) => i.severity), name).toEqual(['blocker']);
+      // ④ 同一问题、配置残留 proposal_only：仍为阻塞项（不再降为提示）
+      const legacy = lp({ layered: { ...((opts.layered as object) ?? {}), enabled: false, tier: 'lite', proposal_only: true } });
+      breakMainPath(legacy);
+      const s2 = sw(legacy, 'status');
+      expect(s2.data.readiness.ready, name).toBe(false);
+      expect(itemOf(s2.data.readiness.items).map((i: any) => i.severity), name).toEqual(['blocker']);
+    }
+  });
+
+  it('UT-S09-550: --proposal-only 的用法错误写明已删除', () => {
+    const root = lp({ layered: { enabled: true, tier: 'lite' } });
+    const before = mark(root);
+    for (const args of [
+      ['layered', 'enable', '--lite', '--proposal-only', '--format', 'json'],
+      ['layered', 'enable', '--proposal-only', '--lite'],
+      ['layered', 'disable', '--proposal-only'],
+    ]) {
+      const r = cli(root, args);
+      const name = args.join(' ');
+      expect(r.status, name).toBe(1);
+      // 沿用既有参数解析错误契约：stdout 为空（带 --format json 时同样没有信封），stderr 写说明与用法
+      expect(r.stdout, name).toBe('');
+      expect(r.stderr, name).toContain('--proposal-only');
+      expect(r.stderr, name).toContain('已删除');
+      expect(r.stderr, name).toContain('--lite');
+      expect(r.stderr, name).toContain('openlogos layered enable [--lite]');
+      expect(mark(root), name).toEqual(before);
+    }
+    // 评审 code-r1 F5：与全局 --help / --version 同时出现时，已删除的参数仍按用法错误处理（不被全局帮助或版本掩盖）
+    for (const args of [
+      ['layered', 'status', '--proposal-only', '--help'],
+      ['layered', 'enable', '--lite', '--proposal-only', '-h'],
+      ['layered', 'status', '--proposal-only', '--version'],
+      ['layered', '--version', 'enable', '--proposal-only'],
+    ]) {
+      const r = cli(root, args);
+      const name = args.join(' ');
+      expect(r.status, name).toBe(1);
+      expect(r.stdout, name).toBe('');
+      expect(r.stderr, name).toContain('--proposal-only');
+      expect(r.stderr, name).toContain('已删除');
+      expect(mark(root), name).toEqual(before);
+    }
+    // 单独请求帮助与版本时照常
+    const help = cli(root, ['layered', '--help']);
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain('layered <sub>');
+    const version = cli(root, ['layered', 'status', '--version']);
+    expect(version.status).toBe(0);
+    expect(version.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it('UT-S09-551: 开启简易档时清除残留的 proposal_only', () => {
+    const root = lp({ layered: { enabled: true, tier: 'lite', proposal_only: true } });
+    const before = readConfig(root);
+    const r = sw(root, 'enable', '--lite');
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.data).toMatchObject({ changed: true, tier: 'lite', proposal_only: false, previous_proposal_only: true });
+    const after = readConfig(root);
+    expect(after.verify.layered).toEqual({ enabled: true, tier: 'lite' });
+    expect(Object.keys(after)).toEqual(Object.keys(before));
+    expect(Object.keys(after.verify)).toEqual(Object.keys(before.verify));
+    expect(after.zzz_marker).toBe('keep');
+  });
+
+  it('UT-S09-552: layered status 对残留的 proposal_only 给出警告', () => {
+    const arms: Array<[Record<string, unknown>, 'lite' | 'full']> = [
+      [{ enabled: true, tier: 'lite', proposal_only: true }, 'lite'],
+      [{ enabled: true, proposal_only: 'yes' }, 'full'],
+    ];
+    for (const [layered, tier] of arms) {
+      const root = lp({ layered });
+      const st = sw(root, 'status');
+      const name = JSON.stringify(layered);
+      expect(st.status, `${name}\n${st.stderr}`).toBe(0);
+      expect(st.data.config.proposal_only, name).toBe(false);
+      expect(st.data.warnings, name).toContainEqual({ code: 'layered_proposal_only_ignored', ids: [], tier });
+      expect(st.data.config.invalid_fields, name).not.toContain('verify.layered.proposal_only');
     }
   });
 });
@@ -245,7 +310,7 @@ function instructionFiles(root: string): Array<[string, string]> {
 }
 
 describe('S09 分层验收开关的档位参数 — 生成指令', () => {
-  it('UT-S09-540: 生成指令含简易档一段，三种生命周期视图、中英文都有', () => {
+  it('UT-S09-540: 生成指令含简易档一段，三种生命周期视图、中英文都有（layered-two-tier-scope 修改）', () => {
     for (const lifecycle of ['initial', 'launched', 'mixed'] as const) {
       for (const locale of ['zh', 'en'] as const) {
         const label = `${lifecycle} ${locale}`;
@@ -255,9 +320,11 @@ describe('S09 分层验收开关的档位参数 — 生成指令', () => {
         const base = basePara(locale);
         const lite = litePara(locale);
         expect(lite.length, label).toBeGreaterThan(100);
-        for (const needle of ['openlogos layered enable --lite', '--proposal-only', 'plan.eligible_test_ids', 'openlogos verify --release']) {
+        for (const needle of ['openlogos layered enable --lite', 'plan.eligible_test_ids', 'openlogos verify --release']) {
           expect(lite, `${label} ${needle}`).toContain(needle);
         }
+        // layered-two-tier-scope：只有两档，不再出现 --proposal-only
+        expect(lite, label).not.toContain('--proposal-only');
         for (const [file, text] of files) {
           const where = `${label} ${file}`;
           expect(count(text, lite), `${where} 恰好一次`).toBe(1);

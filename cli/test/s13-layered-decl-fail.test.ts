@@ -115,8 +115,10 @@ describe('S13 分层验收声明不可用判失败 — 切片 checkpoint 与取�
     }
   });
 
-  it('UT-S13-449: 声明可用、起点可用时与引入前相同', () => {
-    const arms: Array<[string, Record<string, unknown>]> = [['LV', {}], ['LT', { layered: LITE }]];
+  it('UT-S13-449: 声明的场景都有 delta、起点可用时与引入前一致（layered-two-tier-scope 修改）', () => {
+    // 声明改为 scenarios: [S01]（有 delta）：完整档的集合不受 layered-two-tier-scope 影响，仍与引入前的 golden 相同；
+    // 简易档（§2.121.2）只执行本提案用例与主链路用例
+    const declaration = declarationYaml({ scenarios: ['S01'] });
     const comparable = (run: any) => ({
       gate: run.data.gate,
       level: run.data.layers.expansion.level,
@@ -124,19 +126,21 @@ describe('S13 分层验收声明不可用判失败 — 切片 checkpoint 与取�
       executed: executedOf(run),
     });
     const capture = process.env.OPENLOGOS_CAPTURE_LDF_BASELINE;
-    if (capture) {
-      const golden = Object.fromEntries(arms.map(([name, opts]) => [name, comparable(verify(lv(opts), capture))]));
-      writeFileSync(BASELINE, `${JSON.stringify(golden, null, 2)}\n`);
-    }
+    if (capture) writeFileSync(BASELINE, `${JSON.stringify({ LV: comparable(verify(lv({ declaration }), capture)) }, null, 2)}\n`);
     expect(existsSync(BASELINE)).toBe(true);
     const golden = JSON.parse(readFileSync(BASELINE, 'utf8'));
-    for (const [name, opts] of arms) {
-      const run = verify(lv(opts));
-      expect(run.data.gate, name).toEqual({ result: 'PASS', reason: null });
-      expect(run.data.layers.expansion.level, name).toBe('none');
-      expect(comparable(run), name).toEqual(golden[name]);
-      expect(run.data.layers, name).not.toHaveProperty('base_ref');
-    }
+    const full = verify(lv({ declaration }));
+    expect(full.data.gate).toEqual({ result: 'PASS', reason: null });
+    expect(full.data.layers.expansion.level).toBe('none');
+    expect(comparable(full)).toEqual(golden.LV);
+    expect(full.data.layers.total.ids).toEqual(['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S03-01']);
+    expect(executedOf(full)).toEqual(full.data.layers.total.ids);
+    expect(full.data.layers).not.toHaveProperty('base_ref');
+
+    const lite = verify(lv({ layered: LITE, declaration }));
+    expect(lite.data.gate).toEqual({ result: 'PASS', reason: null });
+    expect(lite.data.layers.total.ids).toEqual(['UT-S01-04', 'UT-S03-01']);
+    expect(lite.data.layers).not.toHaveProperty('base_ref');
   });
 });
 
@@ -245,7 +249,7 @@ function ldfProject(): { f: Lv; dir: string } {
 }
 
 describe('S13 分层验收声明不可用判失败 — 场景测试', () => {
-  it('ST-S13-91: 端到端：完整档下无法评估的声明判失败，补声明后按声明执行', () => {
+  it('ST-S13-91: 端到端：完整档下无法评估的声明判失败，补声明后按声明执行（layered-two-tier-scope 修改）', () => {
     const { f, dir } = ldfProject();
     setProposalDeclaration(dir, declarationYaml({ assessment: 'unknown', scenarios: [] }));
 
@@ -261,12 +265,13 @@ describe('S13 分层验收声明不可用判失败 — 场景测试', () => {
     expect(lint.status, `${lint.stdout}\n${lint.stderr}`).toBe(0);
     expect((lint.data.warnings ?? []).map((w: any) => w.code)).toContain('affected_scenarios_unknown');
 
-    // ③ 改回 assessed、scenarios: [S02]：按声明执行 S01、S02 的用例与主链路用例
+    // ③ 改回 assessed、scenarios: [S02]：执行 S01 的用例与主链路用例；S02 只来自声明（没有 delta），其用例不执行
     setProposalDeclaration(dir, declarationYaml({ scenarios: ['S02'] }));
     const v = verify(f);
     expect(v.data.gate, v.stderr).toEqual({ result: 'PASS', reason: null });
     expect(v.data.layers.expansion.level).toBe('none');
-    expect(executedOf(v)).toEqual(['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S02-01', 'UT-S02-02', 'UT-S03-01']);
+    expect(executedOf(v)).toEqual(['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S03-01']);
+    expect(v.report).toMatch(/只来自声明的场景 \/ Declared only：S02（该声明未额外纳入用例/);
   });
 });
 
@@ -456,7 +461,7 @@ describe('S13 分层验收起点不可用判失败 — 报告、JSON 与集合�
 });
 
 describe('S13 分层验收起点不可用判失败 — 场景测试', () => {
-  it('ST-S13-92: 端到端：起点提交本地不存在判失败，声明全量时照常执行，恢复后按声明执行', () => {
+  it('ST-S13-92: 端到端：起点提交本地不存在判失败，声明全量时照常执行，恢复后按声明执行（layered-two-tier-scope 修改）', () => {
     // ST-S13-91 第 ③ 步之后的项目：声明 assessed、scenarios: [S02]
     const { f, dir } = ldfProject();
     setProposalDeclaration(dir, declarationYaml({ scenarios: ['S02'] }));
@@ -485,11 +490,11 @@ describe('S13 分层验收起点不可用判失败 — 场景测试', () => {
     expect(reasonCodes(full.data)).toEqual(['shared_change_declared']);
     expect(executedOf(full)).toEqual([...ALL_DEFAULT].sort());
 
-    // ③ 恢复 baseRef、声明改回 shared_change: false：按声明执行
+    // ③ 恢复 baseRef、声明改回 shared_change: false：只执行 S01 的用例与主链路用例（S02 只来自声明，未执行）
     writeFileSync(guardPath, JSON.stringify(guard, null, 2));
     setProposalDeclaration(dir, declarationYaml({ scenarios: ['S02'] }));
     const narrowed = verify(f);
     expect(narrowed.data.layers.expansion.level).toBe('none');
-    expect(executedOf(narrowed)).toEqual(['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S02-01', 'UT-S02-02', 'UT-S03-01']);
+    expect(executedOf(narrowed)).toEqual(['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S03-01']);
   });
 });

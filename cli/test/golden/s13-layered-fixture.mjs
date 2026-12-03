@@ -48,8 +48,12 @@ export const GIT_ENV = {
 };
 export const SLUG = 'lv-demo';
 export const RESULTS = 'logos/resources/verify/test-results.jsonl';
-export const P_DEFAULT = ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S02-01', 'UT-S02-02', 'UT-S03-01'];
-export const ALL_DEFAULT = [...P_DEFAULT, 'UT-S03-02', 'UT-S04-02'].sort();
+/**
+ * 缺省 P（layered-two-tier-scope，§2.121.3）：缺省声明 `scenarios: [S02]` 只来自声明（本提案只有 S01 的 delta），
+ * 不额外纳入用例，因此 P = C ∪ A′ ∪ MP = S01 的全部用例与主链路用例。
+ */
+export const P_DEFAULT = ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S03-01'];
+export const ALL_DEFAULT = ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04', 'UT-S02-01', 'UT-S02-02', 'UT-S03-01', 'UT-S03-02', 'UT-S04-02'];
 
 export function git(root, args) {
   const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', env: { ...isolatedProcessEnv(), ...GIT_ENV } });

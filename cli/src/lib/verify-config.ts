@@ -70,8 +70,16 @@ export interface NormalizedLayeredConfig {
   enabled: boolean;
   /** layered-lite-tier（§2.109.2、§2.118.1）：档位；缺省 `full`。 */
   tier: LayeredTier;
-  /** 只跑本提案用例的生效值：`tier` 为 `lite` 且配置 `proposal_only: true` 时为 true，否则为 false（§2.118.1）。 */
+  /**
+   * 只跑本提案用例的生效值。layered-two-tier-scope（§2.121.5）起恒为 false：`proposal_only` 已删除，
+   * 执行集合只由 `tier` 决定。字段保留供输出兼容（JSON 中 `proposal_only` 恒为 false）。
+   */
   proposalOnly: boolean;
+  /**
+   * layered-two-tier-scope（§2.121.5）：配置中残留 `proposal_only` 且取值不是 `false`（含非法值）时为 true，
+   * 由 verify 与 `layered status` 给出警告 `layered_proposal_only_ignored`（带实际档位）。不进入 `invalid`。
+   */
+  proposalOnlyIgnored: boolean;
   mainPathMax: number;
   /** 生效的共享路径 glob：配置值替换缺省清单（可以为空数组）。 */
   sharedPaths: string[];
@@ -110,7 +118,7 @@ function isValidCoveredBy(value: unknown): value is string[] {
 /** 读取并归一化 `verify.layered`：整个对象可省略；非法项按缺省值处理并记录字段路径。 */
 export function normalizeLayeredConfig(raw: unknown): NormalizedLayeredConfig {
   const out: NormalizedLayeredConfig = {
-    enabled: DEFAULT_LAYERED_ENABLED, tier: DEFAULT_LAYERED_TIER, proposalOnly: false, mainPathMax: DEFAULT_LAYERED_MAIN_PATH_MAX, sharedPaths: [...DEFAULT_LAYERED_SHARED_PATHS],
+    enabled: DEFAULT_LAYERED_ENABLED, tier: DEFAULT_LAYERED_TIER, proposalOnly: false, proposalOnlyIgnored: false, mainPathMax: DEFAULT_LAYERED_MAIN_PATH_MAX, sharedPaths: [...DEFAULT_LAYERED_SHARED_PATHS],
     sharedPathEntries: DEFAULT_LAYERED_SHARED_PATHS.map(path => ({ path, coveredBy: [] })), invalid: [],
   };
   if (raw === undefined) return out;
@@ -123,16 +131,13 @@ export function normalizeLayeredConfig(raw: unknown): NormalizedLayeredConfig {
     if (typeof record.enabled === 'boolean') out.enabled = record.enabled;
     else out.invalid.push('verify.layered.enabled');
   }
-  // layered-lite-tier（§2.109.2）：档位与「只跑本提案用例」。非法项按缺省值处理并记录字段路径；
-  // proposal_only 只在 tier 为 lite 时生效，tier 不是 lite 时不生效也不告警。
+  // layered-lite-tier（§2.109.2）：档位。非法项按缺省值处理并记录字段路径。
+  // layered-two-tier-scope（§2.121.5）：proposal_only 在任何档位都不生效；残留且不是 false 时只记一条「已忽略」。
   if (record.tier !== undefined) {
     if (record.tier === 'full' || record.tier === 'lite') out.tier = record.tier;
     else out.invalid.push('verify.layered.tier');
   }
-  if (record.proposal_only !== undefined) {
-    if (typeof record.proposal_only === 'boolean') out.proposalOnly = record.proposal_only && out.tier === 'lite';
-    else out.invalid.push('verify.layered.proposal_only');
-  }
+  if (record.proposal_only !== undefined && record.proposal_only !== false) out.proposalOnlyIgnored = true;
   if (record.main_path_max !== undefined) {
     if (typeof record.main_path_max === 'number' && Number.isInteger(record.main_path_max) && record.main_path_max > 0) out.mainPathMax = record.main_path_max;
     else out.invalid.push('verify.layered.main_path_max');

@@ -1,6 +1,6 @@
 {
   "schema": "openlogos/asset-manifest@1",
-  "version": "0.16.39",
+  "version": "0.16.40",
   "planContractVersion": "1.4.0",
   "skills": [
     {
@@ -9,7 +9,7 @@
     },
     {
       "path": "skills/change-writer/SKILL.md",
-      "sha256": "19d07314c43c6aacbb4d5bbd26f5e4fbe9f2cd2b3f8abb2c488aa39fae2f753d"
+      "sha256": "584c8f1216a45b091594e0caffceff37fbae146a705b4a0e03cf574eba312aea"
     },
     {
       "path": "skills/change-writer/SKILL.en.md",
@@ -47,7 +47,7 @@
   "templates": [
     {
       "path": "dist/i18n.js",
-      "sha256": "ed8f7779de362303a5b11ff82ee51a89fb18665b3ebcce8856558e45c6169707"
+      "sha256": "2c16c766212d38330e123bd43cee0e29c14e542be0d3b9c5a58b36fb75a57edf"
     }
   ],
   "schemas": [
@@ -71,11 +71,11 @@
   "plugins": [
     {
       "path": "claude-plugin-template/.claude-plugin/plugin.json",
-      "sha256": "8ad1292fce426650d72d5c9d9750f194dafbdd1b6d32c7a1845793acf0daf520"
+      "sha256": "79d0594c739d4a3ba0a486f675efde264a216bd36837f54e08b60819fb70d726"
     },
     {
       "path": "claude-plugin-template/bin/guard-check",
-      "sha256": "94d6306ea3c8071fa9c913c975f791ad4ed3a8450c0d31c3c447cd82a8e28786"
+      "sha256": "50a5c43617e76dd3d5a8959580d2e15d29b4638eabc6ec35e85e981db939ba10"
     },
     {
       "path": "claude-plugin-template/bin/guard-post-check.cjs",
@@ -114,5 +114,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "ae9856569570f0eecc6c2a4770f7e818269c0f2727ab38b960736a232134c6da"
+  "payloadHash": "6771c6941eaec63fe1d25a198d87c2a5742b92abd09ae72bfa9e104875c788a7"
 }

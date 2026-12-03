@@ -609,7 +609,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'impact.footerTrue': 'Conclusion: all changes are lifecycle bookkeeping (safe to skip artifact build). CI must read only lifecycle_only.',
     'impact.footerFalse': 'Conclusion: not lifecycle-only (fail-closed). CI must read only lifecycle_only.',
     // layered（layered-status-enable，功能规格 §2.113）
-    'layered.usage': 'Usage:\n  openlogos layered status [--format json]\n  openlogos layered enable [--lite [--proposal-only]] [--format json]\n  openlogos layered disable [--format json]\n\nRun in the project root. status is read-only: it reports the layered verification config, the main path sections,\nwhether the last proposal-level verify was narrowed by the test entry, and a readiness list.\nenable writes verify.layered.enabled and the tier in logos/logos.config.json: no option = full tier,\n--lite = lite tier (an unusable affected-scenarios declaration no longer widens the scope),\n--lite --proposal-only = lite tier running only the cases of the proposal. disable only writes enabled.',
+    'layered.usage': 'Usage:\n  openlogos layered status [--format json]\n  openlogos layered enable [--lite] [--format json]\n  openlogos layered disable [--format json]\n\nRun in the project root. status is read-only: it reports the layered verification config, the main path sections,\nwhether the last proposal-level verify was narrowed by the test entry, and a readiness list.\nenable writes verify.layered.enabled and the tier in logos/logos.config.json: no option = full tier\n(this proposal\'s cases, the affected scenarios that have a delta and the main-path cases),\n--lite = lite tier (only this proposal\'s cases and the main-path cases). disable only writes enabled.',
     'layered.config.tier': 'tier',
     'layered.config.proposalOnly': 'proposal cases only',
     'layered.tier.full': 'full',
@@ -1281,7 +1281,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'impact.footerTrue': '结论：全部变更为生命周期簿记（可跳过制品构建）。CI 只应读取 lifecycle_only 字段。',
     'impact.footerFalse': '结论：非纯生命周期变更（fail-closed）。CI 只应读取 lifecycle_only 字段。',
     // layered（layered-status-enable，功能规格 §2.113）
-    'layered.usage': '用法：\n  openlogos layered status [--format json]\n  openlogos layered enable [--lite [--proposal-only]] [--format json]\n  openlogos layered disable [--format json]\n\n在项目根执行。status 只读：报告分层验收的生效配置、主链路小节、\n上一次提案级验收的测试入口是否收窄，以及就绪问题清单。\nenable 写 logos/logos.config.json 的 verify.layered.enabled 与档位：不带参数为完整档，\n--lite 为简易档（「受影响场景」声明不可用时不再扩大范围），\n--lite --proposal-only 为简易档且只跑本提案用例。disable 只写 enabled。',
+    'layered.usage': '用法：\n  openlogos layered status [--format json]\n  openlogos layered enable [--lite] [--format json]\n  openlogos layered disable [--format json]\n\n在项目根执行。status 只读：报告分层验收的生效配置、主链路小节、\n上一次提案级验收的测试入口是否收窄，以及就绪问题清单。\nenable 写 logos/logos.config.json 的 verify.layered.enabled 与档位：不带参数为完整档\n（本提案用例、有 delta 的受影响场景与主链路用例），\n--lite 为简易档（只执行本提案用例与主链路用例）。disable 只写 enabled。',
     'layered.config.tier': '档位',
     'layered.config.proposalOnly': '只跑本提案用例',
     'layered.tier.full': '完整档',

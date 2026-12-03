@@ -181,7 +181,10 @@ describe('S35 受影响场景声明与主链路小节检查（layered-verificati
   });
 
   it('UT-S35-232: 合法声明通过', () => {
-    for (const scenarios of [S61, '[]']) {
+    // 规格行写的是 scenarios: [S01]：夹具 LL 的提案有 S01 的场景与测试 delta。layered-two-tier-scope（§2.121.7）起
+    // 声明没有 delta 的场景（如 S61）会得到 affected_scenarios_without_delta 提醒，那属于 UT-S35-245 的范围
+    const S01_DECL = '\n  - id: S01\n    reason: 本提案修改了 S01 的场景与测试';
+    for (const scenarios of [S01_DECL, '[]']) {
       const r = lintOk(ll(DECL('assessed', scenarios)));
       expect(affViolations(r), scenarios).toEqual([]);
       expect(layeredWarnings(r), scenarios).toEqual([]);

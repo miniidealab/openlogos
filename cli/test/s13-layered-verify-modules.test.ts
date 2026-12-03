@@ -80,11 +80,13 @@ describe('S13 分层验收 — 与按模块限定范围并存', () => {
     }
   });
 
-  it('UT-S13-271: 声明不可用时判失败，已识别场景与 delta 触及场景照常列出', () => {
+  it('UT-S13-271: 声明不可用时判失败，已识别场景与 delta 触及场景照常列出；只来自声明的模块外场景不纳入（layered-two-tier-scope 修改）', () => {
     const base = verify(lvMod({ declaration: declarationYaml({ scenarios: ['S07'] }) }));
     expect(base.data.layers.expansion.level).toBe('none');
-    expect(base.data.layers.total.ids).toEqual(['UT-S03-01', 'UT-S05-01', 'UT-S05-02', 'UT-S05-03', 'UT-S07-01', 'UT-S07-02']);
-    expect(runners(base)).toEqual(['core', 'backend', 'web']);
+    expect(base.data.layers.affected.scenarios.find((s: any) => s.id === 'S07')?.sources).toEqual(['declared']);
+    // 只来自声明的 web-S07 不额外纳入：P 恰为 delta 触及的 backend-S05 与主链路
+    expect(base.data.layers.total.ids).toEqual(['UT-S03-01', 'UT-S05-01', 'UT-S05-02', 'UT-S05-03']);
+    expect(runners(base)).toEqual(['core', 'backend']);
     const arms: Array<[string, string, string]> = [
       ['S07+S99', declarationYaml({ scenarios: ['S07', 'S99'] }), 'scenario_unknown'],
       ['unknown+S07', declarationYaml({ assessment: 'unknown', scenarios: ['S07'] }), 'unknown'],

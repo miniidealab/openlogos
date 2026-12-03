@@ -1,6 +1,6 @@
 /**
  * layered-lite-tier 切片 2：用开关命令开启简易档后的端到端验收，以及验收历史 `layers` 摘要的档位。
- * 覆盖 UT-S13-431、ST-S13-81～ST-S13-83
+ * 覆盖 UT-S13-431、ST-S13-81～ST-S13-83；layered-two-tier-scope 修改 ST-S13-81～83 并新增 ST-S13-93
  * （与 logos/resources/test/core-S13-test-cases.md「S13 分层验收简易档测试（layered-lite-tier）」对齐；
  * 场景「S13 分层验收简易档」Step 1～19、EX-13.146、EX-13.148、EX-13.150、EX-13.167）。
  *
@@ -22,7 +22,10 @@ vi.setConfig({ testTimeout: 300_000 });
 
 const SLUG = 'lite-demo';
 const S01_ALL = ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04'];
+/** 完整档的执行集合：S01 的全部用例与主链路用例。 */
 const SELECTED = [...S01_ALL, 'UT-S03-01'];
+/** 简易档的执行集合（layered-two-tier-scope，§2.121.2）：新增的那条用例与主链路用例。 */
+const LITE_SELECTED = ['UT-S01-04', 'UT-S03-01'];
 
 type Lv = ReturnType<typeof createLv>;
 const made: Lv[] = [];
@@ -155,28 +158,22 @@ describe('S13 分层验收简易档 — 验收历史的档位', () => {
 });
 
 describe('S13 分层验收简易档 — 场景测试', () => {
-  it('ST-S13-81: 端到端：开启简易档 → 声明缺失的提案判失败 → 补声明后只执行选中的用例', () => {
+  it('ST-S13-81: 端到端：开启简易档 → 声明缺失的提案照常验收，只执行本提案用例与主链路用例（layered-two-tier-scope 修改）', () => {
     const f = liteProject();
-    // ③ 声明缺段：执行前判 FAIL，入口没有被调用
-    const blocked = verify(f);
-    expect(blocked.data.gate, blocked.stderr).toEqual({ result: 'FAIL', reason: 'layered_declaration_unusable' });
-    expect(blocked.data.layers.declaration.status).toBe('missing');
-    expect(blocked.calls).toHaveLength(0);
-    expect(blocked.report).toContain('受影响场景声明不可用');
-
-    // ④ 补回声明（assessed、scenarios: []）后只执行选中的用例
-    restoreDeclaration(f);
+    // ③ 声明缺段：简易档不读声明，照常验收
     const v = verify(f);
     expect(v.data.gate, v.stderr).toEqual({ result: 'PASS', reason: null });
     expect(v.status).toBe(0);
     expect(v.data.layers.tier).toBe('lite');
+    expect(v.data.layers.declaration.status).toBe('not_evaluated');
     expect(v.data.layers.expansion.level).toBe('none');
     expect(v.data.layers.changed.ids).toEqual(['UT-S01-04']);
-    expect(v.calls[0].eligible).toEqual(SELECTED);
-    expect(executedOf(v)).toEqual(SELECTED);
-    for (const id of ['UT-S02-01', 'UT-S02-02']) expect(executedOf(v)).not.toContain(id);
+    expect(v.calls[0].eligible).toEqual(LITE_SELECTED);
+    expect(executedOf(v)).toEqual(LITE_SELECTED);
+    for (const id of ['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S02-01', 'UT-S02-02']) expect(executedOf(v), id).not.toContain(id);
+    expect(v.report).toContain('简易档不评估受影响场景');
 
-    // ⑤ 自检
+    // ④ 自检
     const st = run(f, ['layered', 'status', ...JSON_FMT]);
     expect(st.status, st.stderr).toBe(0);
     expect(st.data.config).toMatchObject({ enabled: true, tier: 'lite', proposal_only: false });
@@ -185,44 +182,72 @@ describe('S13 分层验收简易档 — 场景测试', () => {
     expect(st.data.last_run.summary.tier).toBe('lite');
   });
 
-  it('ST-S13-82: 端到端：同一项目，起点不可用时判失败、恢复起点后收窄', () => {
-    // ST-S13-81 第 ④ 步之后的项目：已补回「受影响场景」段
+  it('ST-S13-82: 端到端：同一项目，起点不可用时简易档照常验收（layered-two-tier-scope 修改）', () => {
+    // ST-S13-81 第 ③ 步之后的项目
     const f = liteProject();
-    restoreDeclaration(f);
     const guardPath = join(f.root, 'logos/.openlogos-guard');
     const guard = JSON.parse(readFileSync(guardPath, 'utf8'));
     expect(typeof guard.baseRef).toBe('string');
-    // ① 起点不可用：执行前判 FAIL，入口没有被调用
+    // ① 删除 baseRef：照常验收，没有 layers.base_ref
     const { baseRef, ...withoutBase } = guard;
     writeFileSync(guardPath, JSON.stringify(withoutBase, null, 2));
-    const blocked = verify(f);
-    expect(blocked.data.layers.tier).toBe('lite');
-    expect(blocked.data.gate.reason).toBe('layered_base_ref_unavailable');
-    expect(blocked.data.layers.base_ref.code).toBe('base_ref_missing');
-    expect(blocked.calls).toHaveLength(0);
-    // ② 恢复起点：只执行选中的用例
+    const a = verify(f);
+    expect(a.data.layers.tier).toBe('lite');
+    expect(a.data.gate, a.stderr).toEqual({ result: 'PASS', reason: null });
+    expect(a.data.layers.expansion.level).toBe('none');
+    expect(a.data.layers).not.toHaveProperty('base_ref');
+    expect(executedOf(a)).toEqual(LITE_SELECTED);
+    // ② 恢复起点：结论与执行集合相同
     writeFileSync(guardPath, JSON.stringify({ ...withoutBase, baseRef }, null, 2));
-    const narrowed = verify(f);
-    expect(narrowed.data.layers.expansion.level).toBe('none');
-    expect(executedOf(narrowed)).toEqual(SELECTED);
+    const b = verify(f);
+    expect(b.data.gate).toEqual({ result: 'PASS', reason: null });
+    expect(b.data.layers.expansion.level).toBe('none');
+    expect(executedOf(b)).toEqual(executedOf(a));
   });
 
-  it('ST-S13-83: 端到端：只跑本提案用例', () => {
-    // ST-S13-81 第 ④ 步之后的项目：已补回「受影响场景」段
+  it('ST-S13-83: 端到端：--proposal-only 已删除（layered-two-tier-scope 修改）', () => {
+    // ST-S13-81 第 ③ 步之后的项目
     const f = liteProject();
-    restoreDeclaration(f);
-    expect(verify(f).data.gate.result).toBe('PASS');
+    const first = verify(f);
+    expect(first.data.gate.result).toBe('PASS');
+    const configPath = join(f.root, CONFIG);
+    const before = readFileSync(configPath);
+    // ① 用法错误：退出码 1，说明已删除
     const on = run(f, ['layered', 'enable', '--lite', '--proposal-only', ...JSON_FMT]);
-    expect(on.status, on.stderr).toBe(0);
-    expect(on.data).toMatchObject({ changed: true, tier: 'lite', proposal_only: true, previous_tier: 'lite', previous_proposal_only: null });
-    expect(config(f).verify.layered).toEqual({ enabled: true, tier: 'lite', proposal_only: true });
-
+    expect(on.status).toBe(1);
+    expect(on.stdout).toBe('');
+    expect(on.stderr).toContain('--proposal-only');
+    expect(on.stderr).toContain('已删除');
+    // ② 配置字节不变
+    expect(readFileSync(configPath).equals(before)).toBe(true);
+    expect(config(f).verify.layered).toEqual({ enabled: true, tier: 'lite' });
+    // ③ 验收照常，执行集合与 ST-S13-81 ③ 相同
     const v = verify(f);
     expect(v.data.gate, v.stderr).toEqual({ result: 'PASS', reason: null });
-    expect(v.data.layers.proposal_only).toBe(true);
-    expect(v.data.layers.total.count).toBe(1);
-    expect(v.calls[0].eligible).toEqual(['UT-S01-04']);
-    expect(executedOf(v)).toEqual(['UT-S01-04']);
-    expect(v.data.layers.affected.scenarios.map((s: any) => s.id)).toContain('S01');
+    expect(executedOf(v)).toEqual(LITE_SELECTED);
+  });
+
+  it('ST-S13-93: 端到端：同一提案先后在简易档与完整档下验收', () => {
+    const f = liteProject();
+    // ② 声明 assessed、scenarios: [S02]（S02 没有 delta）
+    restoreDeclaration(f, ['S02']);
+    // ③ 简易档：只执行新增的那条用例与主链路用例
+    const lite = verify(f);
+    expect(lite.data.gate, lite.stderr).toEqual({ result: 'PASS', reason: null });
+    expect(lite.data.layers.declaration.status).toBe('not_evaluated');
+    expect(executedOf(lite)).toEqual(LITE_SELECTED);
+    // ④ 不带参数的开启命令改为完整档，并在提案内提交
+    const full = run(f, ['layered', 'enable', ...JSON_FMT]);
+    expect(full.status, full.stderr).toBe(0);
+    expect(full.data).toMatchObject({ enabled: true, tier: 'full', changed: true });
+    commitAll(f, 'switch to full tier');
+    // ⑤ 完整档：执行 S01 的全部用例与主链路用例，只来自声明的 S02 不执行
+    const v = verify(f);
+    expect(v.data.gate, v.stderr).toEqual({ result: 'PASS', reason: null });
+    expect(v.data.layers.tier).toBe('full');
+    expect(executedOf(v)).toEqual(SELECTED);
+    for (const id of ['UT-S02-01', 'UT-S02-02']) expect(executedOf(v), id).not.toContain(id);
+    expect(v.data.layers.affected.scenarios.find((s: any) => s.id === 'S02')?.sources).toEqual(['declared']);
+    expect(v.report).toMatch(/只来自声明的场景 \/ Declared only：S02（该声明未额外纳入用例/);
   });
 });

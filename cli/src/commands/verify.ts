@@ -39,7 +39,7 @@ import { TABLE_CELL_ID_RE, MANUAL_MARKER_RE } from '../lib/test-id.js';
 import {
   moduleIdsOf,
   readChangedTestIdsForScope,
-  resolveProposalChangedFiles,
+  readActiveProposal,
   resolveVerifyScope,
   testFileInScope,
   testFileModule,
@@ -195,6 +195,8 @@ export interface VerifyData {
     // layered-verification（§2.109.8、§2.109.2）：测试入口上报了提案集合之外的用例；verify.layered 有非法项
     | { code: 'layered_runner_not_narrowed'; ids: string[] }
     | { code: 'layered_config_invalid'; ids: string[]; fields: string[] }
+    // layered-two-tier-scope（§2.121.5）：残留的 proposal_only 已忽略，tier 为本次实际档位
+    | { code: 'layered_proposal_only_ignored'; ids: string[]; tier: 'full' | 'lite' }
     // shared-path-declared-coverage（§2.114.7）：共享路径或验收配置改动没有被针对性验证；被命中的覆盖声明接不住
     | { code: 'layered_shared_change_unverified'; ids: string[]; files: string[] }
     | { code: 'layered_coverage_declaration_unusable'; ids: string[]; declarations: Array<{ path: string; scenario: string; reason: string }> }
@@ -981,6 +983,7 @@ export function computeInScopeIds(root: string, scope: VerifyScopeData): Set<str
 function warningDetailText(w: NonNullable<VerifyData['warnings']>[number]): string {
   if ('files' in w) return w.files.join(', ');
   if ('declarations' in w) return w.declarations.map(d => `${d.path} → ${d.scenario} (${d.reason})`).join(', ');
+  if (w.code === 'layered_proposal_only_ignored') return `旧字段 proposal_only 已忽略，本次按${w.tier === 'lite' ? '简易档' : '完整档'}执行 / the legacy proposal_only field is ignored; this run uses the ${w.tier} tier`;
   return ('fields' in w ? w.fields : w.ids).join(', ');
 }
 
@@ -2111,8 +2114,9 @@ export function previewLayeredPlan(root: string): LayeredPlanPreview | null {
   const config = readVerifyConfig(root, { release: false });
   const layeredCfg = config.layered ?? normalizeLayeredConfig(undefined);
   if (!layeredCfg.enabled) return null;
-  const proposal = resolveProposalChangedFiles(root);
-  if (!proposal.slug) return null;
+  // layered-two-tier-scope（§2.121.2）：以 guard 的 activeChange 取提案名，不为取名调用 resolveProposalChangedFiles
+  const proposal = readActiveProposal(root);
+  if (!proposal) return null;
   const scopeContext = resolveVerifyScopeContext(root, {});
   const plan = computeLayeredPlan({
     root, config: layeredCfg, definedIds: extractDefinedIndex(root).ids,
@@ -2539,6 +2543,9 @@ export function verify(format: OutputFormat = 'text', runOptions: VerifyRunOptio
   }
   if (layeredCfg.invalid.length > 0 && !release) {
     data.warnings = [...(data.warnings ?? []), { code: 'layered_config_invalid', ids: [], fields: [...layeredCfg.invalid] }];
+  }
+  if (layeredCfg.proposalOnlyIgnored && !release) {
+    data.warnings = [...(data.warnings ?? []), { code: 'layered_proposal_only_ignored', ids: [], tier: layeredCfg.tier }];
   }
   // §2.114.7：未验证警告只在未扩大到全量时给出（全量时全部用例都执行）；不可用的声明照常提示。都不改变门禁结论。
   const sharedPaths = data.layers?.shared_paths;

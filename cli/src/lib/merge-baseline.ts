@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hasSpecCompleteMarker, SPEC_MERGED_MARKER, VERIFY_PASS_MARKER } from './proposal-markers.js';
 import { classifyProposalDeltas, DeltaScanUnreadableError } from './delta-classify.js';
+import { buildTestChangeSet } from './test-change-set.js';
 
 export const MERGE_BASELINE_SCHEMA = 'openlogos/merge-baseline@1';
 
@@ -38,6 +39,25 @@ export interface MergeBaselineTarget {
   /** CREATE 为 null（合并前不存在）。 */
   before: MergeBaselineBefore | null;
   after_sha256: string;
+  /**
+   * 测试用例文档（`logos/resources/test/*-test-cases.md`）在本提案中的用例变化（layered-two-tier-scope 评审 code-r2 F2）：
+   * 合并 / 修正时以基线 before 与本次 after 逐份比较得到，供合并前对象不可读时判断该文档是否有用例变化。
+   * 可选：本字段之前写入的基线没有它；比较失败时不写。
+   */
+  case_changes?: { changed: string[]; removed: string[] };
+}
+
+const TEST_CASE_DOC_RE = /^logos\/resources\/test\/[^/]+-test-cases\.md$/;
+
+/** 测试用例文档逐份比较的用例变化；不是测试用例文档或比较失败时为 undefined。 */
+export function caseChangesOf(path: string, beforeBytes: Buffer | null, afterBytes: Buffer): { changed: string[]; removed: string[] } | undefined {
+  if (!TEST_CASE_DOC_RE.test(path)) return undefined;
+  try {
+    const one = buildTestChangeSet({ change: 'case-changes', module: 'case-changes', targets: [{ targetPath: path, beforeBytes, afterBytes }] });
+    return { changed: [...one.changed_test_ids], removed: [...one.removed_test_ids] };
+  } catch {
+    return undefined;
+  }
 }
 
 /** 原型资产 delta 的身份（逻辑路径 + 内容 sha256，按路径升序）。 */
@@ -168,7 +188,12 @@ function parseBaseline(raw: unknown): MergeBaseline | null {
     } else if (t.before !== null) {
       return null;
     }
-    targets.push({ path: t.path, mode: t.mode, before, after_sha256: t.after_sha256 as string });
+    // case_changes 可选；形态不对时只忽略该字段，不使整份基线失效（旧记录没有它）
+    const cc = t.case_changes as Record<string, unknown> | undefined;
+    const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+    const caseChanges = cc && typeof cc === 'object' && isIds(cc.changed) && isIds(cc.removed)
+      ? { changed: [...cc.changed], removed: [...cc.removed] } : undefined;
+    targets.push({ path: t.path, mode: t.mode, before, after_sha256: t.after_sha256 as string, ...(caseChanges ? { case_changes: caseChanges } : {}) });
   }
   let prototypes: PrototypeIdentity[] | undefined;
   if (b.prototypes !== undefined) {
@@ -287,6 +312,7 @@ export function readBaselineBefore(root: string, before: MergeBaselineBefore): B
 export function captureBaselineTarget(
   root: string, path: string, mode: 'CREATE' | 'MODIFY', beforeBytes: Buffer | null, afterBytes: Buffer,
 ): MergeBaselineTarget {
+  const caseChanges = caseChangesOf(path, mode === 'MODIFY' ? beforeBytes : null, afterBytes);
   return {
     path,
     mode,
@@ -294,6 +320,7 @@ export function captureBaselineTarget(
       ? { sha256: sha256Hex(beforeBytes), git_blob: gitWriteBlob(root, beforeBytes) }
       : null,
     after_sha256: sha256Hex(afterBytes),
+    ...(caseChanges ? { case_changes: caseChanges } : {}),
   };
 }
 

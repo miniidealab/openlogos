@@ -1,6 +1,6 @@
 {
   "name": "@miniidealab/openlogos",
-  "version": "0.16.39",
+  "version": "0.16.40",
   "description": "CLI tool for the OpenLogos software engineering methodology",
   "type": "module",
   "bin": {

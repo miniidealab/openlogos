@@ -65,21 +65,22 @@ const debtOf = (f: Lv): any => {
 };
 
 describe('S13 全量回归提醒 — 档位与非 git 项目', () => {
-  it('UT-S13-406: 简易档、不是 git 仓库：判起点不可用', () => {
+  it('UT-S13-406: 简易档、不是 git 仓库：不判失败（layered-two-tier-scope 修改）', () => {
     const f = lv({ layered: LITE_PO, git: false });
     const run = verify(f);
     const l = run.data.layers;
     expect(l.tier).toBe('lite');
-    expect(l.proposal_only).toBe(true);
-    // layered-decl-fail-and-flow-timeline（§2.120.2）：执行前判 FAIL，不再扩大到全量
-    expect(run.data.gate).toEqual({ result: 'FAIL', reason: 'layered_base_ref_unavailable' });
-    expect(l.base_ref.code).toBe('not_git_repository');
-    expect(run.calls).toHaveLength(0);
+    expect(l.proposal_only).toBe(false);
+    expect((run.data.warnings ?? []).map((w: any) => w.code)).toContain('layered_proposal_only_ignored');
+    // 简易档不读提案起点（§2.121.2）：照常执行本提案用例与主链路用例
+    expect(run.data.gate).toEqual({ result: 'PASS', reason: null });
+    expect(l).not.toHaveProperty('base_ref');
+    expect(Array.from(new Set(run.calls.flatMap((c: any) => c.executed))).sort()).toEqual(['UT-S01-04', 'UT-S03-01']);
     expect(l.release_debt).toBeNull();
     expect(l.release_debt_reason).toBe('not_git_repository');
   });
 
-  it('UT-S13-430: status 的档位字段与上一次验收的档位', () => {
+  it('UT-S13-430: status 的档位字段与上一次验收的档位（layered-two-tier-scope 修改）', () => {
     const summary = { expansion_level: 'none', execution_count: 3, inside_result_count: 3, outside_result_count: 0 };
     // ① 只跑本提案用例；历史中有一条摘要带 tier: lite 的提案级记录
     const a = createLp({ layered: { enabled: true, tier: 'lite', proposal_only: true } });
@@ -87,8 +88,10 @@ describe('S13 全量回归提醒 — 档位与非 git 项目', () => {
     writeHistory(a, [record(1, { layers: { tier: 'lite', ...summary } })]);
     const sa = cli(a, ['layered', 'status', ...JSON_FMT]);
     expect(sa.status, sa.stderr).toBe(0);
-    expect(sa.data.config).toMatchObject({ enabled: true, tier: 'lite', proposal_only: true });
+    // layered-two-tier-scope：残留的 proposal_only 不生效，config 中恒为 false 并给出警告
+    expect(sa.data.config).toMatchObject({ enabled: true, tier: 'lite', proposal_only: false });
     expect(sa.data.last_run.summary.tier).toBe('lite');
+    expect(sa.data.warnings.map((w: any) => w.code)).toContain('layered_proposal_only_ignored');
 
     // ② 未开启、保留简易档
     const b = createLp({ layered: { enabled: false, tier: 'lite' } });
@@ -106,9 +109,10 @@ describe('S13 全量回归提醒 — 档位与非 git 项目', () => {
     const sc = cli(c, ['layered', 'status', ...JSON_FMT]);
     expect(sc.status, sc.stderr).toBe(0);
     expect(sc.data.config).toMatchObject({ tier: 'full', proposal_only: false });
-    expect(sc.data.config.invalid_fields).toEqual(expect.arrayContaining(['verify.layered.tier', 'verify.layered.proposal_only']));
+    expect(sc.data.config.invalid_fields).toEqual(['verify.layered.tier']);
     const invalidFields = sc.data.readiness.items.filter((i: any) => i.code === 'layered_field_invalid').map((i: any) => i.field);
-    expect(invalidFields).toEqual(expect.arrayContaining(['verify.layered.tier', 'verify.layered.proposal_only']));
+    expect(invalidFields).toEqual(['verify.layered.tier']);
+    expect(sc.data.warnings).toContainEqual({ code: 'layered_proposal_only_ignored', ids: [], tier: 'full' });
     // 顶层字段：十个
     expect(Object.keys(sc.data).sort()).toEqual([
       'cli_version', 'config', 'last_run', 'main_path', 'managed_assets', 'plan', 'readiness', 'release_debt', 'release_debt_reason', 'warnings',
@@ -231,7 +235,7 @@ describe('S13 全量回归提醒 — 按提交覆盖关系计数', () => {
     }
   });
 
-  it('UT-S13-438: 全量回归提醒无法计算；verify 的取值含本次运行并写入 inputs_dirty；报告与文本', () => {
+  it('UT-S13-438: 全量回归提醒无法计算；verify 的取值含本次运行并写入 inputs_dirty；报告与文本（layered-two-tier-scope 修改）', () => {
     // ① 祖先关系判断失败
     const g = rd();
     commit(g, 'c1');
@@ -254,7 +258,8 @@ describe('S13 全量回归提醒 — 按提交覆盖关系计数', () => {
     // 报告
     expect(run.report).toContain('提案级（简易）');
     expect(run.report).toContain('档位 / Tier：简易档');
-    expect(run.report).toContain('只跑本提案用例 / Proposal cases only：否');
+    expect(run.report).toContain('简易档不评估受影响场景');
+    expect(run.report).not.toContain('只跑本提案用例');
     expect(run.report).toContain('全量回归提醒');
     expect(run.report).toContain('openlogos verify --release');
     expect(run.report).toContain(SLUG);

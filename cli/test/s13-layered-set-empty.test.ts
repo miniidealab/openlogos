@@ -2,6 +2,7 @@
  * layered-lite-tier 切片 3：集合为空不放行（`layered_set_empty`）。
  * 用例 ID 与 logos/resources/test/core-S13-test-cases.md「S13 分层验收简易档测试（layered-lite-tier）」严格对齐：
  * UT-S13-416～UT-S13-421、ST-S13-84（场景 Step 12、EX-13.153～EX-13.155；功能规格 §2.109.10、§2.118.4）。
+ * layered-two-tier-scope（§2.121.2）：简易档 P = C ∪ MP，UT-S13-418、419 与 ST-S13-84 随之修改。
  *
  * 夹具 LE：S13 夹具 LV 去掉主链路小节；活跃提案只有一份非测试文档的 delta，SPEC_MERGED 的测试变更集为空（C 为空），
  * 声明为 assessed、scenarios: []。断言「入口没有被启动」读项目外的调用记录。
@@ -113,6 +114,11 @@ describe('S13 分层验收简易档 — 集合为空', () => {
       expect(run.report).toContain('layered_set_empty');
       expect(run.report).toContain('补充或修改测试用例');
       expect(run.report).toContain('受影响场景');
+      // 评审 code-r1 F3：简易档不读声明——不给「在声明中补场景」的办法；要全量须改用完整档再声明共享变更，或发布级验收
+      expect(run.report).toContain('主链路用例');
+      expect(run.report).not.toContain('声明受波及的场景');
+      expect(run.report).toContain('改用完整档');
+      expect(run.report).toContain('openlogos verify --release');
     }
   });
 
@@ -121,21 +127,28 @@ describe('S13 分层验收简易档 — 集合为空', () => {
     const run = verify(f);
     expect(run.data.layers.tier).toBe('full');
     expectSetEmpty(f, run, '完整档');
+    // 评审 code-r1 F3：完整档只纳入有 delta 的场景——不给「只在声明中补场景编号」的办法；全量的办法为声明 shared_change: true
+    expect(run.report).toContain('补充或修改测试用例');
+    expect(run.report).toContain('主链路用例');
+    expect(run.report).not.toContain('声明受波及的场景');
+    expect(run.report).not.toContain('改用完整档');
+    expect(run.report).toContain('`shared_change: true`');
   });
 
-  it('UT-S13-418: 集合为空判 FAIL：只跑本提案用例而本提案没有用例', () => {
-    // 保留 S03 的主链路小节，声明受影响场景 S02：受影响层与主链路层都不为空，但不并入提案集合
+  it('UT-S13-418: 简易档、本提案没有用例而有主链路用例：不判集合为空（layered-two-tier-scope 修改）', () => {
+    // 配置残留 proposal_only（已不生效）；保留 S03 的主链路小节，声明受影响场景 S02（简易档不读声明）
     const f = le(LITE_PO, { keepMainPath: true, declaration: declarationYaml({ scenarios: ['S02'] }) });
     const run = verify(f);
-    expect(run.data.layers.proposal_only).toBe(true);
-    expect(run.data.layers.affected.count).toBeGreaterThan(0);
-    expect(run.data.layers.main_path.count).toBeGreaterThan(0);
-    expectSetEmpty(f, run, '只跑本提案用例');
+    expect(run.data.layers.affected.count).toBe(0);
+    expect(run.data.layers.main_path.count).toBe(1);
+    expect(run.data.layers.total.ids).toEqual(['UT-S03-01']);
+    expect(run.data.gate.reason).not.toBe('layered_set_empty');
+    expect(executedOf(run)).toEqual(['UT-S03-01']);
   });
 
-  it('UT-S13-419: 集合为空的判定不适用于全量与未开启', () => {
-    // ① 简易档、声明 shared_change: true
-    const shared = verify(le(LITE, { declaration: declarationYaml({ shared: 'true', scenarios: [] }) }));
+  it('UT-S13-419: 集合为空的判定不适用于全量与未开启（layered-two-tier-scope 修改）', () => {
+    // ① 完整档、声明 shared_change: true（简易档不读声明，全量只在完整档下发生）
+    const shared = verify(le({ enabled: true, tier: 'full' }, { declaration: declarationYaml({ shared: 'true', scenarios: [] }) }));
     expect(shared.data.gate.reason).not.toBe('layered_set_empty');
     expect(shared.data.layers.expansion.level).toBe('full');
     expect(reasonCodes(shared.data)).toContain('shared_change_declared');
@@ -230,7 +243,7 @@ function fillProposal(dir: string): void {
 }
 
 describe('S13 分层验收简易档 — 场景测试', () => {
-  it('ST-S13-84: 端到端：没有用例的提案不放行，补上用例后通过', () => {
+  it('ST-S13-84: 端到端：没有用例的提案不放行，补上用例后通过（layered-two-tier-scope 修改）', () => {
     const REQ = 'logos/resources/prd/1-product-requirements/core-01-requirements.md';
     // 去掉主链路小节；简易档在建立提案之前提交
     const f = createLv({
@@ -269,11 +282,11 @@ describe('S13 分层验收简易档 — 场景测试', () => {
     expect(amend.status, `merge --amend 须成功\n${amend.stdout}\n${amend.stderr}`).toBe(0);
     expect(readFileSync(join(f.root, 'logos/resources/test/core-S01-test-cases.md'), 'utf8')).toContain('UT-S01-04');
 
-    // ③ 补上用例后通过：只执行新增的用例及其所在场景的用例
+    // ③ 补上用例后通过：简易档只执行新增的那条用例（项目没有主链路小节；S01 的既有用例不执行）
     const ok = verify(f);
     expect(ok.data.gate, ok.stderr).toEqual({ result: 'PASS', reason: null });
     expect(ok.data.layers.changed.ids).toEqual(['UT-S01-04']);
-    expect(executedOf(ok)).toEqual(['UT-S01-01', 'UT-S01-02', 'UT-S01-03', 'UT-S01-04']);
+    expect(executedOf(ok)).toEqual(['UT-S01-04']);
     expect(existsSync(join(dir, 'VERIFY_PASS'))).toBe(true);
   });
 });

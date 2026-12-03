@@ -314,7 +314,8 @@ describe('S13 验收期间的 git 调用只读本地 — 门禁与对象齐全',
     expect(Array.from(new Set(now['lv-narrowed'].calls.flatMap((c: any) => c.executed))).sort()).toEqual(P_DEFAULT);
     expect(now['ms-remote-hits']).toBe(0);
     expect(now['lv-remote-hits']).toBe(0);
-    // 与引入前实现（0.16.29）在同一夹具上生成的 golden 逐项相同：JSON（归一化后）、验收报告、调用记录与退出码
+    // 与引入前实现（0.16.29）在同一夹具上生成的 golden 逐项相同：JSON（归一化后）、验收报告、调用记录与退出码。
+    // layered-two-tier-scope 重新生成：夹具 LV 的缺省声明 S02 只来自声明、不额外纳入用例，lv-narrowed 一臂随之变为缺省 P（5 条）
     expect(now).toEqual(GOLDEN);
   });
 });

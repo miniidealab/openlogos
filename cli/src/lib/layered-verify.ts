@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LayeredTier, NormalizedLayeredConfig } from './verify-config.js';
 import {
-  SHARED_VERIFY_CONFIG_PATHS, compareSharedVerifyConfig, globToRegExp, moduleIdsOf, resolveProposalChangedFiles, testFileModule,
+  SHARED_VERIFY_CONFIG_PATHS, compareSharedVerifyConfig, globToRegExp, moduleIdsOf, readActiveProposal, resolveProposalChangedFiles, testFileModule,
   type GitRunner, type VerifyScopeData,
 } from './verify-scope.js';
 import { classifyRootRelativePath } from './impact-classify.js';
@@ -45,7 +45,7 @@ export interface LayeredIdSet { count: number; ids: string[] }
 
 /** verify JSON `data.layers`（spec/cli-json-output.md「verify 分层验收与发布级验收」）。 */
 export interface VerifyLayersData {
-  /** layered-lite-tier（§2.118.9）：本次验收的档位与「只跑本提案用例」的生效值。 */
+  /** layered-lite-tier（§2.118.9）：本次验收的档位；`proposal_only` 自 layered-two-tier-scope（§2.121.5）起保留、恒为 false。 */
   tier: LayeredTier;
   proposal_only: boolean;
   changed: LayeredIdSet;
@@ -57,7 +57,8 @@ export interface VerifyLayersData {
   };
   total: LayeredIdSet;
   execution: LayeredIdSet;
-  declaration: { status: AffectedDeclarationStatus | 'none'; detail: string | null };
+  /** 简易档有活跃提案时为 `not_evaluated`（layered-two-tier-scope，§2.121.2）：不读声明。 */
+  declaration: { status: AffectedDeclarationStatus | 'none' | 'not_evaluated'; detail: string | null };
   /**
    * layered-decl-fail-and-flow-timeline（§2.120.2）：提案起点不可用的原因。只在有活跃提案且起点不可用时出现；
    * 声明 `shared_change: true` 时同样给出，但不判失败。
@@ -91,7 +92,7 @@ export interface LayeredPlan {
    * 执行预跑命令之前的门禁原因（§2.109.10 第 1 条），按优先级取第一个：提案起点不可用（§2.120.2）→「受影响场景」声明不可用
    * （layered-decl-fail-and-flow-timeline，§2.120.1）→ 主链路小节结构错误 → 主链路超过上限 →
    * 提案集合为空（layered-lite-tier，§2.118.4：未扩大到全量且 P 为空，完整档与简易档都适用）；都没有时为 null。
-   * 只跑本提案用例时不判定主链路两项（§2.118.3）。字段沿用原名，各原因走同一个出口。
+   * 简易档（layered-two-tier-scope，§2.121.2）不判前两项；主链路两项在两个档位下都判定。字段沿用原名，各原因走同一个出口。
    */
   mainPathBlock: LayeredPreRunBlock | null;
 }
@@ -164,12 +165,16 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   const sharedDetail: LayeredSharedPathsData = { covered: [], uncovered: [], unusable_declarations: [] };
   const sharedScenarioIds = new Set<string>();
   const byScenarioNumber = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1)) || a.localeCompare(b);
-  const base = resolveProposalChangedFiles(root, input.git);
+  // layered-two-tier-scope（§2.121.2）：简易档不评估受影响场景——只从 guard 取活跃提案，不调用 resolveProposalChangedFiles、
+  // 不计算改动文件与起点、不读声明；完整档照旧（§2.121.3）。
+  const lite = config.tier === 'lite';
+  const active = lite ? readActiveProposal(root) : null;
+  const base = lite ? null : resolveProposalChangedFiles(root, input.git);
   let baseRef: { code: LayeredBaseRefCode; detail: string } | null = null;
-  const hasProposal = base.ok || base.code !== 'no_active_change';
+  const hasProposal = base ? (base.ok || base.code !== 'no_active_change') : active !== null;
   if (!hasProposal) reasons.push({ code: 'no_active_change', detail: '没有活跃提案' });
-  else if (!base.ok) baseRef = { code: base.code as LayeredBaseRefCode, detail: base.detail };
-  else {
+  else if (base && !base.ok) baseRef = { code: base.code as LayeredBaseRefCode, detail: base.detail };
+  else if (base && base.ok) {
     // 共享路径与验收配置改动不再扩大到全量（§2.114.2、§2.114.4）：逐个改动文件判断有没有覆盖。
     const entries = config.sharedPathEntries.map(entry => ({ ...entry, re: globToRegExp(entry.path) }));
     const unusableSeen = new Set<string>();
@@ -212,8 +217,8 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   }
 
   // —— 声明、受影响场景 AS、本提案用例 C
-  const proposalDir = hasProposal ? base.proposalDir : null;
-  const declaration = proposalDir ? readAffectedDeclaration(root, proposalDir) : null;
+  const proposalDir = !hasProposal ? null : base ? base.proposalDir : active!.proposalDir;
+  const declaration = proposalDir && !lite ? readAffectedDeclaration(root, proposalDir) : null;
   const sources = new Map<string, Set<LayeredScenarioSource>>();
   const addSource = (id: string, source: LayeredScenarioSource) => {
     if (!sources.has(id)) sources.set(id, new Set());
@@ -222,13 +227,18 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   for (const item of declaration?.recognized ?? []) addSource(item.id, 'declared');
   // 测试变更集只读取一次：既决定本提案用例 C，也决定测试用例文档的 delta 触及按内容还是按文件名判断（§2.109.5）
   const strictSet = hasProposal ? readStrictSkipSet(root) : null;
-  for (const id of proposalDir ? layeredDeltaTouchedScenarioIds(root, proposalDir, strictSet?.state ?? 'unmerged') : []) addSource(id, 'delta');
+  for (const id of proposalDir && !lite ? layeredDeltaTouchedScenarioIds(root, proposalDir, strictSet?.state ?? 'unmerged') : []) addSource(id, 'delta');
   // 被改动的共享路径声明的、接得住的覆盖场景（§2.114.3）
   for (const id of sharedScenarioIds) addSource(id, 'shared_path');
   const scenarios = Array.from(sources.keys())
     .sort(byScenarioNumber)
     .map(id => ({ id, sources: (['declared', 'delta', 'shared_path'] as const).filter(s => sources.get(id)!.has(s)) }));
-  const scenarioCases = docs.filter(doc => doc.scenario !== null && sources.has(doc.scenario)).flatMap(doc => doc.ids);
+  // layered-two-tier-scope（§2.121.3）：A′ 只取有 delta 或共享路径覆盖的场景；只来自声明的场景照常列在 scenarios，
+  // 不额外纳入用例（其中属于本提案或主链路的用例照常经 C、MP 入选）
+  const contributes = (id: string) => sources.get(id)!.has('delta') || sources.get(id)!.has('shared_path');
+  const scenarioCases = docs
+    .filter(doc => doc.scenario !== null && sources.has(doc.scenario) && contributes(doc.scenario))
+    .flatMap(doc => doc.ids);
 
   const changedIds = strictSet ? Array.from(strictSet.ids).filter(id => defined.has(id)) : [];
 
@@ -253,8 +263,8 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
     totalIds = [...input.definedIds];
   } else {
     affectedIds = scenarioCases;
-    // 只跑本提案用例（§2.118.3）：P = C；A 与 MP 照常算出并输出，但不并入 P、不执行
-    totalIds = config.proposalOnly ? [...changedIds] : [...changedIds, ...affectedIds, ...mainPathIds];
+    // 简易档 P = C ∪ MP（affectedIds 恒为空）；完整档 P = C ∪ A′ ∪ MP（§2.121.1）
+    totalIds = [...changedIds, ...affectedIds, ...mainPathIds];
   }
   const total = idSet(totalIds);
 
@@ -276,9 +286,8 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   }
 
   // 执行前原因（§2.109.10 第 1 条、§2.120.4）：起点不可用 → 声明不可用 → 主链路结构 → 主链路超限 → 集合为空。
-  // 只跑本提案用例时不做主链路判定（§2.118.3）：问题仍列在 layers.main_path.problems
-  const mainPathOnly = config.proposalOnly ? null
-    : problems.length > 0 ? 'main_path_invalid' as const
+  // 主链路两项在两个档位下都判定（layered-two-tier-scope，§2.121.2）
+  const mainPathOnly = problems.length > 0 ? 'main_path_invalid' as const
       : mainPathIds.length > config.mainPathMax ? 'main_path_over_limit' as const : null;
   // 集合为空（§2.118.4）：按提案集合 P 判定（不按 checkpoint 的执行集合）；扩大到全量时不适用
   const mainPathBlock = (baseRefUnavailable ? 'layered_base_ref_unavailable' as const : null)
@@ -288,13 +297,14 @@ export function computeLayeredPlan(input: LayeredPlanInput): LayeredPlan {
   return {
     layers: {
       tier: config.tier,
-      proposal_only: config.proposalOnly,
+      proposal_only: false,
       changed: idSet(changedIds),
       affected: { ...idSet(affectedIds), scenarios },
       main_path: { ...idSet(mainPathIds), limit: config.mainPathMax, problems, flaky_ids: [] },
       total,
       execution: { count: total.count, ids: [...total.ids] },
-      declaration: { status: declaration ? declaration.status : 'none', detail: declarationDetail },
+      declaration: lite && hasProposal ? { status: 'not_evaluated', detail: null }
+        : { status: declaration ? declaration.status : 'none', detail: declarationDetail },
       ...(baseRef ? { base_ref: baseRef } : {}),
       expansion: { level, reasons },
       ...(sharedDetail.covered.length + sharedDetail.uncovered.length + sharedDetail.unusable_declarations.length > 0 ? { shared_paths: sharedDetail } : {}),
@@ -360,22 +370,20 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
   md += `| 合计（提案集合）/ Total | ${layers.total.count} |\n`;
   md += `| 本次执行集合 / Execution | ${layers.execution.count} |\n\n`;
   const scenarios = layers.affected.scenarios.map(s => `${s.id}（${s.sources.join('、')}）`).join('、');
-  // layered-lite-tier（§2.118.9）：档位与「只跑本提案用例」只在简易档下写出——完整档的报告正文不变
+  // layered-lite-tier（§2.118.9）：档位只在简易档下写出——完整档的报告正文不变。
+  // layered-two-tier-scope（§2.121.2、§2.121.8）：「只跑本提案用例」一行删除；简易档写明不评估受影响场景
   if (layers.tier === 'lite') {
     md += `- 档位 / Tier：简易档 / lite\n`;
-    // 配置、提案集合的扩大级别与本次执行范围分别说明（评审 code-r1 F5、code-r2 F5）：配置值照实写出；
-    // 提案集合扩大到全量、且本次执行集合就是整个提案集合时，才说全部用例都已执行；
-    // 切片 checkpoint 的执行集合小于提案集合时，按本次执行集合的清单说明本轮范围。
-    const executedAll = layers.execution.count >= layers.total.count;
-    const proposalOnlyNote = !layers.proposal_only ? '否 / no'
-      : layers.expansion.level !== 'full'
-        ? '是 / yes（受影响用例与主链路用例未执行 / affected and main-path cases were not run）'
-        : executedAll
-          ? '是 / yes（本次已扩大到全量，全部用例都已执行 / expanded to full this time: every case was run）'
-          : `是 / yes（提案集合已扩大到全量；本次只执行其中 ${layers.execution.count} 条：${layers.execution.ids.join('、') || '无 / none'}，其余用例本次未执行 / the proposal set was expanded to full, but only the listed cases were run this time）`;
-    md += `- 只跑本提案用例 / Proposal cases only：${proposalOnlyNote}\n`;
+    if (layers.declaration.status === 'not_evaluated') {
+      md += '- 简易档不评估受影响场景，相关场景由完整档或发布级验收覆盖 / the lite tier does not evaluate affected scenarios; they are covered by the full tier or the release-level run\n';
+    }
   }
   md += `- 受影响场景 / Affected scenarios：${scenarios || '无 / none'}\n`;
+  // layered-two-tier-scope（§2.121.3）：只来自声明的场景单列，写「该声明未额外纳入用例」
+  const declaredOnly = layers.affected.scenarios.filter(s => s.sources.length === 1 && s.sources[0] === 'declared').map(s => s.id);
+  if (declaredOnly.length > 0) {
+    md += `- 只来自声明的场景 / Declared only：${declaredOnly.join('、')}（该声明未额外纳入用例；其中属于本提案或主链路的用例照常执行 / this declaration adds no cases; cases of this proposal or the main path still run）\n`;
+  }
   md += `- 声明状态 / Declaration：\`${layers.declaration.status}\`${layers.declaration.detail ? ` — ${cell(layers.declaration.detail)}` : ''}\n`;
   md += `- 扩大级别 / Expansion：\`${layers.expansion.level}\`\n`;
   for (const reason of layers.expansion.reasons) md += `  - \`${reason.code}\`：${cell(reason.detail)}\n`;
@@ -403,11 +411,17 @@ export function renderLayeredScopeSection(layers: VerifyLayersData, gateReason: 
     md += '\n';
   } else if (gateReason === 'layered_set_empty') {
     md += '### 验收集合为空 / Verification Set Empty\n\n- Reason: `layered_set_empty`；本次未执行任何预跑命令 / no pre-run command was executed\n';
-    md += `- 本提案用例 / Changed：${layers.changed.count}；受影响用例 / Affected：${layers.affected.count}${layers.proposal_only ? '（未并入 / not included）' : ''}；主链路用例 / Main path：${layers.main_path.count}${layers.proposal_only ? '（未并入 / not included）' : ''}\n`;
+    md += `- 本提案用例 / Changed：${layers.changed.count}；受影响用例 / Affected：${layers.affected.count}；主链路用例 / Main path：${layers.main_path.count}\n`;
     md += '- 没有任何用例会验收这次改动。补救办法 / How to fix：\n';
+    // 评审 code-r1 F3：只给能让集合非空的办法。两个档位都不靠在声明中补场景编号增加用例（完整档只纳入有 delta 的场景，
+    // 简易档不读声明，§2.121.2、§2.121.3）；全量的办法按档位给出。
     md += '  - 为本次改动补充或修改测试用例（经规格 delta）/ add or modify test cases for this change (through a spec delta)；\n';
-    md += '  - 或在提案「受影响场景」段声明受波及的场景 / or declare the affected scenarios in the proposal\'s "Affected Scenarios" section；\n';
-    md += '  - 确实要执行全部用例时声明 `shared_change: true` / declare `shared_change: true` to run every case.\n\n';
+    md += '  - 或在测试规格的「主链路用例」小节列入覆盖这次改动的用例 / or list cases that cover this change in a test spec\'s "Main Path Cases" section；\n';
+    if (layers.tier === 'lite') {
+      md += '  - 确实要执行全部用例时：改用完整档（不带 `--lite` 的 `openlogos layered enable`，按宿主审批规则执行）并在提案「受影响场景」段声明 `shared_change: true`，或执行 `openlogos verify --release` / to run every case: switch to the full tier (`openlogos layered enable` without `--lite`, under the host\'s approval rules) and declare `shared_change: true`, or run `openlogos verify --release`.\n\n';
+    } else {
+      md += '  - 确实要执行全部用例时在提案「受影响场景」段声明 `shared_change: true` / declare `shared_change: true` in the proposal\'s "Affected Scenarios" section to run every case.\n\n';
+    }
   } else if (gateReason === 'main_path_over_limit') {
     md += '### 主链路超过上限 / Main Path Over Limit\n\n- Reason: `main_path_over_limit`；本次未执行任何预跑命令 / no pre-run command was executed\n';
     md += `- 上限 / limit：${layers.main_path.limit}；实际 / actual：${layers.main_path.count}\n\n`;
