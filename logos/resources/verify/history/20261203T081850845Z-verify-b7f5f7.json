@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261203T081850845Z-verify-b7f5f7",
+  "kind": "verify",
+  "started_at": "2026-12-03T08:18:50.845Z",
+  "finished_at": "2026-12-03T08:19:05.873Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "fix-change-lint-delta-false-rejects",
+    "run_dir": "verify-runs/20261203T081850845Z-verify-b7f5f7"
+  },
+  "module_scope": null,
+  "verify_mode": "slice-checkpoint",
+  "attempted_slice_id": "slice-02-sql-incremental-migration",
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 23,
+    "executed": 23,
+    "passed": 23,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "full",
+    "expansion_level": "none",
+    "execution_count": 23,
+    "inside_result_count": 23,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "1a3f1b25c81128d6c5891114bcd31c677b396ccc",
+    "dirty": true
+  },
+  "cli_version": "0.16.37",
+  "raw_location": "proposal"
+}

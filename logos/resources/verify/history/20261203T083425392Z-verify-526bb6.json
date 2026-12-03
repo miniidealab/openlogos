@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261203T083425392Z-verify-526bb6",
+  "kind": "verify",
+  "started_at": "2026-12-03T08:34:25.392Z",
+  "finished_at": "2026-12-03T08:34:43.329Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "fix-change-lint-delta-false-rejects",
+    "run_dir": "verify-runs/20261203T083425392Z-verify-526bb6"
+  },
+  "module_scope": null,
+  "verify_mode": "slice-checkpoint",
+  "attempted_slice_id": "slice-03-target-original-by-baseline",
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 25,
+    "executed": 25,
+    "passed": 25,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "full",
+    "expansion_level": "none",
+    "execution_count": 25,
+    "inside_result_count": 25,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "1a3f1b25c81128d6c5891114bcd31c677b396ccc",
+    "dirty": true
+  },
+  "cli_version": "0.16.37",
+  "raw_location": "proposal"
+}
