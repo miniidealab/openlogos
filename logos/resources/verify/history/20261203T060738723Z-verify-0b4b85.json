@@ -1,0 +1,52 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261203T060738723Z-verify-0b4b85",
+  "kind": "verify",
+  "started_at": "2026-12-03T06:07:38.723Z",
+  "finished_at": "2026-12-03T06:12:41.124Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "layered-lite-tier",
+    "run_dir": "verify-runs/20261203T060738723Z-verify-0b4b85"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 1556,
+    "executed": 1556,
+    "passed": 1554,
+    "failed": 0,
+    "skipped": 2,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [
+    "ST-S08-45",
+    "ST-S09-219"
+  ],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "expansion_level": "none",
+    "execution_count": 1556,
+    "inside_result_count": 1556,
+    "outside_result_count": 0
+  },
+  "result_source": "executed",
+  "commit": {
+    "head": "b2e3e470ad53d22e1c98a1289ad74b98a5c0104c",
+    "dirty": true
+  },
+  "cli_version": "0.16.36",
+  "raw_location": "proposal"
+}
