@@ -6,13 +6,13 @@
 
 | Metric | Value |
 |--------|-------|
-| 级别 / Level | 提案级（分层）/ proposal (layered) |
-| Defined cases | 876 |
+| 级别 / Level | 提案级（简易）/ proposal (lite) |
+| Defined cases | 1712 |
 | Manual cases (excluded) | 0 |
-| Executed cases | 876 |
-| Passed | 875 |
+| Executed cases | 1712 |
+| Passed | 1710 |
 | Failed | 0 |
-| Skipped | 1 |
+| Skipped | 2 |
 | Uncovered | 0 |
 | Coverage | 100% |
 | Pass rate | 100% |
@@ -22,26 +22,29 @@
 
 - Mode: `final`
 - Attempted slice: `null`
-- Confirmed slices: `slice-01-api-plain-json`, `slice-02-sql-incremental-migration`, `slice-03-target-original-by-baseline`, `slice-04-prototype-module-prefix`, `slice-05-skills-release-0-16-38-install`
-- Eligible tests: 876
+- Confirmed slices: `slice-01-declaration-unusable-fails`, `slice-02-base-ref-unavailable-fails`, `slice-03-plan-approved-time`, `slice-04-release-0-16-39-install`
+- Eligible tests: 1712
 - Pending tests: 0
 - Final: true
 
 ## Skipped Cases
 
+- ST-S08-45
 - ST-S09-219
 
 ## 验收范围 / Verification Scope
 
 | 层 / Layer | 用例数 / Cases |
 |---|---|
-| 本提案用例 / Changed | 37 |
-| 受影响用例 / Affected | 854 |
+| 本提案用例 / Changed | 58 |
+| 受影响用例 / Affected | 1698 |
 | 主链路用例 / Main path | 33（上限 / limit 50） |
-| 合计（提案集合）/ Total | 876 |
-| 本次执行集合 / Execution | 876 |
+| 合计（提案集合）/ Total | 1712 |
+| 本次执行集合 / Execution | 1712 |
 
-- 受影响场景 / Affected scenarios：S09（declared、delta）、S35（declared、delta）、S39（declared、delta）
+- 档位 / Tier：简易档 / lite
+- 只跑本提案用例 / Proposal cases only：否 / no
+- 受影响场景 / Affected scenarios：S08（declared）、S09（declared、delta）、S13（declared、delta）、S24（declared、delta）、S27（declared）、S32（declared、delta）、S35（declared、delta）
 - 声明状态 / Declaration：`usable`
 - 扩大级别 / Expansion：`none`
 - 集合外结果行数 / Results outside the set：0
@@ -50,8 +53,8 @@
 
 ## 全量回归提醒 / Full Regression Reminder
 
-- 代码线 / code line：`1a3f1b2`；平台 / platform：`darwin-arm64`
+- 代码线 / code line：`ea15e74`；平台 / platform：`darwin-arm64`
 - 当前代码线在本平台尚无发布级通过记录 / no release-level pass on this code line for this platform yet
-- 尚未被发布级验收覆盖的提案 / proposals not yet covered：23 — enable-layered-verify、fix-change-lint-delta-false-rejects、fix-claude-hook-windows-powershell-fallback、fix-claude-settings-local-eol、fix-delta-touched-by-case-change、fix-public-upgrade-0-16-22、fix-smoke-runner-discovery-overflow、fix-smoke-runner-discovery-review-gaps、guard-runtime-state-exempt、layered-lite-tier、layered-status-enable、layered-verification、release-0-16-21、release-gate-and-shared-coverage、select-eligible-test-files、shared-path-declared-coverage、smoke-manual-acceptance、verify-flaky-rerun、verify-git-local-only、verify-precheck-not-loop-iter、verify-scope-fields-and-slice-module、verify-self-sufficient-cases、windows-latest-release-gate
+- 尚未被发布级验收覆盖的提案 / proposals not yet covered：24 — enable-layered-verify、fix-change-lint-delta-false-rejects、fix-claude-hook-windows-powershell-fallback、fix-claude-settings-local-eol、fix-delta-touched-by-case-change、fix-public-upgrade-0-16-22、fix-smoke-runner-discovery-overflow、fix-smoke-runner-discovery-review-gaps、guard-runtime-state-exempt、layered-decl-fail-and-flow-timeline、layered-lite-tier、layered-status-enable、layered-verification、release-0-16-21、release-gate-and-shared-coverage、select-eligible-test-files、shared-path-declared-coverage、smoke-manual-acceptance、verify-flaky-rerun、verify-git-local-only、verify-precheck-not-loop-iter、verify-scope-fields-and-slice-module、verify-self-sufficient-cases、windows-latest-release-gate
 - 全量回归用 `openlogos verify --release`；本提醒不改变门禁结论 / run `openlogos verify --release` for full regression; this reminder does not change the gate
 

@@ -1,0 +1,54 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261203T122025751Z-verify-ac7a36",
+  "kind": "verify",
+  "started_at": "2026-12-03T12:20:25.751Z",
+  "finished_at": "2026-12-03T12:26:04.596Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "layered-decl-fail-and-flow-timeline",
+    "run_dir": "verify-runs/20261203T122025751Z-verify-ac7a36"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 1712,
+    "executed": 1712,
+    "passed": 1710,
+    "failed": 0,
+    "skipped": 2,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [
+    "ST-S08-45",
+    "ST-S09-219"
+  ],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 1712,
+    "inside_result_count": 1712,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": false,
+  "result_source": "executed",
+  "commit": {
+    "head": "ea15e741905131b1ba81f419db30a2bc3069de14",
+    "dirty": true
+  },
+  "cli_version": "0.16.38",
+  "raw_location": "proposal"
+}
