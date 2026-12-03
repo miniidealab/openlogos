@@ -1,6 +1,6 @@
 {
   "schema": "openlogos/asset-manifest@1",
-  "version": "0.16.37",
+  "version": "0.16.38",
   "planContractVersion": "1.4.0",
   "skills": [
     {
@@ -9,7 +9,7 @@
     },
     {
       "path": "skills/change-writer/SKILL.md",
-      "sha256": "f48f3e11e750a7eb0536b4ee6c33eb5ece9202a9ced2dc224b812aa08d6ab979"
+      "sha256": "969fcbbe947ad5ded8129142203bf7740473244685399bae6f4a7f9a8c38c3f8"
     },
     {
       "path": "skills/change-writer/SKILL.en.md",
@@ -17,7 +17,7 @@
     },
     {
       "path": "skills/merge-executor/SKILL.md",
-      "sha256": "4cbebf716481d5d496d48a8aebff6b08301abba75ff4fa9f4447563ba1fb6a43"
+      "sha256": "4309902860ebbb42cb23b8b4c0b93141daf131f036048a879e552b0676436e7a"
     },
     {
       "path": "skills/merge-executor/SKILL.en.md",
@@ -71,7 +71,7 @@
   "plugins": [
     {
       "path": "claude-plugin-template/.claude-plugin/plugin.json",
-      "sha256": "51538cf11ede4b4a91e0e18eaffef8dfd7a3607cfb510c1e1e4be7079f8e08df"
+      "sha256": "ed60ed2f4332342a873c190a5bc513529f451596492bd886cae98cda987f6ad7"
     },
     {
       "path": "claude-plugin-template/bin/guard-check",
@@ -114,5 +114,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "76d7c2204d9d1276cf9367e88d89f882752abeb8e837fdaa6fa1a23c8edbd8a7"
+  "payloadHash": "e798674f0ac503fea68ed49ef434345e95d04e00c51f88c1fb51028688c443ed"
 }

@@ -26,7 +26,7 @@ import {
   isNonMarkdownCategory,
   resolveCanonicalMergeTarget,
 } from './canonical-target.js';
-import { validateAndStripNonMarkdownDelta } from './non-markdown-delta.js';
+import { decodeUtf8Strict, validateAndStripNonMarkdownDelta } from './non-markdown-delta.js';
 import { renameWithRetry } from './fs-retry.js';
 import { removeTree } from './fs-remove.js';
 
@@ -241,8 +241,8 @@ function prepareInputs(
       const raw = Buffer.isBuffer(input.deltaBytes) ? input.deltaBytes : Buffer.from(input.deltaBytes);
       const newline = raw.indexOf(0x0a);
       if (newline < 0) return { error: `${input.deltaPath} 缺首行行结束符` };
-      const decoded = raw.toString('utf-8');
-      if (!Buffer.from(decoded, 'utf-8').equals(raw)) return { error: `${input.deltaPath} 不是合法 UTF-8` };
+      const decoded = decodeUtf8Strict(raw);
+      if (decoded === null) return { error: `${input.deltaPath} 不是合法 UTF-8` };
       const checked = validateAndStripNonMarkdownDelta(decoded, input.mode, targetPath, { root });
       if (!checked.ok || checked.payload === undefined) return { error: `${input.deltaPath}：${checked.message}` };
       // validator 只删除首行及唯一换行；直接切原 Buffer，保证 payload 字节零格式化。

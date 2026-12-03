@@ -12,7 +12,7 @@
  * 契约见 spec/proposal-ui-ux-first.md、spec/flow-spec.md、spec/logos-project.md、spec/cli-json-output.md。
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { readProjectYaml, type ProjectYamlData, type ProjectYamlModule } from './project-yaml.js';
@@ -245,18 +245,49 @@ export function deriveUiImpact(root: string, moduleId: string | undefined, propo
 
 // ── 原型 basename 校验（F3 路径安全 + 命名规范）──
 
-const BASENAME_RE = /^core-\d+-[a-z0-9]+(?:-[a-z0-9]+)*\.html$/;
+/** 模块前缀之后的部分：`NN-<slug>.html`，slug 仅小写字母数字与连字符。 */
+const BASENAME_TAIL_RE = /^\d+-[a-z0-9]+(?:-[a-z0-9]+)*\.html$/;
+
+/** 拿不到模块清单时的兜底：只接受 `core` 前缀（功能规格 §2.119.7）。 */
+export const DEFAULT_PROTOTYPE_MODULES: readonly string[] = ['core'];
 
 /**
  * 校验声明 `prototype` 为合法纯 basename：
  * - 无路径分隔（`/`、`\`）、无 `..` 段（防路径穿越）；
- * - 命名符合 `core-NN-<slug>.html`，slug 仅小写字母数字与连字符。
+ * - 命名符合 `<模块>-NN-<slug>.html`：`<模块>` 是 `modules` 中的某个模块 id（按完整 id 匹配，模块 id
+ *   自身可以带连字符），slug 仅小写字母数字与连字符。
+ * `modules` 省略时按只有 `core`（与此前的 `core-NN-<slug>.html` 相同）。
  */
-export function isValidPrototypeBasename(s: unknown): s is string {
+export function isValidPrototypeBasename(s: unknown, modules: readonly string[] = DEFAULT_PROTOTYPE_MODULES): s is string {
   if (typeof s !== 'string' || s.length === 0) return false;
   if (s.includes('/') || s.includes('\\')) return false;
   if (s.split(/[\\/]/).some(seg => seg === '..') || s.includes('..')) return false;
-  return BASENAME_RE.test(s);
+  return modules.some(id => id !== '' && s.startsWith(`${id}-`) && BASENAME_TAIL_RE.test(s.slice(id.length + 1)));
+}
+
+/**
+ * 用于原型文件名判定的模块清单：`logos/logos-project.yaml` 的全部已登记模块 id（不区分 `product_type`
+ * 与生命周期）。文件缺失、解析失败或没有登记任何模块时为只有 `core`。
+ */
+export function readPrototypeModuleIds(root: string): string[] {
+  // 前缀从项目读取器规范化后的模块条目派生（评审 code-r1 F4）：与模块归属检查看到的是同一份注册表，
+  // 不完整的条目（如缺 name）在那里不算已登记，这里同样不算。解析出错（含部分恢复）一律按读不到处理。
+  try {
+    const project = readProjectYaml(root);
+    if (!project.exists || project.yaml_diagnostics !== null || !project.data) return [...DEFAULT_PROTOTYPE_MODULES];
+    const ids = [...new Set((project.data.modules ?? []).map(m => m.id).filter(id => typeof id === 'string' && id !== ''))];
+    return ids.length > 0 ? ids : [...DEFAULT_PROTOTYPE_MODULES];
+  } catch { return [...DEFAULT_PROTOTYPE_MODULES]; }
+}
+
+/** 由提案目录（`<root>/logos/changes/<slug>`）定位项目根后读取模块清单。 */
+export function readPrototypeModuleIdsOfProposal(proposalDir: string): string[] {
+  return readPrototypeModuleIds(resolvePath(proposalDir, '..', '..', '..'));
+}
+
+/** `prototype_basename_invalid` 的提示：列出可用的模块前缀。 */
+export function prototypeBasenameExpectation(modules: readonly string[]): string {
+  return `期望 <模块>-NN-<slug>.html，可用模块前缀：${modules.join('、')}`;
 }
 
 // ── GUI overlay 读取与项目实例注入/移除 ──

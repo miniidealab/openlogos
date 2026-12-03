@@ -19,7 +19,9 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { readUiUxDeclaration, isValidPrototypeBasename } from '../lib/ui-first.js';
+import {
+  readUiUxDeclaration, isValidPrototypeBasename, prototypeBasenameExpectation, readPrototypeModuleIdsOfProposal,
+} from '../lib/ui-first.js';
 import {
   makeEnvelope,
   makeErrorEnvelope,
@@ -114,8 +116,10 @@ export function evaluateUiPrototype(proposalDir: string): CheckOutcome {
       reason: 'UI/UX 变更声明未列出任何原型页（pages 为空），无可交付。fail closed。',
     };
   }
+  // 前缀按项目已登记的模块校验（功能规格 §2.119.7）：提案所属模块不是唯一合法前缀
+  const prototypeModules = readPrototypeModuleIdsOfProposal(proposalDir);
   for (const proto of declared) {
-    if (!isValidPrototypeBasename(proto)) {
+    if (!isValidPrototypeBasename(proto, prototypeModules)) {
       const protoStr: string = proto;
       const traversal = protoStr.includes('..');
       return {
@@ -123,7 +127,7 @@ export function evaluateUiPrototype(proposalDir: string): CheckOutcome {
         errorCode: traversal ? 'prototype_path_traversal' : 'prototype_basename_invalid',
         reason: traversal
           ? `声明 prototype ${JSON.stringify(protoStr)} 含 '..' 路径穿越，拒绝。`
-          : `声明 prototype ${JSON.stringify(protoStr)} 命名非法（期望 core-NN-<slug>.html）。`,
+          : `声明 prototype ${JSON.stringify(protoStr)} 命名非法（${prototypeBasenameExpectation(prototypeModules)}）。`,
       };
     }
   }

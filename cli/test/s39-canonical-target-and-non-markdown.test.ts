@@ -437,7 +437,10 @@ describe('S39 单元测试——canonical target 派生与 non-Markdown 协议',
     const good = `## ADDED — ${path}（新文件，整文件）\n${sqlitePayload}`;
     const r = validateAndStripNonMarkdownDelta(good, 'CREATE', path, { root: f.root });
     expect(r.ok).toBe(true); expect(r.payload).not.toContain('## ADDED');
-    expect(validateAndStripNonMarkdownDelta(good.replace('CREATE TABLE', 'CREATE TABL'), 'CREATE', path, { root: f.root }).ok).toBe(false);
+    // fix-change-lint-delta-false-rejects 起，没有建表语句、只有 CREATE INDEX 的 SQL 是增量迁移 delta（§2.119.2），不再报「缺 CREATE TABLE」；反例改为建表与迁移语句都没有。
+    const neither = good.replace('CREATE TABLE', 'CREATE TABL').replace(/CREATE (?:UNIQUE )?INDEX[^\n]*\n/g, '');
+    expect(neither).not.toMatch(/CREATE (?:UNIQUE )?INDEX/);
+    expect(validateAndStripNonMarkdownDelta(neither, 'CREATE', path, { root: f.root }).ok).toBe(false);
     const yamlPath = join(f.root, 'logos/logos-project.yaml');
     const base = readFileSync(yamlPath, 'utf-8');
     // 0.14.10 起：非 SQLite 方言不再硬失败（架构 §四十二.1 能力缺失只能降级），但本用例的原意图

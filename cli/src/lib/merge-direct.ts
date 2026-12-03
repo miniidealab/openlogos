@@ -20,7 +20,7 @@ import { applyBaselineClosureBatch, type BaselineClosureApplyInput } from './bas
 import { canonicalTargetFromDeltaPath, classifyCanonicalTargetCategory, classifyDeltaRoute } from './canonical-target.js';
 import { classifyProposalDeltas, DeltaScanUnreadableError } from './delta-classify.js';
 import { composeOpenLogosMarkdown } from './markdown-section-authority.js';
-import { validateAndStripNonMarkdownDelta } from './non-markdown-delta.js';
+import { decodeUtf8Strict, validateAndStripNonMarkdownDelta } from './non-markdown-delta.js';
 import { firstLineOf } from './whole-file-marker.js';
 import { SPEC_MERGED_MARKER } from './proposal-markers.js';
 import { buildTestChangeSet, forwardMergeTestChangeSets, type TestChangeSetV1 } from './test-change-set.js';
@@ -290,8 +290,17 @@ export function composeTargetBytes(
       // 首次合并：校验与剥离留给原语的 non-markdown 入口（逐字不变）；基线 after 取同一剥离口径。
       return { kind: 'non-markdown', rawDelta, afterBytes: newline < 0 ? rawDelta : rawDelta.subarray(newline + 1) };
     }
-    const decoded = rawDelta.toString('utf8');
-    const checked = validateAndStripNonMarkdownDelta(decoded, composeMode, target.targetPath, { root });
+    // 严格解码：非法 UTF-8 在这里拒绝，不让替换字符蒙混过内容校验后把原始坏字节写入目标（评审 code-r1 F2）
+    const decoded = decodeUtf8Strict(rawDelta);
+    if (decoded === null) {
+      throw new MergeDirectError('MERGE_DELTA_INVALID', `${target.targetPath}：delta 不是合法 UTF-8`);
+    }
+    const checked = validateAndStripNonMarkdownDelta(decoded, composeMode, target.targetPath, {
+      root,
+      // 目标原文按目标取值（功能规格 §2.119.4）：合成起点即该目标的可信前态——首次合并为磁盘事实，
+      // 修正路径为合并基线保存的首次合并之前的字节；CREATE 没有原文。不回读磁盘上上次合并写入的结果。
+      targetOriginal: composeMode === 'MODIFY' && beforeBytes ? beforeBytes.toString('utf8') : null,
+    });
     if (!checked.ok || checked.payload === undefined || newline < 0) {
       throw new MergeDirectError('MERGE_DELTA_INVALID', `${target.targetPath}：${checked.message ?? '缺首行行结束符'}`);
     }
@@ -309,11 +318,16 @@ export function composeTargetBytes(
     // `SPEC_MERGED.test_change_set` 的 targets 与 changed_test_ids 双双为空；且 apply 侧仍按语义
     // 类别拒绝非 API/DB/编排的 non-markdown 输入，落盘准备阶段即失败。就地校验剥离后以 prepared
     // 入列，既闭合账本、又让 apply 侧的类别闸零改动。
-    const decoded = rawDelta.toString('utf8');
-    if (!Buffer.from(decoded, 'utf8').equals(rawDelta)) {
+    const decoded = decodeUtf8Strict(rawDelta);
+    if (decoded === null) {
       throw new MergeDirectError('MERGE_DELTA_INVALID', `${target.targetPath}：delta 不是合法 UTF-8`);
     }
-    const checked = validateAndStripNonMarkdownDelta(decoded, composeMode, target.targetPath, { root });
+    const checked = validateAndStripNonMarkdownDelta(decoded, composeMode, target.targetPath, {
+      root,
+      // 目标原文按目标取值（功能规格 §2.119.4）：合成起点即该目标的可信前态——首次合并为磁盘事实，
+      // 修正路径为合并基线保存的首次合并之前的字节；CREATE 没有原文。不回读磁盘上上次合并写入的结果。
+      targetOriginal: composeMode === 'MODIFY' && beforeBytes ? beforeBytes.toString('utf8') : null,
+    });
     if (!checked.ok || checked.payload === undefined) {
       throw new MergeDirectError('MERGE_DELTA_INVALID', `${target.targetPath}：${checked.message}`);
     }

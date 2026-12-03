@@ -208,10 +208,13 @@ describe('S39 单元测试——编排 JSON 整文件协议与类别集合单点
     // 它锁的是行为而非实现形状，且不依赖对 node_modules 的 ESM mock。
     const body = NON_OPENAPI_BODY;
 
-    // ① 正对照：同一 payload 走 api/** 被 OpenAPI 校验器拒绝
-    const asApi = 'logos/resources/api/core-api.json';
+    // ① 正对照：同一 payload 走 api/** 的 YAML 目标被 OpenAPI 校验器拒绝。
+    // fix-change-lint-delta-false-rejects 起，api/** 下未声明 openapi 的 `.json` 按普通 JSON 受理（§2.119.1），
+    // 不再经过 OpenAPI 校验器；YAML 目标仍一律按 OpenAPI 校验，JSON 文本同时是合法 YAML，哨兵的鉴别力不变。
+    const asApi = 'logos/resources/api/core-api.yaml';
     const apiResult = validateAndStripNonMarkdownDelta(marker('CREATE', asApi) + body, 'CREATE', asApi, { root });
     expect(apiResult.ok, '该 payload 必须被 OpenAPI 校验器拒绝，否则本哨兵无鉴别力').toBe(false);
+    expect(apiResult.message).toBe('openapi 必须是受支持的 3.0.x 或 3.1.x');
 
     // ② 正对照：同一 payload 走受控根 spec/schema/*.json 被根 Schema 校验器拒绝
     const asSchema = 'spec/schema/demo.json';
@@ -276,8 +279,11 @@ describe('S39 单元测试——编排 JSON 整文件协议与类别集合单点
     expect(normalize(validateAndStripNonMarkdownDelta(marker('CREATE', dbPath) + sqlite, 'CREATE', dbPath, { root }), sqlite))
       .toEqual(entryCase('db-sql-create-ok'));
     expect(normalize(validateAndStripNonMarkdownDelta(
-      marker('CREATE', dbPath) + sqlite.replace('CREATE TABLE', 'CREATE TABL'), 'CREATE', dbPath, { root })))
-      .toEqual(entryCase('db-sql-syntax-bad'));
+      marker('CREATE', dbPath) + sqlite.replace('CREATE TABLE', 'CREATE TABL').replace('CREATE INDEX idx_touch_name ON touch(name);', ''),
+      'CREATE', dbPath, { root })))
+      // fix-change-lint-delta-false-rejects 起，没有建表语句、只有 CREATE INDEX 的 SQL 是增量迁移 delta（§2.119.2），不再报「缺 CREATE TABLE」；反例改为建表与迁移语句都没有；
+      // 判词随之为「缺 CREATE TABLE、ALTER TABLE 或 CREATE INDEX 语句」，层级仍为 structure。
+      .toEqual({ ...entryCase('db-sql-syntax-bad'), message: '缺 CREATE TABLE、ALTER TABLE 或 CREATE INDEX 语句' });
     for (const dialect of ['postgresql', 'mysql'] as const) {
       expect(normalize(validateAndStripNonMarkdownDelta(
         marker('CREATE', dbPath) + sqlite, 'CREATE', dbPath, { root: minimalRoot(dialect) }), sqlite))

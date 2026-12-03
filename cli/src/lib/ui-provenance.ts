@@ -18,7 +18,9 @@ import {
 } from 'node:fs';
 import { join, basename, resolve, relative, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
-import { isValidPrototypeBasename, readUiUxDeclaration } from './ui-first.js';
+import {
+  isValidPrototypeBasename, readPrototypeModuleIds, readPrototypeModuleIdsOfProposal, readUiUxDeclaration,
+} from './ui-first.js';
 import { PLAN_APPROVED_MARKER } from './proposal-markers.js';
 import { removeTree } from './fs-remove.js';
 import { renameWithRetry } from './fs-retry.js';
@@ -47,6 +49,11 @@ export interface PlanApprovedProvenance {
    */
   malformed?: boolean;
   raw?: unknown;
+  /**
+   * 判定 pages / hashes 键是否为合法原型 basename 时使用的模块清单（功能规格 §2.119.7）。
+   * 由 `readPlanApproved` 按提案所在项目填入；手工构造的记录省略时按只有 `core`。
+   */
+  prototypeModules?: string[];
 }
 
 export type ProvenanceClass = 'full' | 'legacy' | 'partial';
@@ -67,7 +74,9 @@ export function readPlanApproved(proposalDir: string): PlanApprovedProvenance {
     return { present: true, empty: true, raw: content };
   }
   const rec = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw as Record<string, unknown> : {};
-  const prov: PlanApprovedProvenance = { present: true, empty: false, raw };
+  const prov: PlanApprovedProvenance = {
+    present: true, empty: false, raw, prototypeModules: readPrototypeModuleIdsOfProposal(proposalDir),
+  };
 
   // ui_prototype_rendered：布尔才采信；存在但非布尔 → malformed
   if (typeof rec.ui_prototype_rendered === 'boolean') prov.ui_prototype_rendered = rec.ui_prototype_rendered;
@@ -140,12 +149,12 @@ export function isFullProvenanceValid(prov: PlanApprovedProvenance): boolean {
   if (pages.length === 0) return false;
   const pageSet = new Set<string>();
   for (const p of pages) {
-    if (!isValidPrototypeBasename(p)) return false;   // 非法/路径穿越 basename
+    if (!isValidPrototypeBasename(p, prov.prototypeModules)) return false;   // 非法/路径穿越 basename
     if (pageSet.has(p)) return false;                  // 重复
     pageSet.add(p);
   }
   for (const k of hashKeys) {
-    if (!isValidPrototypeBasename(k)) return false;
+    if (!isValidPrototypeBasename(k, prov.prototypeModules)) return false;
   }
   // pages 集合 == hashes 键集合
   const a = [...pageSet].sort();
@@ -497,7 +506,7 @@ function isWithin(parent: string, child: string): boolean {
 function isValidJournalEntry(e: unknown, proposalDir: string, root: string): e is JournalEntry {
   if (!e || typeof e !== 'object') return false;
   const r = e as Record<string, unknown>;
-  if (typeof r.basename !== 'string' || !isValidPrototypeBasename(r.basename)) return false;
+  if (typeof r.basename !== 'string' || !isValidPrototypeBasename(r.basename, readPrototypeModuleIds(root))) return false;
   if (typeof r.staged !== 'string' || typeof r.target !== 'string') return false;
   if (r.backup !== null && typeof r.backup !== 'string') return false;
   if (typeof r.done !== 'boolean') return false;

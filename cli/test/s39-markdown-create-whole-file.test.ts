@@ -266,11 +266,15 @@ describe('S39 Markdown 新建整文件协议', () => {
       sqlSqliteOk: pick(validateAndStripNonMarkdownDelta(
         envelope(nm.sqlTarget, nm.sqlPayload), 'CREATE', nm.sqlTarget, { databaseDialect: 'sqlite' })),
       sqlSqliteBad: pick(validateAndStripNonMarkdownDelta(
-        envelope(nm.sqlTarget, nm.sqlPayload.replace('CREATE TABLE', 'CREATE TABL')), 'CREATE', nm.sqlTarget, { databaseDialect: 'sqlite' })),
+        envelope(nm.sqlTarget, nm.sqlPayload.replace('CREATE TABLE', 'CREATE TABL').replace(/CREATE (?:UNIQUE )?INDEX[^\n]*\n?/g, '')),
+        'CREATE', nm.sqlTarget, { databaseDialect: 'sqlite' })),
       mdRejectedByCategoryGate: pick(validateAndStripNonMarkdownDelta(
         envelope('logos/resources/api/core-api.md', '# 标题\n\n正文。\n'), 'CREATE', 'logos/resources/api/core-api.md')),
     };
-    expect(actual).toEqual(GOLDEN.nonMarkdown);
+    // fix-change-lint-delta-false-rejects 起，没有建表语句、只有 CREATE INDEX 的 SQL 是增量迁移 delta（§2.119.2），不再报「缺 CREATE TABLE」；反例改为建表与迁移语句都没有；
+    // 该臂的判词随之变化，其余各臂与基准逐字相同。
+    expect(actual.sqlSqliteBad).toEqual({ ...GOLDEN.nonMarkdown.sqlSqliteBad, message: '缺 CREATE TABLE、ALTER TABLE 或 CREATE INDEX 语句' });
+    expect({ ...actual, sqlSqliteBad: GOLDEN.nonMarkdown.sqlSqliteBad }).toEqual(GOLDEN.nonMarkdown);
 
     // 降级留痕通道仍在：非 SQLite 方言绝不冒充 sqlite 的 execution（层级随环境有无适配器浮动，
     // 故此处断言的是恒不变的那一半，不进基线）。

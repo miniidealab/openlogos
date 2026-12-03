@@ -31,7 +31,8 @@ describe('S39 SQL 分层判定与能力缺失降级', () => {
   it('UT-S39-59: 结构检查与方言无关且始终执行', () => {
     // 五种缺项 × 三种方言：结论必须一致，且不因适配器不可用而跳过结构层。
     const missing: Array<[string, string]> = [
-      ['缺 CREATE TABLE', BODY.replace('CREATE TABLE', 'CREATE TABL')],
+      // fix-change-lint-delta-false-rejects 起，没有建表语句、只有 CREATE INDEX 的 SQL 是增量迁移 delta（§2.119.2），不再报「缺 CREATE TABLE」；反例改为建表与迁移语句都没有。
+      ['缺 CREATE TABLE', BODY.replace('CREATE TABLE', 'CREATE TABL').replace('CREATE INDEX idx_t ON t (name);', '')],
       ['缺主键', BODY.replace('id INTEGER PRIMARY KEY', 'id INTEGER')],
       ['缺约束', BODY.replace(', CONSTRAINT uq UNIQUE (name)', '')],
       ['缺索引', BODY.replace('CREATE INDEX idx_t ON t (name);', '')],

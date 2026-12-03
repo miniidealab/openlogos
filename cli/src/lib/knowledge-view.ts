@@ -472,7 +472,8 @@ export function candidateMarkdownAfter(
   try {
     if (route.kind === 'invalid-envelope') return null;
     if (route.kind === 'whole-file') {
-      const checked = validateAndStripNonMarkdownDelta(deltaText, prior.mode, targetPath, { root });
+      const checked = validateAndStripNonMarkdownDelta(deltaText, prior.mode, targetPath,
+        { root, targetOriginal: prior.mode === 'MODIFY' ? prior.content : null });
       return checked.ok && typeof checked.payload === 'string' ? checked.payload : null;
     }
     return composeOpenLogosMarkdown(prior.content ?? '', deltaText, prior.mode);

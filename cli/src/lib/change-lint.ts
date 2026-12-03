@@ -54,7 +54,8 @@ import {
 } from './canonical-target.js';
 import { firstLineOf } from './whole-file-marker.js';
 import {
-  nonMarkdownMarkerForm, validateAndStripNonMarkdownDelta, type SqlValidationDegradation,
+  decodeUtf8Strict, nonMarkdownMarkerForm, validateAndStripNonMarkdownDelta,
+  type NonMarkdownDeltaResult, type SqlValidationDegradation,
 } from './non-markdown-delta.js';
 import {
   BaselineCommitInProgressError,
@@ -1239,6 +1240,20 @@ function pushViolation(acc: CheckAcc, check: number, v: ChangeLintViolationDraft
  * 读取顺序（操作错误即终止红线由调用方 change-lint 命令实现）：
  * proposal.md（含 module resolver）→ tasks.md → deltas/**（含全量可读性探测——F7）。
  */
+/** 降级留痕到公开 `warnings[].fix_hint` 的投影：按原因给出（功能规格 §2.119.5）。 */
+function sqlDegradationFixHint(degradation: SqlValidationDegradation): string {
+  switch (degradation.reason) {
+    case 'adapter-not-installed':
+      return `安装 ${degradation.missing.join('、')} 后可获得更强的 ${degradation.dialect} 校验层级；结构检查已全部通过，本条不阻断交付`;
+    case 'incremental-migration':
+      return '增量迁移依赖已有的表，无法在空库中执行；结构检查已全部通过，本条不阻断交付';
+    case 'version-conditional-statements':
+      return '在 logos-project.yaml 的 tech_stack.database 声明 version，或把这些语句改为无条件语句；本条不阻断交付';
+    default:
+      return `${degradation.dialect} 的语法/执行预检适配器尚未实现；结构检查已全部通过，本条不阻断交付`;
+  }
+}
+
 export function runChangeLint(root: string, proposalDir: string, slug: string): ChangeLintRunResult {
   try {
     const locked = withRecoveredReadLocks(root, new Date().toISOString(), listBaselineSeedModuleIds(root),
@@ -2042,8 +2057,22 @@ function runChangeLintChecks(root: string, proposalDir: string, slug: string): C
       const mode = amendCtx && entryPrior && !entryPrior.frozen
         ? entryPrior.mode
         : (existsSync(targetAbs) ? 'MODIFY' : 'CREATE');
-      const checked = validateAndStripNonMarkdownDelta(
-        deltaContents.get(entry.relativePath) ?? '', mode, targetPath, { root });
+      // 目标原文按目标取值（功能规格 §2.119.4「目标原文的取值」），复用本层既有的前态读取 `priorStateOf`：
+      // 未合并过、或修正时才第一次触及的路径 → 磁盘事实；合并基线里有记录的 → 首次合并之前的字节
+      // （首次 CREATE 没有原文）。前态冻结时（合并基线里有记录但字节读不出，或合并完成后的重放）目标原文
+      // 无法确定：不回读磁盘——磁盘上是上次合并写入的内容——只跳过依赖目标原文的两项判断，其余检查照常。
+      const priorKnown = entryPrior !== null && !entryPrior.frozen;
+      // 严格 UTF-8（评审 code-r1 F2）：`deltaContents` 是按 utf-8 宽松读入的文本，非法字节已被替换成 U+FFFD，
+      // 拿它校验会与 merge 的结论分叉。整文件 delta 另读一次原始字节，与首次合并、修正合成共用同一处严格解码。
+      let strictText: string | null;
+      try { strictText = decodeUtf8Strict(readFileSync(join(proposalDir, entry.relativePath))); } catch { strictText = null; }
+      const checked: NonMarkdownDeltaResult = strictText === null
+        ? { ok: false, message: 'delta 不是合法 UTF-8' }
+        : validateAndStripNonMarkdownDelta(
+          strictText, mode, targetPath,
+          priorKnown
+            ? { root, targetOriginal: entryPrior.mode === 'MODIFY' ? entryPrior.content : null }
+            : { root, targetOriginalUnknown: true });
       if (!checked.ok) {
         pushViolation(acc, 4, {
           code: 'non_markdown_delta_invalid',
@@ -2056,7 +2085,9 @@ function runChangeLintChecks(root: string, proposalDir: string, slug: string): C
             + 'Markdown 文档（新建）只校验 marker / 路径 / 类别 / payload 形态，不套 OpenAPI、SQL 与根 Schema',
         });
       }
-      if (checked.degradation) nonMarkdownDegradations.push({ path: relPath, degradation: checked.degradation });
+      for (const degradation of checked.degradations ?? (checked.degradation ? [checked.degradation] : [])) {
+        nonMarkdownDegradations.push({ path: relPath, degradation });
+      }
       // §2.85.1：封装合法的 Markdown 整文件 CREATE 的 test 目标——payload 即后态（与 merge-direct 同一
       // 校验与剥离）。整文件通道没有内容层 ID 判据，**不得按通道把它排除出 ID 检查集合**。
       if (checked.ok && typeof checked.payload === 'string' && mode === 'CREATE'
@@ -2317,10 +2348,10 @@ function runChangeLintChecks(root: string, proposalDir: string, slug: string): C
   // §2.52.7 / 架构 §四十二.2：方言层被跳过必须可见，但不是违规——走 warnings，不影响 L4 通过与否。
   const sqlWarnings: ChangeLintWarning[] = nonMarkdownDegradations.map(notice => ({
     code: 'sql_dialect_precheck_skipped' as const,
-    message: `${notice.path}：${notice.degradation.detail}（缺失：${notice.degradation.missing.join('、')}；已执行层级：${notice.degradation.tier}）`,
-    fix_hint: notice.degradation.reason === 'adapter-not-installed'
-      ? `安装 ${notice.degradation.missing.join('、')} 后可获得更强的 ${notice.degradation.dialect} 校验层级；结构检查已全部通过，本条不阻断交付`
-      : `${notice.degradation.dialect} 的语法/执行预检适配器尚未实现；结构检查已全部通过，本条不阻断交付`,
+    // §2.119.5：reason / tier 是校验入口的内部字段，公开输出仍只有 code / message / fix_hint 三项；
+    // 原因从 message 读出，缺失项为空时写「无」。
+    message: `${notice.path}：${notice.degradation.detail}（缺失：${notice.degradation.missing.join('、') || '无'}；已执行层级：${notice.degradation.tier}）`,
+    fix_hint: sqlDegradationFixHint(notice.degradation),
   }));
 
   // ── L9 下游阻塞理由预检（§2.79）────────────────────────────────────────────

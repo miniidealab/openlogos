@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.38] - 2026-12-03
+
+本机全局发布（未发布到 npm）。
+
+### Fixed
+
+- `change-lint` / `merge` 不再拒绝三类合法 delta：
+  - `logos/resources/api/` 下未声明 `openapi` 的 JSON（本机命令的 JSON Schema、追溯表等）：只查重复键与语法，根可以是对象、数组或标量；
+  - 只修改已有表的 SQL 增量迁移：作为独立的迁移文件，只需 `ALTER TABLE` 或 `CREATE INDEX` 语句与迁移回滚说明；
+  - 其他已登记模块前缀的页面原型（`<模块>-NN-<slug>.html`）：跨模块的提案可以更新其他模块已有的原型。
+
+### Changed
+
+- SQL delta 的种类按可执行语句判断，注释与字符串里的关键字不算；注释按项目的数据库方言识别。
+- SQLite 项目的增量迁移不在空库执行，`change-lint` 给一条降级警告。
+- MySQL 带版本号的可执行注释（`/*!NNNNN … */`）按 `logos-project.yaml` 的 `tech_stack.database.version` 判断；没有声明版本时其中的语句不计入并给一条警告。
+- 修正已合并的提案时，整文件 delta 按首次合并之前的目标内容判断，结论与直接提交最终内容相同。
+- `prototype_basename_invalid` 的提示列出可用的模块前缀。
+- api-designer、db-designer、merge-executor、change-writer 技能同步。
+
+### 升级提示
+
+- 以前通过的 delta 结论不变。
+- 增量迁移不能用来整份替换已有的建表文件，请新建独立的迁移文件。
+- 已有 OpenAPI 文件的整文件替换内容必须保留 `openapi` 声明。
+- SQLite 与 MySQL 项目的增量迁移只做结构检查，发现不了语法错误。
+- 使用前先在项目执行一次 `openlogos sync` 更新技能副本。
+
 ## [0.16.37] - 2026-12-03
 
 本机全局发布（未发布到 npm）。
