@@ -104,9 +104,12 @@ export function readPlanApproved(proposalDir: string): PlanApprovedProvenance {
   return prov;
 }
 
+/** 「批准方案」门放行时写入的批准记录 schema（§2.120.7）。 */
+export const PLAN_APPROVED_SCHEMA = 'openlogos/plan-approved@1';
+
 /**
  * 写 PLAN_APPROVED（向后兼容超集）：
- * - 无 provenance → 空写（仅当文件不存在时写空，保持存在性语义、不覆盖已有 body）；
+ * - 无 provenance → 仅当文件不存在时写入 `{"schema":"openlogos/plan-approved@1","approved_at":<ISO 8601>}`（保持存在性语义、不覆盖已有 body）；
  * - 有 provenance → 写 JSON body（`{ui_prototype_rendered, pages, hashes}`）。
  */
 export function writePlanApprovedMarker(
@@ -115,7 +118,11 @@ export function writePlanApprovedMarker(
 ): void {
   const p = join(proposalDir, PLAN_APPROVED);
   if (!provenance) {
-    if (!existsSync(p)) writeFileSync(p, '');
+    // layered-decl-fail-and-flow-timeline（§2.120.7）：不存在时写入一行带批准时间的 JSON；已存在（空文件、
+    // UI provenance body）不改写。该 body 没有 ui_prototype_rendered，readPlanApproved / classifyProvenance 判 legacy。
+    if (!existsSync(p)) {
+      writeFileSync(p, `${JSON.stringify({ schema: PLAN_APPROVED_SCHEMA, approved_at: new Date().toISOString() })}\n`);
+    }
     return;
   }
   writeFileSync(p, JSON.stringify(provenance, null, 2) + '\n');

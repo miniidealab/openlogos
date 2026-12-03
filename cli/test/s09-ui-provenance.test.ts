@@ -66,7 +66,8 @@ describe('S09 切片2 — provenance 载体向后兼容（F3、F4）', () => {
     writePlanApprovedMarker(dir);
     const prov = readPlanApproved(dir);
     expect(prov.present).toBe(true);
-    expect(prov.empty).toBe(true);
+    // layered-decl-fail-and-flow-timeline（§2.120.7）：不带 provenance 时写入带批准时间的 JSON，仍判 legacy
+    expect(prov.ui_prototype_rendered).toBeUndefined();
     expect(classifyProvenance(prov)).toBe('legacy');
     // 二次空写不覆盖已有
     writePlanApprovedMarker(dir);
