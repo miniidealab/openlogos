@@ -142,7 +142,7 @@
         "declaration": {
           "type": "object", "required": ["status", "detail"], "additionalProperties": true,
           "properties": {
-            "status": { "enum": ["usable", "missing", "invalid", "unknown", "scenario_unknown", "none"] },
+            "status": { "enum": ["usable", "missing", "invalid", "unknown", "scenario_unknown", "none", "not_evaluated"] },
             "detail": { "type": ["string", "null"] }
           }
         },

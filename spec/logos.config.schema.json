@@ -142,12 +142,11 @@
               "type": "string",
               "enum": ["full", "lite"],
               "default": "full",
-              "description": "档位（缺省 full，layered-lite-tier，功能规格 §2.118.1）。full（完整档）：提案的「受影响场景」声明不可用时扩大到按模块。lite（简易档）：声明不可用时不扩大，只按本提案用例、已识别场景与 delta 触及场景验收，并输出警告 layered_declaration_not_expanded；没有活跃提案、提案起点不可用、声明 shared_change: true 三种情形两个档位都扩大到全量。只在 enabled 为 true 时起作用；经 openlogos layered enable --lite 写入。"
+              "description": "档位（缺省 full，功能规格 §2.118.1、§2.121）。full（完整档）：提案级验收执行本提案用例、有 delta 的受影响场景（含共享路径覆盖的场景）与主链路用例；「受影响场景」声明不可用或提案起点不可用时判失败，声明 shared_change: true 时全量。lite（简易档）：只执行本提案用例与主链路用例，不读声明与提案起点。没有活跃提案时两档都全量。只在 enabled 为 true 时起作用；经 openlogos layered enable --lite 写入。"
             },
             "proposal_only": {
-              "type": "boolean",
-              "default": false,
-              "description": "只跑本提案用例（缺省 false，功能规格 §2.118.3）。只在 tier 为 lite 时生效：未扩大到全量时提案集合只含本提案用例，受影响场景与主链路的用例照常算出但不执行，也不做主链路结构与偶发判定。tier 不是 lite 时不生效，也不给出警告。经 openlogos layered enable --lite --proposal-only 写入。"
+              "deprecated": true,
+              "description": "已删除（layered-two-tier-scope，功能规格 §2.121.5）：在任何档位都不生效，执行集合只由 tier 决定。字段存在且取值不是 false 时，verify 与 openlogos layered status 给出警告 layered_proposal_only_ignored 并写明实际档位；执行 openlogos layered enable [--lite] 时删除该键。"
             },
             "main_path_max": {
               "type": "integer",
