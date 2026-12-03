@@ -49,3 +49,10 @@
 
 > 提案级通过不等于可以发布；发布前须有该提交的发布级全量结论 / A proposal-level pass does not mean the product can be released; a release-level full run for this commit is required before release
 
+## 全量回归提醒 / Full Regression Reminder
+
+- 代码线 / code line：`ba91b3c`；平台 / platform：`darwin-arm64`
+- 当前代码线在本平台尚无发布级通过记录 / no release-level pass on this code line for this platform yet
+- 尚未被发布级验收覆盖的提案 / proposals not yet covered：22 — enable-layered-verify、fix-claude-hook-windows-powershell-fallback、fix-claude-settings-local-eol、fix-delta-touched-by-case-change、fix-public-upgrade-0-16-22、fix-smoke-runner-discovery-overflow、fix-smoke-runner-discovery-review-gaps、guard-runtime-state-exempt、layered-lite-tier、layered-status-enable、layered-verification、release-0-16-21、release-gate-and-shared-coverage、select-eligible-test-files、shared-path-declared-coverage、smoke-manual-acceptance、verify-flaky-rerun、verify-git-local-only、verify-precheck-not-loop-iter、verify-scope-fields-and-slice-module、verify-self-sufficient-cases、windows-latest-release-gate
+- 全量回归用 `openlogos verify --release`；本提醒不改变门禁结论 / run `openlogos verify --release` for full regression; this reminder does not change the gate
+
