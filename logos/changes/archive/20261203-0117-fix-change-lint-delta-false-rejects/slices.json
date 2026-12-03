@@ -1,0 +1,150 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-api-plain-json",
+      "task_text": "切片1：api 目录下的普通 JSON 被受理——在 `cli/src/lib/non-markdown-delta.ts` 抽出不限根类型的解析层（重复键预检 + 严格 JSON 语法），OpenAPI、编排 JSON 与受控根 JSON Schema 在其上保留「根须为对象」；`logos/resources/api/` 下 `.json` 目标按替换内容的根对象是否声明 `openapi` 分流：声明的照旧按 OpenAPI 校验，其余按普通 JSON 受理（根可为对象、数组或标量，不按 `paths` 等字段推断，返回原始字节）；防绕过规则：整文件替换时目标原文是声明了 `openapi` 的根对象则拒绝，判词「目标原本是 OpenAPI 文档，替换内容必须保留 openapi 声明」。校验入口新增由调用方传入的目标原文参数，本片的调用方（`change-lint` L4、`merge` 首次合并、baseline 应用）按磁盘上的目标文件传入；YAML 目标不变（功能规格 §2.119.1、§2.119.6；场景 S39 Step 1～4、EX-39D.1～EX-39D.4）。同批交付对应 UT/ST 与 OpenLogos reporter。六维评分 9（范围 2、复杂度 2、契约 1、测试 2、风险 1、不确定 1），按用户可见的受理能力垂直拆为 5 片。删后续自检：只做本片时，一个提案已经可以为 api 目录下的普通 JSON 写整文件替换 delta 并经真实的 `change-lint` 与 `merge` 落盘（ST-S39-36），不依赖 SQL 分流、合并基线取值、原型前缀与升版；本片用例不断言后续片的行为。（覆盖 UT-S39-94～UT-S39-100、ST-S39-36）",
+      "owned_test_ids": [
+        "UT-S39-94",
+        "UT-S39-95",
+        "UT-S39-96",
+        "UT-S39-97",
+        "UT-S39-98",
+        "UT-S39-99",
+        "UT-S39-100",
+        "ST-S39-36"
+      ],
+      "runner_selectors": [
+        "UT-S39-94",
+        "UT-S39-95",
+        "UT-S39-96",
+        "UT-S39-97",
+        "UT-S39-98",
+        "UT-S39-99",
+        "UT-S39-100",
+        "ST-S39-36"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S39-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-02-sql-incremental-migration",
+      "task_text": "切片2：SQL 增量迁移作为独立文件被受理——按项目方言识别可执行语句（剔除注释与字符串；MySQL 的 `#` 注释、无版本号的 `/*! … */` 按无条件语句参与、带版本号的 `/*!NNNNN … */` 按 `tech_stack.database.version` 判断、未声明版本时不计入并留痕、`/*M! … */` 按未声明处理；PostgreSQL 的嵌套块注释与美元引号字符串）；`validateSqlStructure` 按建表 delta（五项照旧）与增量迁移 delta（至少一条 `ALTER TABLE` 或 `CREATE [UNIQUE] INDEX` 语句加迁移回滚语义）区分；增量迁移不能整份替换建表文件（目标原文含建表语句或没有目标原文时拒绝，目标本身是迁移文件时受理）；SQLite 的增量迁移不做隔离执行并以 `incremental-migration` 留痕，PostgreSQL 照常语法解析，MySQL 照常降级；新增 `version-conditional-statements` 留痕与版本读取；`change-lint` 把两种新原因投影为既有的 `sql_dialect_precheck_skipped`（`warnings[]` 仍只有 `code`、`message`、`fix_hint`，`fix_hint` 按原因给出），对照的不合规 delta 仍报 `non_markdown_delta_invalid`（功能规格 §2.119.2～§2.119.6、§2.52.2～§2.52.4；场景 S39 Step 5～8、EX-39D.5～EX-39D.14，S35 Step 1～4、EX-35D.2、EX-35D.3）。目标原文仍按磁盘传入，按合并基线取值归切片3。同批交付对应 UT/ST 与 OpenLogos reporter。删后续自检：只做本片（及已完成的切片1）时，一个提案已经可以把加列脚本作为新迁移文件经真实的 `change-lint` 与 `merge` 落盘、原建表文件字节不变，整份替换建表文件被拒（ST-S39-37）；不依赖合并基线取值、原型前缀与升版。UT-S35-240、UT-S35-242 同时含普通 JSON 的臂，依赖已完成的切片1，不依赖后续片。（覆盖 UT-S39-101～UT-S39-111、ST-S39-37、UT-S35-240～UT-S35-242）",
+      "owned_test_ids": [
+        "UT-S39-101",
+        "UT-S39-102",
+        "UT-S39-103",
+        "UT-S39-104",
+        "UT-S39-105",
+        "UT-S39-106",
+        "UT-S39-107",
+        "UT-S39-108",
+        "UT-S39-109",
+        "UT-S39-110",
+        "UT-S39-111",
+        "ST-S39-37",
+        "UT-S35-240",
+        "UT-S35-241",
+        "UT-S35-242"
+      ],
+      "runner_selectors": [
+        "UT-S39-101",
+        "UT-S39-102",
+        "UT-S39-103",
+        "UT-S39-104",
+        "UT-S39-105",
+        "UT-S39-106",
+        "UT-S39-107",
+        "UT-S39-108",
+        "UT-S39-109",
+        "UT-S39-110",
+        "UT-S39-111",
+        "ST-S39-37",
+        "UT-S35-240",
+        "UT-S35-241",
+        "UT-S35-242"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S39-test-cases.md",
+        "logos/resources/test/core-S35-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-03-target-original-by-baseline",
+      "task_text": "切片3：目标原文按目标逐个取值，修正已合并的提案时结论不变——调用方复用合并基线既有的按目标取前态机制（`cli/src/lib/merge-baseline.ts` 的前态读取、`cli/src/lib/merge-amend.ts` 的修正计划）向校验入口传入模式与目标原文：基线里没有该路径记录的（含修正时才第一次触及的路径）按磁盘判断；有记录且首次模式为 MODIFY 的取基线保存的首次合并之前的字节；有记录且首次模式为 CREATE 的没有原文；记录在但字节读不出的不回读磁盘，沿用既有处理（`merge` 以 `MERGE_AMEND_BASELINE_UNREADABLE` 拒绝，`change-lint` 对该目标跳过依赖目标原文的两项判断）。涉及 `cli/src/lib/change-lint.ts`（L4）、`cli/src/lib/merge-direct.ts` 与 `cli/src/lib/merge-amend.ts`（修正路径）。另：判断目标是不是建表文件时，是否执行无法确认的版本条件建表语句算建表语句（与判断新迁移时这类语句不算数的方向相反），声明了版本时按版本判断（功能规格 §2.119.4「两次判断的方向不同」「目标原文的取值」；场景 S39 Step 0、EX-39D.15～EX-39D.18，S35 EX-35D.7）。同批交付对应 UT/ST 与 OpenLogos reporter。删后续自检：只做到本片时，「直接提交最终 delta」与「先合并再修正」已得到相同的受理结论与最终字节，修正时才第一次触及的迁移文件修订可落盘、已有 OpenAPI 文件删声明仍被拒（ST-S39-39）；不依赖原型前缀与升版。（覆盖 UT-S39-112、ST-S39-39）",
+      "owned_test_ids": [
+        "UT-S39-112",
+        "ST-S39-39"
+      ],
+      "runner_selectors": [
+        "UT-S39-112",
+        "ST-S39-39"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S39-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-04-prototype-module-prefix",
+      "task_text": "切片4：页面原型文件名按已登记模块校验——`cli/src/lib/ui-first.ts` 的 `isValidPrototypeBasename` 接收模块清单，格式为 `<模块>-NN-<slug>.html`（前缀按完整的模块 id 匹配，含带连字符的模块 id；不传清单按只有 `core`）；新增用于原型判定的模块清单读取（`logos/logos-project.yaml` 的全部已登记模块，文件缺失、解析失败或没有登记任何模块时为只有 `core`）；`check-ui-prototype`、`change-lint` L7、批准记录校验（`cli/src/lib/ui-provenance.ts`）与原型落盘入口 `commitVerifiedPrototypes()` 都传入同一份清单；`prototype_basename_invalid` 的提示改为列出可用的模块前缀；路径穿越、子目录、扩展名与清单内唯一等规则不变；`logos-project.yaml` 无法解析时完整的 `change-lint` 仍先以 `module_unresolved` 退出（既有行为，不改）（功能规格 §2.119.7、§2.26.1、§2.26.2；场景 S09 Step 1～9、EX-9.66～EX-9.71，S35 Step 5～8、EX-35D.1、EX-35D.4～EX-35D.6）。既有 `core-` 前缀的原型用例期望不变。同批交付对应 UT/ST 与 OpenLogos reporter。删后续自检：只做到本片时，归属 `core` 的提案已经可以声明并产出 `mobile-01-app-prototype.html`，经对账、`change-lint` 与真实的 `merge` 更新 `mobile` 模块已有的原型（ST-S09-223），三类 delta 同在一个提案里时 lint 与 merge 结论一致（ST-S35-40）；不依赖升版。UT-S35-244 与 ST-S35-40 同时含普通 JSON 与增量迁移，依赖已完成的切片1、2，不依赖后续片。（覆盖 UT-S09-542～UT-S09-548、ST-S09-223、UT-S35-243、UT-S35-244、ST-S35-40）",
+      "owned_test_ids": [
+        "UT-S09-542",
+        "UT-S09-543",
+        "UT-S09-544",
+        "UT-S09-545",
+        "UT-S09-546",
+        "UT-S09-547",
+        "UT-S09-548",
+        "ST-S09-223",
+        "UT-S35-243",
+        "UT-S35-244",
+        "ST-S35-40"
+      ],
+      "runner_selectors": [
+        "UT-S09-542",
+        "UT-S09-543",
+        "UT-S09-544",
+        "UT-S09-545",
+        "UT-S09-546",
+        "UT-S09-547",
+        "UT-S09-548",
+        "ST-S09-223",
+        "UT-S35-243",
+        "UT-S35-244",
+        "ST-S35-40"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S09-test-cases.md",
+        "logos/resources/test/core-S35-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-05-skills-release-0-16-38-install",
+      "task_text": "切片5：技能与 CLI 结论一致的取证与 0.16.38 安装态验收（需求 AC-LINT-DELTA-14、AC-LINT-DELTA-15；部署方案「OpenLogos 0.16.38 本机测试环境发布（fix-change-lint-delta-false-rejects）」；smoke 规格「OpenLogos 0.16.38 准入检查受理修正安装态 smoke（SMOKE-core-422～428）」）。① 技能：根 `skills/` 下 api-designer、db-designer、merge-executor、change-writer 四份技能已随规格合并更新，本片用既有脚本同步各宿主插件的技能副本（只保留本提案相关的变化）并重算 `cli/asset-manifest.json`；ST-S39-38 核对四份技能的分流条款，并以两个尚未合并的同源夹具（SQLite 与 MySQL）验证按技能指引写出的普通追溯表与独立迁移经 lint 与 merge 受理、各自从目标不存在到写入预期字节。② 升版：先做升版之前的检查（`cli/package.json` 应为 `0.16.37`、`npm view @miniidealab/openlogos@0.16.38 version` 应返回 E404，任一不符即停止、不升版），再执行 `node cli/scripts/bump-version.mjs 0.16.38`，禁止手改；按部署方案新增 CHANGELOG `## [0.16.38]` 条目；版本相关的既有用例随升版更新期望值。③ 安装态 smoke：新增 runner `scripts/smoke-fix-change-lint-delta-false-rejects.js`，由既有 `scripts/run-smoke.js` 按 `smoke-*.js` 发现并执行，显式分派 SMOKE-core-422～SMOKE-core-428，结果经 reporter 写入 `logos/resources/verify/smoke-results.jsonl`，遵守 smoke 规格的执行边界、部署前置、身份前置（身份用例只断言版本、入口、制品清单与随包分发的技能文件，不以命令帮助文本为证）、超时与失败证据要求；runner 的用例分派函数须可在部署前以本仓构建后的 CLI 入口试跑 SMOKE-core-423～428（不写结果文件），本片交付前做一次这样的试跑；完成后跑 smoke 覆盖预检，确认 7 个 ID 都被 runner 分派。本片不执行部署与 `openlogos smoke`（人类确认点）。删后续自检：本片是最后一片；做完后本提案以 0.16.38 的身份进入可部署状态，并有安装态 smoke runner 在一次性项目中经全局 CLI 取证，是端到端可观察的能力线，不是给别的片铺管道。（覆盖 ST-S39-38、SMOKE-core-422～SMOKE-core-428）",
+      "owned_test_ids": [
+        "ST-S39-38",
+        "SMOKE-core-422",
+        "SMOKE-core-423",
+        "SMOKE-core-424",
+        "SMOKE-core-425",
+        "SMOKE-core-426",
+        "SMOKE-core-427",
+        "SMOKE-core-428"
+      ],
+      "runner_selectors": [
+        "ST-S39-38",
+        "SMOKE-core-422",
+        "SMOKE-core-423",
+        "SMOKE-core-424",
+        "SMOKE-core-425",
+        "SMOKE-core-426",
+        "SMOKE-core-427",
+        "SMOKE-core-428"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S39-test-cases.md",
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    }
+  ]
+}

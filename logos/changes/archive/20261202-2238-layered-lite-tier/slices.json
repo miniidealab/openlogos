@@ -1,0 +1,231 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-lite-tier-proposal-set",
+      "task_text": "切片1：简易档的提案级验收集合——`verify.layered.tier` / `proposal_only` 的读取、校验与 schema（`cli/src/lib/verify-config.ts`、`spec/logos.config.schema.json`）；`computeLayeredPlan` 按档位决定第 2 级扩大是否生效与 P 取哪几层（简易档声明不可用不扩大并给出警告 `layered_declaration_not_expanded`；第 1 级全量三种情形不变；只跑本提案用例时 P = C 且不做主链路判定）；verify 输出 `layers.tier`、`layers.proposal_only`；切片 checkpoint `baseline` 范围的基线部分随档位取值（功能规格 §2.109.2、§2.109.7、§2.118.1～§2.118.3、§2.118.5；场景 S13 EX-13.146～EX-13.152、EX-13.156、EX-13.166）。同批交付对应 UT 与 OpenLogos reporter。六维评分 10（范围 2、复杂度 2、契约 2、测试 2、风险 1、不确定 1），按子能力垂直拆为 6 片。删后续自检：只做本片时，直接在配置中写入档位即可对一个提案做简易档验收并观察到收窄后的执行集合，不依赖开关命令、空集合门禁、集合预览与全量回归提醒；本片用例不断言后续片的字段（断言 `release_debt` 的 UT-S13-406 归切片5）。（覆盖 UT-S13-399～UT-S13-405、UT-S13-407～UT-S13-415、UT-S13-422、UT-S13-423）",
+      "owned_test_ids": [
+        "UT-S13-399",
+        "UT-S13-400",
+        "UT-S13-401",
+        "UT-S13-402",
+        "UT-S13-403",
+        "UT-S13-404",
+        "UT-S13-405",
+        "UT-S13-407",
+        "UT-S13-408",
+        "UT-S13-409",
+        "UT-S13-410",
+        "UT-S13-411",
+        "UT-S13-412",
+        "UT-S13-413",
+        "UT-S13-414",
+        "UT-S13-415",
+        "UT-S13-422",
+        "UT-S13-423"
+      ],
+      "runner_selectors": [
+        "UT-S13-399",
+        "UT-S13-400",
+        "UT-S13-401",
+        "UT-S13-402",
+        "UT-S13-403",
+        "UT-S13-404",
+        "UT-S13-405",
+        "UT-S13-407",
+        "UT-S13-408",
+        "UT-S13-409",
+        "UT-S13-410",
+        "UT-S13-411",
+        "UT-S13-412",
+        "UT-S13-413",
+        "UT-S13-414",
+        "UT-S13-415",
+        "UT-S13-422",
+        "UT-S13-423"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S13-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-02-enable-tier-switch",
+      "task_text": "切片2：用开关命令开启与切换档位——`openlogos layered enable [--lite [--proposal-only]]` 的参数解析、用法错误与写入规则（目标为完整档时已有的 `tier` 键写回 `\"full\"`、没有该键不创建；`disable` 保留档位）；开启前自检按目标档位判断主链路两项，`layered status` 按实际档位给出级别并输出 `config.tier`、`config.proposal_only`、`last_run.summary.tier`；验收历史 `layers` 摘要记录 `tier`（缺失按 `full` 读取）；Claude Code、Cursor 的审批提示按档位区分，qoder / workbuddy / zcode 对带新参数的命令同样拒绝；`init` / `sync` 生成指令新增简易档一段（中英文、三种生命周期视图）；`cli/src/i18n.ts` 帮助文字与各宿主 guard 副本同步（功能规格 §2.113.1、§2.113.6、§2.118.6、§2.118.9、§2.118.10；场景 S09 EX-9.57～EX-9.65；`spec/pretooluse-guard.md`、`spec/agents-md.md`）。同批交付对应 UT/ST 与 reporter。删后续自检：只做到本片时，用户可以经宿主审批用一条命令开启简易档，随后的提案验收按切片1收窄，端到端可观察；不依赖后续片。（覆盖 UT-S09-529～UT-S09-541、UT-S13-431、ST-S13-81～ST-S13-83）",
+      "owned_test_ids": [
+        "UT-S09-529",
+        "UT-S09-530",
+        "UT-S09-531",
+        "UT-S09-532",
+        "UT-S09-533",
+        "UT-S09-534",
+        "UT-S09-535",
+        "UT-S09-536",
+        "UT-S09-537",
+        "UT-S09-538",
+        "UT-S09-539",
+        "UT-S09-540",
+        "UT-S09-541",
+        "UT-S13-431",
+        "ST-S13-81",
+        "ST-S13-82",
+        "ST-S13-83"
+      ],
+      "runner_selectors": [
+        "UT-S09-529",
+        "UT-S09-530",
+        "UT-S09-531",
+        "UT-S09-532",
+        "UT-S09-533",
+        "UT-S09-534",
+        "UT-S09-535",
+        "UT-S09-536",
+        "UT-S09-537",
+        "UT-S09-538",
+        "UT-S09-539",
+        "UT-S09-540",
+        "UT-S09-541",
+        "UT-S13-431",
+        "ST-S13-81",
+        "ST-S13-82",
+        "ST-S13-83"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S09-test-cases.md",
+        "logos/resources/test/core-S13-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-03-empty-set-gate",
+      "task_text": "切片3：集合为空不放行——分层开启（完整档与简易档）、未扩大到全量且提案集合 P 为空时，verify 在执行预跑命令之前以 `layered_set_empty` 判 FAIL：不执行命令、不读取结果文件、`result_source` 为 `none`、不写 `VERIFY_PASS`、照常计入 `LOOP_ITERS`；归入既有的执行前阻断分支，结果文件不存在时结论相同、不以 `NO_TEST_RESULTS` / `NO_TEST_CASES` 早退；优先级排在 `main_path_over_limit` 之后；验收报告写明原因与补救办法（功能规格 §2.109.10、§2.118.4；场景 S13 EX-13.153～EX-13.155；`spec/cli-json-output.md`）。同批交付对应 UT/ST 与 reporter。删后续自检：门禁在 verify 内自闭环，只做到本片时没有用例的提案已被拦住且补上用例后可通过，端到端可观察；不依赖集合预览与全量回归提醒。（覆盖 UT-S13-416～UT-S13-421、ST-S13-84）",
+      "owned_test_ids": [
+        "UT-S13-416",
+        "UT-S13-417",
+        "UT-S13-418",
+        "UT-S13-419",
+        "UT-S13-420",
+        "UT-S13-421",
+        "ST-S13-84"
+      ],
+      "runner_selectors": [
+        "UT-S13-416",
+        "UT-S13-417",
+        "UT-S13-418",
+        "UT-S13-419",
+        "UT-S13-420",
+        "UT-S13-421",
+        "ST-S13-84"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S13-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-04-plan-preview-self-test",
+      "task_text": "切片4：只读的集合预览与交付前自测口径——`openlogos layered status` 新增 `plan`（与 verify 同一份 `computeLayeredPlan` 与同一份切片状态派生；`eligible_test_ids` / `pending_test_ids` / `gate_block` / `available`；有切片清单时扩大级别不覆盖清单；不执行预跑命令、不做环境预检、不写验收历史、checkpoint 与任何文件）；`skills/code-implementor/SKILL.md` 及技能插件副本同步为：分层开启时自测清单取自 `plan`，范围以用例为单位，执行已接入的测试入口之前先用 `openlogos select-tests --format json` 确认本轮会收窄，不为取清单运行 `openlogos verify`（功能规格 §2.113.2、§2.118.7、§2.118.11；场景 S13 Step 1～7、EX-13.157～EX-13.159）。同批交付对应 UT/ST 与 reporter。删后续自检：`plan.gate_block` 的 `layered_set_empty` 取值依赖切片3，已排在其后；只做到本片时 agent 已能只读取得清单并按清单自测，端到端可观察；不依赖全量回归提醒（断言 `release_debt` 与 `plan` 并存的 UT-S13-430 归切片5）。（覆盖 UT-S13-424～UT-S13-429、ST-S13-85、ST-S13-86）",
+      "owned_test_ids": [
+        "UT-S13-424",
+        "UT-S13-425",
+        "UT-S13-426",
+        "UT-S13-427",
+        "UT-S13-428",
+        "UT-S13-429",
+        "ST-S13-85",
+        "ST-S13-86"
+      ],
+      "runner_selectors": [
+        "UT-S13-424",
+        "UT-S13-425",
+        "UT-S13-426",
+        "UT-S13-427",
+        "UT-S13-428",
+        "UT-S13-429",
+        "ST-S13-85",
+        "ST-S13-86"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S13-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-05-release-debt-reminder",
+      "task_text": "切片5：全量回归提醒——提案级 verify 采集与发布级验收同一口径的业务工作区状态并写入验收历史可选顶层字段 `inputs_dirty`（复用 `readDirtyPaths`，读取校验）；按当前代码线与当前平台的提交覆盖关系计算 `release_debt`（依据记录的选取、先筛当前代码线再取最近一次、同一提交按 `inputs_dirty` 判断、`unconfirmed` 与 `unattributed`、无法计算时的 `release_debt_reason`、只读本地的祖先关系判断）；在 verify JSON（含本次运行）、提案级验收报告（级别「提案级（简易）」、档位与「全量回归提醒」小节）、文本输出、`openlogos layered status` 与 `openlogos status` 中给出；分层未开启时 `status` 输出与引入前相同（功能规格 §2.118.8、§2.118.9；场景 S13 Step 15～19、EX-13.161～EX-13.165、EX-13.167、EX-13.168，场景 S11 EX-11.27～EX-11.31；`spec/cli-json-output.md`）。同批交付对应 UT/ST 与 reporter。删后续自检：提醒只读取验收历史与本地 git、不进入任何门禁，只做到本片时四处输出已能给出未覆盖的提案数并在发布级通过后消除，端到端可观察；后面只剩安装态验收。（覆盖 UT-S13-406、UT-S13-430、UT-S13-432～UT-S13-438、ST-S13-88～ST-S13-90、UT-S11-116～UT-S11-120、ST-S11-55）",
+      "owned_test_ids": [
+        "UT-S13-406",
+        "UT-S13-430",
+        "UT-S13-432",
+        "UT-S13-433",
+        "UT-S13-434",
+        "UT-S13-435",
+        "UT-S13-436",
+        "UT-S13-437",
+        "UT-S13-438",
+        "ST-S13-88",
+        "ST-S13-89",
+        "ST-S13-90",
+        "UT-S11-116",
+        "UT-S11-117",
+        "UT-S11-118",
+        "UT-S11-119",
+        "UT-S11-120",
+        "ST-S11-55"
+      ],
+      "runner_selectors": [
+        "UT-S13-406",
+        "UT-S13-430",
+        "UT-S13-432",
+        "UT-S13-433",
+        "UT-S13-434",
+        "UT-S13-435",
+        "UT-S13-436",
+        "UT-S13-437",
+        "UT-S13-438",
+        "ST-S13-88",
+        "ST-S13-89",
+        "ST-S13-90",
+        "UT-S11-116",
+        "UT-S11-117",
+        "UT-S11-118",
+        "UT-S11-119",
+        "UT-S11-120",
+        "ST-S11-55"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S13-test-cases.md",
+        "logos/resources/test/core-S11-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-06-release-0-16-37-install",
+      "task_text": "切片6：存量项目接入取证与 0.16.37 安装态验收（需求 AC-LAYERED-LITE-16、AC-LAYERED-LITE-18；部署方案「OpenLogos 0.16.37 本机测试环境发布（layered-lite-tier）」；smoke 规格「OpenLogos 0.16.37 分层验收简易档安装态 smoke（SMOKE-core-412～421）」）。① 存量 vitest 项目接入前后的对照测试 ST-S13-87（对照组以 `globalSetup` 清空一次结果文件，以各测试文件的执行记录与两边的结果行为证）。② 升版：先做升版之前的检查（`cli/package.json` 应为 `0.16.36`、`npm view @miniidealab/openlogos@0.16.37 version` 应返回 E404，任一不符即停止、不升版），再执行 `node cli/scripts/bump-version.mjs 0.16.37`，禁止手改；按部署方案新增 CHANGELOG `## [0.16.37]` 条目；版本相关的既有用例随升版更新期望值。③ 安装态 smoke：新增 runner `scripts/smoke-layered-lite-tier.js`，由既有 `scripts/run-smoke.js` 按 `smoke-*.js` 发现并执行，显式分派 SMOKE-core-412～SMOKE-core-421，结果经 reporter 写入 `logos/resources/verify/smoke-results.jsonl`，遵守 smoke 规格的执行边界（不在本仓执行开关命令）、部署前置、身份前置、超时与失败证据要求；完成后跑 smoke 覆盖预检，确认 10 个 ID 都被 runner 分派。本片不执行部署与 `openlogos smoke`（人类确认点）。删后续自检：本片是最后一片；做完后本提案以 0.16.37 的身份进入可部署状态，并有安装态 smoke runner 在一次性项目中经全局 CLI 取证，是端到端可观察的能力线，不是给别的片铺管道。（覆盖 ST-S13-87、SMOKE-core-412～SMOKE-core-421）",
+      "owned_test_ids": [
+        "ST-S13-87",
+        "SMOKE-core-412",
+        "SMOKE-core-413",
+        "SMOKE-core-414",
+        "SMOKE-core-415",
+        "SMOKE-core-416",
+        "SMOKE-core-417",
+        "SMOKE-core-418",
+        "SMOKE-core-419",
+        "SMOKE-core-420",
+        "SMOKE-core-421"
+      ],
+      "runner_selectors": [
+        "ST-S13-87",
+        "SMOKE-core-412",
+        "SMOKE-core-413",
+        "SMOKE-core-414",
+        "SMOKE-core-415",
+        "SMOKE-core-416",
+        "SMOKE-core-417",
+        "SMOKE-core-418",
+        "SMOKE-core-419",
+        "SMOKE-core-420",
+        "SMOKE-core-421"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S13-test-cases.md",
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    }
+  ]
+}
