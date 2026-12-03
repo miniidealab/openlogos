@@ -1015,9 +1015,11 @@ required 分支引用稳定 `fact_id` 和 Registry/当前 CREATE authority targe
 
 ## Step 4 补充：「受影响场景」段（layered-verification）
 
-> 来源变更：layered-verification（功能规格 §2.109.4～§2.109.7；`spec/change-management.md`「提案的『受影响场景』段」）。本节是 Step 4「逐段填写要点」的补充，脚手架保真规则不变。
+> 来源变更：layered-verification（功能规格 §2.109.4～§2.109.7；`spec/change-management.md`「提案的『受影响场景』段」）；layered-decl-fail-and-flow-timeline（功能规格 §2.120：声明不可用时分层验收判失败）。本节是 Step 4「逐段填写要点」的补充，脚手架保真规则不变。
 
 `openlogos change` 的脚手架在「验收标准」之后生成「受影响场景」段（en：`Affected Scenarios`），正文是一个 fenced YAML。它回答：**除了本提案自己新增或修改的用例之外，这次改动还会波及哪些已有场景。** 分层验收开启的项目，提案级验收据此决定要跑哪些场景的用例；它和方案一起在「批准方案」时由人审视。
+
+**这一段写坏了，验收会直接失败。** 分层开启的项目上，段缺失、结构非法、写成 `unknown`、或引用不存在的场景时，提案级验收在执行任何测试之前判 FAIL（`layered_declaration_unusable`），不会再扩大范围替你兜底。交付前用 `openlogos change-lint` 与 `openlogos layered status --format json` 的 `plan.gate_block` 自查。
 
 **怎么评估**（在 Step 2 分析影响范围之后做）：
 
@@ -1030,11 +1032,12 @@ required 分支引用稳定 `fact_id` 和 Registry/当前 CREATE authority targe
 
 - `assessment`：
   - `assessed` — 已逐个评估，`scenarios` 就是结论。评估后确实不波及其他场景时，`scenarios: []` 是合法结论。
-  - `unknown` — 无法判断（例如改动面太散、对被改代码的调用方没有把握）。**不猜测**：写 `unknown` 会让验收范围扩大，这比漏掉一个场景安全。
+  - `unknown` — 合法取值，但**不要用它表达「拿不准」**：分层开启时它会让提案级验收判 FAIL。说不清波及范围时，写 `assessed` 并把 `shared_change` 写成 `true`（本次执行全部用例）；能列出一部分时，把能列的写进 `scenarios`，拿不准的部分同样用 `shared_change: true` 兜住。
   - `pending` 是脚手架占位，留着它会被 change-lint 报违规。
-- `shared_change`：写 `true` 表示**作者要求本次提案级验收执行全部用例**（这一项独立生效：即使 `assessment` 写了 `unknown`，写了 `true` 就全量）。下列情形写 `true`：
+- `shared_change`：写 `true` 表示**作者要求本次提案级验收执行全部用例**（这一项独立生效：声明其余部分写坏时，写了 `true` 仍按全量执行、不判失败——但不要依赖这一点，先把声明写对）。下列情形写 `true`：
   - 改了被多个场景共用的基础模块、公共函数、中间件或数据模型，且说不清波及哪些场景；
-  - 评估后认为这次改动风险高，希望本次提案级验收全量。
+  - 评估后认为这次改动风险高，希望本次提案级验收全量；
+  - 说不清波及范围（代替 `unknown`）。
 
   **不要**因为下列情形写 `true`：依赖的新增、升级或移除；构建、运行或测试配置的改动。这些文件由 verify 按改动文件识别——项目在 `verify.layered.shared_paths` 中为该路径声明了覆盖场景的，并入这些场景；没有声明的，在输出与验收报告中写明没有被针对性验证，由发布级验收覆盖。说得清波及哪些场景时，写 `false` 并把这些场景列入 `scenarios`。
 - `scenarios`：只写**已存在**的场景（已合并的，或本提案自己新建的）。编号不重复。
@@ -1049,7 +1052,7 @@ required 分支引用稳定 `fact_id` 和 Registry/当前 CREATE authority targe
 
 **实现阶段**：写代码时发现需要改动声明之外的场景所依赖的代码，回到提案更新该段（追加场景，或把 `shared_change` 改为 `true`）。verify 每次运行重新读取。
 
-**检查**：`openlogos change-lint` 对缺段只出警告 `affected_scenarios_missing`；段在场但仍为 `pending`、结构非法、理由为空、编号重复或引用不存在的场景时报违规 `affected_scenarios_invalid`，按 `fix_hint` 修复后重跑。`assessment: unknown` 通过，但会提示验收范围将扩大。
+**检查**：`openlogos change-lint` 对缺段与 `assessment: unknown` 只出警告（`affected_scenarios_missing`、`affected_scenarios_unknown`，提示分层开启时验收将判 FAIL）——警告也要处理，不要带着它交付；段在场但仍为 `pending`、结构非法、理由为空、编号重复或引用不存在的场景时报违规 `affected_scenarios_invalid`，按 `fix_hint` 修复后重跑。
 
 ## Step 6 补充四：api 目录下的普通 JSON 与 SQL 增量迁移的 delta 写法（fix-change-lint-delta-false-rejects）
 
