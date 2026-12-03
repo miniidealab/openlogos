@@ -2309,3 +2309,35 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - `logos/logos.config.json` 在 sync 前后逐字节相同，本仓档位仍为完整档。
   - 受版本控制的 `AGENTS.md`、`CLAUDE.md`、`logos/spec/cli-json-output.md` 随本记录提交；sync 改动了 `.claude/settings.json`，按前几版部署记录同样还原。
 - 未执行：`openlogos smoke`、archive、`git push`（本工作单元仅部署）。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。SMOKE-core-412～421 由 `scripts/smoke-layered-lite-tier.js` 执行，真实结果待 `openlogos smoke --env test` 取得；其中 412 与 421 依赖全局安装包，部署前没有运行过。
+
+## 部署记录 2026-12-03T06:26:41.647Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: 907cb7cf-bf11-498c-a973-ad781492a184
+- ref_requested: e81507aa8510dd4b16cbed7edd396c43dc69680e（HEAD）
+- ref: e81507aa8510dd4b16cbed7edd396c43dc69680e
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 16558 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/907cb7cf-bf11-498c-a973-ad781492a184.log
+- previous_ref: 75072ef4a3024b9a06866322f8d09be595ecedb0
+
+### 部署报告（layered-lite-tier，0.16.37 smoke 回流后重新部署）
+
+- 原因：首次部署（deploy `aae443a9`，提交 `75072ef4`）后 smoke 判 FAIL。SMOKE-core-412 执行全局 `openlogos layered --help`，帮助里没有 `--lite` 与 `--proposal-only`：`--help` 由全局帮助接管，而全局帮助的 `layered` 一行没有写这两个参数。其余 9 条是「身份校验失败、用例未执行」的连带记录。
+- 修复：提交 `ba91b3c7`（`cli/src/index.ts` 全局帮助的 `layered` 一行补上档位参数；`cli/test/s13-layered-switch.test.ts` 补断言）。修复后 driver 重跑 verify（Gate PASS），验收报告与验收历史提交为 `e81507aa`。
+- 为什么需要再部署一次：修复后 driver 直接重跑了 smoke，没有重新部署，全局安装态仍是 `75072ef4` 的制品，smoke 以同样原因再次 FAIL。本次按 `--auto` 对本提案部署的 standing 授权重新部署。
+- 入口：提案已过「待部署」阶段，`openlogos deploy --env test` 默认落到版本通道并以 `DEPLOY_REF_REQUIRED` 拒绝；本次显式传 `--channel proposal`，预演通过后执行，部署的是 HEAD（`e81507aa`），工作区干净。没有另行执行 `openlogos deploy-done`。
+- 版本：全局 `openlogos --version` = `0.16.37`，等于回执 `candidate_version`、源码候选版本与批准的目标版本；全局 `openlogos layered --help` 已含 `--lite` 与 `--proposal-only`。
+- 制品身份：
+  - 入口 SHA-256 `687ba673…`，等于回执 `candidate_entry_sha256`（入口文件随帮助文本变化，与上一次的 `da0b3f14…` 不同）。
+  - 候选 tarball `logos/.openlogos-runtime/local-install/candidates/907cb7cf-bf11-498c-a973-ad781492a184.tgz`，SHA-256 `3c636867…`。
+  - 回滚制品 `logos/.openlogos-runtime/local-install/rollback/907cb7cf-bf11-498c-a973-ad781492a184.tgz`，SHA-256 `2186628c…`（等于首次部署的候选 tarball）。
+- 回滚身份：
+  - 源码回滚常量：`0.16.36`，与规划值一致。
+  - 脚本失败回装：回执 `previous_version` = `0.16.37`、`previous_entry_sha256` = `da0b3f14…`（首次部署的制品；本次成功，未触发回装）。
+  - 显式回退目标：`openlogos env show test --format json` 的 `data.previous_ref` = `75072ef4a3024b9a06866322f8d09be595ecedb0`，**与规划值 `18fcf043`（0.16.36）不一致**——因为同一提案部署了两次，`--rollback` 现在回到的是 0.16.37 的首次制品（帮助缺档位参数的那一版），不是 0.16.36。要回到 0.16.36 须用版本通道指定 `--ref 18fcf0433378977b9642e4e95ef01399b3c55861`。
+- 本仓 sync：本次修复只改 CLI 入口的帮助文本，不涉及托管的规范、技能、指令文件与 guard，没有再执行 sync。
+- 部署后自查：以 `scripts/smoke-layered-lite-tier.js` 的分派函数对真实的全局安装态执行 SMOKE-core-412～421，10 条全部通过；自查不写 smoke 结果文件，正式结论以 driver 重跑的 `openlogos smoke --env test` 为准。
+- 未执行：`openlogos smoke`、archive、`git push`。
