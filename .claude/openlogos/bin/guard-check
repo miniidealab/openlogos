@@ -1732,6 +1732,669 @@ GATED_REGISTRY_REL="logos/environments.yaml"
 # 写入信号：命令名（可带路径前缀与引号）或重定向
 GATED_WRITE_ERE='(^|[;&|(`[:space:]])["'"'"']?([^[:space:];&|(`"'"'"']*[/\\])?(rm|mv|cp|install|ln|rsync|touch|truncate|tee|sed|perl|awk|gawk|ed|ex|dd|chmod|chown|unlink|remove-item|set-content|add-content|out-file|new-item|copy-item|move-item|rename-item|clear-content|ri|del|erase|sc|ac|ni|rni|clc)["'"'"']?([[:space:]]|$)|>'
 
+# 登记表文件名（与引入前文本识别同一匹配）
+GATED_FILE_ERE='environments\.yaml($|[^.A-Za-z0-9_-])'
+
+# ① 文本识别的按段判定（guard-readonly-registry-access，Team #30；功能规格 §2.126.2，
+#    spec/pretooluse-guard.md「已配置门禁的环境登记表」）。以 node 执行下列记号化脚本，输出 hit / miss / fallback：
+#    先按宿主 shell 识别引号、转义与完整重定向操作符，再按引号外顶层控制操作符切段（heredoc 正文不切），
+#    按词的角色（命令词 / 普通参数 / 重定向目标）判定写入信号；保守回退条件成立时输出 fallback，
+#    由 gated_registry_text_hit 按引入前的整条命令规则判定（只会多拦）。node 不可用时以同一判据的 Python 版本执行；
+#    两者都不可用或脚本出错时同样回退。
+_gated_registry_segments_js() {
+  cat <<'GRS_JS'
+'use strict';
+class Fallback extends Error {}
+const fb = () => { throw new Fallback(); };
+const PS = process.env.OL_GRS_SHELL === 'powershell';
+const SRC = process.env.OL_GRS_CMD || '';
+const FILE_RE = /environments\.yaml(?![.A-Za-z0-9_-])/;
+const END_RE = /environments\.yaml$/;
+const WRITE = new Set(('rm mv cp install ln rsync touch truncate tee sed perl awk gawk ed ex dd chmod chown unlink ' +
+  'remove-item set-content add-content out-file new-item copy-item move-item rename-item clear-content ri del erase sc ac ni rni clc').split(' '));
+const EXEC = new Set(('sh bash zsh dash ksh fish python python2 python3 node deno bun ruby php osascript pwsh powershell cmd ' +
+  'eval source . exec command builtin env sudo doas nohup time timeout nice xargs find parallel watch ' +
+  'invoke-expression iex invoke-command icm start-process foreach-object % where-object ?').split(' '));
+const KW = new Set(PS
+  ? 'if else elseif foreach for while do until switch function filter try catch finally trap'.split(' ')
+  : 'if then else elif fi while until for do done case esac function select coproc !'.split(' '));
+
+function tokenize(s) {
+  const segs = [];
+  let seg = { words: [], redirs: [] };
+  let w = null;
+  let pend = null;
+  const heredocs = [];
+  let i = 0;
+  const n = s.length;
+  const word = () => (w = w || { text: '', raw: '', dynamic: false, glob: false, quoted: false });
+  const flush = () => {
+    if (!w) return;
+    const cur = w; w = null;
+    if (!pend) { seg.words.push(cur); return; }
+    const p = pend; pend = null;
+    if (p.kind === 'heredoc') { heredocs.push({ delim: cur.text, strip: p.strip }); return; }
+    if (p.kind === 'herestring') { if (FILE_RE.test(cur.text) || FILE_RE.test(cur.raw)) fb(); return; }
+    if (p.kind === 'dup' && !cur.quoted && /^(\d+|-)$/.test(cur.text)) return;
+    seg.redirs.push({ out: p.kind === 'out' || p.kind === 'dup', target: cur });
+  };
+  const endSeg = () => { flush(); if (pend) fb(); segs.push(seg); seg = { words: [], redirs: [] }; };
+  const readHeredocs = () => {
+    while (heredocs.length) {
+      const h = heredocs.shift();
+      let body = '';
+      while (i < n) {
+        let e = s.indexOf('\n', i);
+        if (e < 0) e = n;
+        const line = s.slice(i, e);
+        i = e + 1;
+        if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) break;
+        body += line + '\n';
+      }
+      if (FILE_RE.test(body) || FILE_RE.test(body.replace(/['"\\`]/g, ''))) fb();
+    }
+  };
+  // 命令替换 $(…) / 反引号：取到匹配的结束位置；内层提到登记表即回退，否则整体并入当前词并标记为动态（code-r1 F3）
+  const substEnd = (j, backtick) => {
+    let k;
+    if (backtick) {
+      for (k = j + 1; ; k += 1) {
+        if (k >= n) fb();
+        if (s[k] === '\\') { k += 1; continue; }
+        if (s[k] === '`') { k += 1; break; }
+      }
+    } else {
+      const esc = PS ? '`' : '\\';
+      let depth = 0;
+      let q = null;
+      for (k = j + 1; ; k += 1) {
+        if (k >= n) fb();
+        const ch = s[k];
+        if (q) {
+          if (ch === esc && q === '"') { k += 1; continue; }
+          if (ch === q) q = null;
+          continue;
+        }
+        if (ch === "'" || ch === '"') { q = ch; continue; }
+        if (ch === esc) { k += 1; continue; }
+        if (ch === '(') depth += 1;
+        else if (ch === ')') { depth -= 1; if (depth === 0) { k += 1; break; } }
+      }
+    }
+    const inner = s.slice(j, k);
+    if (FILE_RE.test(inner) || FILE_RE.test(inner.replace(/['"\\`]/g, ''))) fb();
+    // 替换内部实际执行的命令同样按命令词与写入候选判定：执行包装、分组、去向无法确定等即回退（code-r2 F3）
+    judge(tokenize(backtick ? s.slice(j + 1, k - 1) : s.slice(j + 2, k - 1)));
+    return k;
+  };
+  const redirectStart = () => {
+    if (w && !w.quoted && (/^\d+$/.test(w.raw) || (PS && w.raw === '*'))) w = null; else flush();
+    if (pend) fb();
+  };
+  while (i < n) {
+    const c = s[i];
+    const d = s[i + 1];
+    if (c === ' ' || c === '\t' || c === '\r') { flush(); i += 1; continue; }
+    if (c === '\n') { endSeg(); i += 1; readHeredocs(); continue; }
+    if (c === '#' && !w) {
+      if (PS && s[i - 1] === '<') fb();
+      const e = s.indexOf('\n', i); i = e < 0 ? n : e; continue;
+    }
+    if (c === "'") {
+      word(); w.quoted = true;
+      let j = i + 1;
+      for (;;) {
+        if (j >= n) fb();
+        if (s[j] === "'") { if (PS && s[j + 1] === "'") { w.text += "'"; j += 2; continue; } break; }
+        w.text += s[j]; j += 1;
+      }
+      w.raw += s.slice(i, j + 1); i = j + 1; continue;
+    }
+    if (c === '"') {
+      word(); w.quoted = true;
+      const esc = PS ? '`' : '\\';
+      let j = i + 1;
+      for (;;) {
+        if (j >= n) fb();
+        const ch = s[j];
+        if (ch === esc && j + 1 < n) { w.text += s[j + 1]; j += 2; continue; }
+        if (ch === '"') break;
+        if ((!PS && ch === '`') || (ch === '$' && s[j + 1] === '(')) { const e = substEnd(j, ch === '`'); w.dynamic = true; w.text += s.slice(j, e); j = e; continue; }
+        if (ch === '$') w.dynamic = true;
+        w.text += ch; j += 1;
+      }
+      w.raw += s.slice(i, j + 1); i = j + 1; continue;
+    }
+    if (c === (PS ? '`' : '\\')) {
+      if (d === '\n') { i += 2; continue; }
+      word(); w.quoted = true; w.text += d || ''; w.raw += c + (d || ''); i += 2; continue;
+    }
+    if (PS && c === '@' && !w && (d === "'" || d === '"')) {
+      const end = s.indexOf('\n' + d + '@', i + 2);
+      if (end < 0) fb();
+      const body = s.slice(i + 2, end);
+      if (FILE_RE.test(body) || FILE_RE.test(body.replace(/['"`]/g, ''))) fb();
+      word(); w.quoted = true; w.text += body; w.raw += s.slice(i, end + 3); i = end + 3; continue;
+    }
+    if ((!PS && c === '`') || (c === '$' && d === '(')) {
+      const e = substEnd(i, c === '`');
+      word(); w.dynamic = true; w.text += s.slice(i, e); w.raw += s.slice(i, e); i = e; continue;
+    }
+    if ((!PS && c === '`') || c === '(' || c === ')' || c === '{' || c === '}') fb();
+    if (c === ';') { endSeg(); i += 1; continue; }
+    if (c === '|') { endSeg(); i += (d === '|' || (!PS && d === '&')) ? 2 : 1; continue; }
+    if (c === '&') {
+      if (d === '&') { endSeg(); i += 2; continue; }
+      if (!PS && d === '>') { redirectStart(); pend = { kind: 'out' }; i += s[i + 2] === '>' ? 3 : 2; continue; }
+      if (PS && !w && seg.words.length === 0) { i += 1; continue; }
+      endSeg(); i += 1; continue;
+    }
+    if (c === '>') {
+      redirectStart();
+      let j = i + 1;
+      if (s[j] === '>') j += 1;
+      else if (!PS && s[j] === '|') j += 1;
+      if (s[j] === '&') { pend = { kind: 'dup' }; j += 1; } else pend = { kind: 'out' };
+      i = j; continue;
+    }
+    if (c === '<') {
+      if (PS) fb();
+      redirectStart();
+      if (d === '<') {
+        if (s[i + 2] === '<') { pend = { kind: 'herestring' }; i += 3; }
+        else if (s[i + 2] === '-') { pend = { kind: 'heredoc', strip: true }; i += 3; }
+        else { pend = { kind: 'heredoc', strip: false }; i += 2; }
+      } else if (d === '>') { pend = { kind: 'out' }; i += 2; }
+      else if (d === '&') { pend = { kind: 'in' }; i += 2; }
+      else if (d === '(') fb();
+      else { pend = { kind: 'in' }; i += 1; }
+      continue;
+    }
+    word();
+    if (c === '$') { if (d === '(') fb(); w.dynamic = true; }
+    if (c === '*' || c === '?' || c === '[') w.glob = true;
+    if (c === '~' && w.raw === '') w.dynamic = true;
+    w.text += c; w.raw += c; i += 1;
+  }
+  endSeg();
+  readHeredocs();
+  return segs;
+}
+
+function commandWord(seg) {
+  for (const w of seg.words) {
+    if (!PS && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(w.raw)) continue;
+    const name = w.text.split(/[\\/]/).pop().toLowerCase();
+    const base = name === '.' ? name : name.replace(/\.exe$/, '').replace(/[\d.]+$/, '');
+    return { word: w, names: [name, base] };
+  }
+  return null;
+}
+
+const isNull = (t) => /^\$null$/i.test(t.text);
+// 输出重定向目标：$null 只在 PowerShell 中是丢弃目标；Bash 中是普通变量，按无法确定处理（code-r1 F1）。
+// 该例外只用于重定向目标，写类命令的普通参数不适用（code-r2 F1）。
+const undetermined = (t) => (t.dynamic || t.glob) && !(PS && isNull(t));
+
+function judge(segs) {
+  for (const seg of segs) {
+    const cw = commandWord(seg);
+    if (cw) {
+      if (cw.word.dynamic) fb();
+      if (cw.names.some((x) => EXEC.has(x) || KW.has(x))) fb();
+      if (cw.names.some((x) => WRITE.has(x))) {
+        // 写类命令的普通参数不适用 $null 例外，只要是动态词或通配即回退（code-r2 F1）
+        for (const a of seg.words.slice(seg.words.indexOf(cw.word) + 1)) if (a.dynamic || a.glob) fb();
+      }
+    }
+    for (const r of seg.redirs) if (r.out && undetermined(r.target)) fb();
+  }
+  for (const seg of segs) {
+    const cw = commandWord(seg);
+    if (cw && cw.names.some((x) => WRITE.has(x))) {
+      const text = seg.words.map((x) => x.text).concat(seg.redirs.map((r) => r.target.text)).join(' ');
+      if (FILE_RE.test(text)) return 'hit';
+    }
+    for (const r of seg.redirs) if (r.out && END_RE.test(r.target.text)) return 'hit';
+  }
+  return 'miss';
+}
+
+let verdict;
+try { verdict = judge(tokenize(SRC)); } catch (e) { verdict = 'fallback'; }
+process.stdout.write(verdict);
+GRS_JS
+}
+
+# 同一判据的 Python 版本（code-r1 F2）：node 不可用时由 detect_python 探测到的解释器执行，输出与 JS 版本相同；
+# 两份实现以共用测试向量逐条对齐（cli/test/fixtures/gated-registry-shell-vectors.ts）。
+_gated_registry_segments_py() {
+  cat <<'GRS_PY'
+import os, re, sys
+
+
+class Fallback(Exception):
+    pass
+
+
+def fb():
+    raise Fallback()
+
+
+PS = os.environ.get('OL_GRS_SHELL') == 'powershell'
+SRC = os.environ.get('OL_GRS_CMD', '')
+FILE_RE = re.compile(r'environments\.yaml(?![.A-Za-z0-9_-])')
+END_RE = re.compile(r'environments\.yaml\Z')
+DEQ_RE = re.compile('[\'"\\\\`]')
+WRITE = set(('rm mv cp install ln rsync touch truncate tee sed perl awk gawk ed ex dd chmod chown unlink '
+             'remove-item set-content add-content out-file new-item copy-item move-item rename-item clear-content ri del erase sc ac ni rni clc').split())
+EXEC = set(('sh bash zsh dash ksh fish python python2 python3 node deno bun ruby php osascript pwsh powershell cmd '
+            'eval source . exec command builtin env sudo doas nohup time timeout nice xargs find parallel watch '
+            'invoke-expression iex invoke-command icm start-process foreach-object % where-object ?').split())
+KW = set(('if else elseif foreach for while do until switch function filter try catch finally trap' if PS
+          else 'if then else elif fi while until for do done case esac function select coproc !').split())
+ESC = '`' if PS else '\\'
+
+
+def has_file(t):
+    return bool(FILE_RE.search(t) or FILE_RE.search(DEQ_RE.sub('', t)))
+
+
+class Word(object):
+    def __init__(self):
+        self.text = ''
+        self.raw = ''
+        self.dynamic = False
+        self.glob = False
+        self.quoted = False
+
+
+class Tok(object):
+    def __init__(self, s):
+        self.s = s
+        self.n = len(s)
+        self.i = 0
+        self.segs = []
+        self.seg = {'words': [], 'redirs': []}
+        self.w = None
+        self.pend = None
+        self.heredocs = []
+
+    def at(self, k):
+        return self.s[k] if 0 <= k < self.n else ''
+
+    def word(self):
+        if self.w is None:
+            self.w = Word()
+        return self.w
+
+    def flush(self):
+        if self.w is None:
+            return
+        cur = self.w
+        self.w = None
+        if self.pend is None:
+            self.seg['words'].append(cur)
+            return
+        p = self.pend
+        self.pend = None
+        if p['kind'] == 'heredoc':
+            self.heredocs.append((cur.text, p.get('strip', False)))
+            return
+        if p['kind'] == 'herestring':
+            if FILE_RE.search(cur.text) or FILE_RE.search(cur.raw):
+                fb()
+            return
+        if p['kind'] == 'dup' and not cur.quoted and re.match(r'(\d+|-)\Z', cur.text):
+            return
+        self.seg['redirs'].append({'out': p['kind'] in ('out', 'dup'), 'target': cur})
+
+    def end_seg(self):
+        self.flush()
+        if self.pend is not None:
+            fb()
+        self.segs.append(self.seg)
+        self.seg = {'words': [], 'redirs': []}
+
+    def read_heredocs(self):
+        s, n = self.s, self.n
+        while self.heredocs:
+            delim, strip = self.heredocs.pop(0)
+            body = ''
+            while self.i < n:
+                e = s.find('\n', self.i)
+                if e < 0:
+                    e = n
+                line = s[self.i:e]
+                self.i = e + 1
+                if (line.lstrip('\t') if strip else line) == delim:
+                    break
+                body += line + '\n'
+            if has_file(body):
+                fb()
+
+    def subst_end(self, j, backtick):
+        s, n = self.s, self.n
+        k = j + 1
+        if backtick:
+            while True:
+                if k >= n:
+                    fb()
+                if s[k] == '\\':
+                    k += 2
+                    continue
+                if s[k] == '`':
+                    k += 1
+                    break
+                k += 1
+        else:
+            depth = 0
+            q = None
+            while True:
+                if k >= n:
+                    fb()
+                ch = s[k]
+                if q is not None:
+                    if ch == ESC and q == '"':
+                        k += 2
+                        continue
+                    if ch == q:
+                        q = None
+                    k += 1
+                    continue
+                if ch in ("'", '"'):
+                    q = ch
+                    k += 1
+                    continue
+                if ch == ESC:
+                    k += 2
+                    continue
+                if ch == '(':
+                    depth += 1
+                elif ch == ')':
+                    depth -= 1
+                    if depth == 0:
+                        k += 1
+                        break
+                k += 1
+        if has_file(s[j:k]):
+            fb()
+        # 替换内部实际执行的命令同样按命令词与写入候选判定（code-r2 F3）
+        judge(Tok(s[j + 1:k - 1] if backtick else s[j + 2:k - 1]).run())
+        return k
+
+    def redirect_start(self):
+        w = self.w
+        if w is not None and not w.quoted and (re.match(r'\d+\Z', w.raw) or (PS and w.raw == '*')):
+            self.w = None
+        else:
+            self.flush()
+        if self.pend is not None:
+            fb()
+
+    def run(self):
+        s, n = self.s, self.n
+        while self.i < n:
+            i = self.i
+            c = s[i]
+            d = self.at(i + 1)
+            if c in (' ', '\t', '\r'):
+                self.flush()
+                self.i += 1
+                continue
+            if c == '\n':
+                self.end_seg()
+                self.i += 1
+                self.read_heredocs()
+                continue
+            if c == '#' and self.w is None:
+                if PS and self.at(i - 1) == '<':
+                    fb()
+                e = s.find('\n', i)
+                self.i = n if e < 0 else e
+                continue
+            if c == "'":
+                w = self.word()
+                w.quoted = True
+                j = i + 1
+                while True:
+                    if j >= n:
+                        fb()
+                    if s[j] == "'":
+                        if PS and self.at(j + 1) == "'":
+                            w.text += "'"
+                            j += 2
+                            continue
+                        break
+                    w.text += s[j]
+                    j += 1
+                w.raw += s[i:j + 1]
+                self.i = j + 1
+                continue
+            if c == '"':
+                w = self.word()
+                w.quoted = True
+                j = i + 1
+                while True:
+                    if j >= n:
+                        fb()
+                    ch = s[j]
+                    if ch == ESC and j + 1 < n:
+                        w.text += s[j + 1]
+                        j += 2
+                        continue
+                    if ch == '"':
+                        break
+                    if (not PS and ch == '`') or (ch == '$' and self.at(j + 1) == '('):
+                        e = self.subst_end(j, ch == '`')
+                        w.dynamic = True
+                        w.text += s[j:e]
+                        j = e
+                        continue
+                    if ch == '$':
+                        w.dynamic = True
+                    w.text += ch
+                    j += 1
+                w.raw += s[i:j + 1]
+                self.i = j + 1
+                continue
+            if c == ESC:
+                if d == '\n':
+                    self.i += 2
+                    continue
+                w = self.word()
+                w.quoted = True
+                w.text += d
+                w.raw += c + d
+                self.i += 2
+                continue
+            if PS and c == '@' and self.w is None and d in ("'", '"'):
+                end = s.find('\n' + d + '@', i + 2)
+                if end < 0:
+                    fb()
+                body = s[i + 2:end]
+                if has_file(body):
+                    fb()
+                w = self.word()
+                w.quoted = True
+                w.text += body
+                w.raw += s[i:end + 3]
+                self.i = end + 3
+                continue
+            if (not PS and c == '`') or (c == '$' and d == '('):
+                e = self.subst_end(i, c == '`')
+                w = self.word()
+                w.dynamic = True
+                w.text += s[i:e]
+                w.raw += s[i:e]
+                self.i = e
+                continue
+            if (not PS and c == '`') or c in ('(', ')', '{', '}'):
+                fb()
+            if c == ';':
+                self.end_seg()
+                self.i += 1
+                continue
+            if c == '|':
+                self.end_seg()
+                self.i += 2 if (d == '|' or (not PS and d == '&')) else 1
+                continue
+            if c == '&':
+                if d == '&':
+                    self.end_seg()
+                    self.i += 2
+                    continue
+                if not PS and d == '>':
+                    self.redirect_start()
+                    self.pend = {'kind': 'out'}
+                    self.i += 3 if self.at(i + 2) == '>' else 2
+                    continue
+                if PS and self.w is None and not self.seg['words']:
+                    self.i += 1
+                    continue
+                self.end_seg()
+                self.i += 1
+                continue
+            if c == '>':
+                self.redirect_start()
+                j = i + 1
+                if self.at(j) == '>':
+                    j += 1
+                elif not PS and self.at(j) == '|':
+                    j += 1
+                if self.at(j) == '&':
+                    self.pend = {'kind': 'dup'}
+                    j += 1
+                else:
+                    self.pend = {'kind': 'out'}
+                self.i = j
+                continue
+            if c == '<':
+                if PS:
+                    fb()
+                self.redirect_start()
+                if d == '<':
+                    if self.at(i + 2) == '<':
+                        self.pend = {'kind': 'herestring'}
+                        self.i += 3
+                    elif self.at(i + 2) == '-':
+                        self.pend = {'kind': 'heredoc', 'strip': True}
+                        self.i += 3
+                    else:
+                        self.pend = {'kind': 'heredoc', 'strip': False}
+                        self.i += 2
+                elif d == '>':
+                    self.pend = {'kind': 'out'}
+                    self.i += 2
+                elif d == '&':
+                    self.pend = {'kind': 'in'}
+                    self.i += 2
+                elif d == '(':
+                    fb()
+                else:
+                    self.pend = {'kind': 'in'}
+                    self.i += 1
+                continue
+            w = self.word()
+            if c == '$':
+                w.dynamic = True
+            if c in ('*', '?', '['):
+                w.glob = True
+            if c == '~' and w.raw == '':
+                w.dynamic = True
+            w.text += c
+            w.raw += c
+            self.i += 1
+        self.end_seg()
+        self.read_heredocs()
+        return self.segs
+
+
+def command_word(seg):
+    for w in seg['words']:
+        if not PS and re.match(r'[A-Za-z_][A-Za-z0-9_]*\+?=', w.raw):
+            continue
+        name = re.split(r'[\\/]', w.text)[-1].lower()
+        base = name if name == '.' else re.sub(r'[\d.]+\Z', '', re.sub(r'\.exe\Z', '', name))
+        return w, [name, base]
+    return None
+
+
+def undetermined(t):
+    return (t.dynamic or t.glob) and not (PS and re.match(r'\$null\Z', t.text, re.I))
+
+
+def judge(segs):
+    for seg in segs:
+        cw = command_word(seg)
+        if cw is not None:
+            w, names = cw
+            if w.dynamic:
+                fb()
+            if any(x in EXEC or x in KW for x in names):
+                fb()
+            if any(x in WRITE for x in names):
+                # 写类命令的普通参数不适用 $null 例外（code-r2 F1）
+                for a in seg['words'][seg['words'].index(w) + 1:]:
+                    if a.dynamic or a.glob:
+                        fb()
+        for r in seg['redirs']:
+            if r['out'] and undetermined(r['target']):
+                fb()
+    for seg in segs:
+        cw = command_word(seg)
+        if cw is not None and any(x in WRITE for x in cw[1]):
+            text = ' '.join([x.text for x in seg['words']] + [r['target'].text for r in seg['redirs']])
+            if FILE_RE.search(text):
+                return 'hit'
+        for r in seg['redirs']:
+            if r['out'] and END_RE.search(r['target'].text):
+                return 'hit'
+    return 'miss'
+
+
+try:
+    verdict = judge(Tok(SRC).run())
+except Exception:
+    verdict = 'fallback'
+sys.stdout.write(verdict)
+GRS_PY
+}
+
+# gated_registry_text_hit <command> — 文本识别 ① 是否命中（0 命中 / 1 不命中）
+gated_registry_text_hit() {
+  local cmd="$1" kind="bash" deq verdict=""
+  [ "$TOOL_NAME" = "PowerShell" ] && kind="powershell"
+  deq="$(printf '%s\n' "$cmd" | tr -d "'\"\\\\\`")"
+  # 第 1 步：原文与去引号文本都不含登记表文件名 → 不命中
+  if ! printf '%s\n' "$cmd" | grep -qE "$GATED_FILE_ERE" 2>/dev/null \
+    && ! printf '%s\n' "$deq" | grep -qE "$GATED_FILE_ERE" 2>/dev/null; then
+    return 1
+  fi
+  if command -v node >/dev/null 2>&1; then
+    verdict="$(_gated_registry_segments_js | OL_GRS_SHELL="$kind" OL_GRS_CMD="$cmd" node - 2>/dev/null || true)"
+  fi
+  case "$verdict" in
+    hit|miss|fallback) ;;
+    *)
+      # node 找不到，或能找到却启动失败 / 未给出有效判定：以 detect_python 探测到的解释器执行同一判据
+      # （code-r1 F2、code-r2 F2）；判定器主动给出的 fallback 直接保留。两者都没有有效判定时保守回退。
+      verdict=""
+      detect_python
+      if [ "${GUARD_PY:-none}" != "none" ]; then
+        # shellcheck disable=SC2086
+        verdict="$(_gated_registry_segments_py | OL_GRS_SHELL="$kind" OL_GRS_CMD="$cmd" $GUARD_PY - 2>/dev/null || true)"
+      fi
+      ;;
+  esac
+  case "$verdict" in
+    hit) return 0 ;;
+    miss) return 1 ;;
+  esac
+  # 保守回退：命令含登记表文件名且原文任意位置含写入信号即命中（引入前的整条命令规则）
+  printf '%s\n' "$cmd" | grep -qiE "$GATED_WRITE_ERE" 2>/dev/null
+}
+
 registry_has_gates() {
   [ -f "$GATED_REGISTRY_REL" ] || return 1
   grep -qF -e promote_from -e require_approval -e manual_acceptance -e require_release_pass -e '\' "$GATED_REGISTRY_REL" 2>/dev/null
@@ -1773,9 +2436,8 @@ gated_registry_check() {
       cmd="$(json_field "$INPUT" "tool_input.command" 2>/dev/null || true)"
       [ -n "$cmd" ] || return 0
       registry_has_gates || return 0
-      # ① 文本识别
-      if printf '%s\n' "$cmd" | grep -qE 'environments\.yaml($|[^.A-Za-z0-9_-])' 2>/dev/null \
-        && printf '%s\n' "$cmd" | grep -qiE "$GATED_WRITE_ERE" 2>/dev/null; then
+      # ① 文本识别（按段判定，guard-readonly-registry-access；无法可靠判定时按整条命令保守回退）
+      if gated_registry_text_hit "$cmd"; then
         gated_registry_shell_block "$cmd"
       fi
       # ② 引擎写入目标解析（Bash）：可确定的写入目标为该文件

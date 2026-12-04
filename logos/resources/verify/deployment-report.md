@@ -2618,3 +2618,34 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
 - 部署前自查：以 `scripts/smoke-default-deploy-env.js` 的用例函数对本仓构建的 CLI 试跑 SMOKE-core-455 通过，对已安装 0.16.44 反证失败（不预填部署）。正式结论以 `openlogos smoke --env test` 为准。
 - 配套发布条件（C11）：RunLogos 环境管理面板的确认文案尚未更新（待 RunLogos 侧立项交付）。
 - 未执行：`npm publish`、dist-tag、`git tag`、`git push`、`openlogos smoke`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
+
+## 部署记录 2026-12-04T16:16:42.032Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: bc39e251-e8c7-44bf-8636-95c705f1072b
+- ref_requested: 4d366ae76c46dd2a46f74e74aa9b26b81090aa0c（HEAD）
+- ref: 4d366ae76c46dd2a46f74e74aa9b26b81090aa0c
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 29570 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/bc39e251-e8c7-44bf-8636-95c705f1072b.log
+- previous_ref: 1c8f653153a3ac52505070f34b7e8d9bac2cb551
+
+### 部署记录补充（guard-readonly-registry-access，0.16.46）
+
+- 版本：升版前检查 `cli/package.json` = `0.16.45`、`npm view @miniidealab/openlogos@0.16.46 version` 返回 E404，随后以 `node cli/scripts/bump-version.mjs 0.16.46` 升版；源码候选 `LOCAL_RELEASE_CANDIDATE_VERSION` = `0.16.46`、回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.45`。部署后全局 `openlogos --version` = `0.16.46`，等于回执 `candidate_version` 与源码候选版本，也等于本次批准的目标版本。
+- 制品身份：
+  - 入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，与回执 `entry_realpath` 一致；入口 SHA-256 `6e7cf622…30bdc3f`，等于回执 `candidate_entry_sha256`（入口文件本身与 0.16.45 相同，回执 `previous_entry_sha256` 也是这个值；本次改动在随包 guard 与 Cursor 运行时，版本差异由候选 tarball 区分）。
+  - 候选 tarball `logos/.openlogos-runtime/local-install/candidates/bc39e251-e8c7-44bf-8636-95c705f1072b.tgz`，SHA-256 `e472dfe7…cdda81bcd6`。
+  - 回滚制品 SHA-256 `60ed7ebf…5850c02`（等于 0.16.45 部署的候选 tarball）。
+- 回滚身份（三项各按事实来源）：
+  - 源码回滚常量：`0.16.45`，与规划值一致。
+  - 脚本失败回装：回执 `previous_version` = `0.16.45`（本次部署成功，未触发回装）。
+  - 显式回退目标：部署后 `openlogos env show test` 的上一版本（回滚目标）= `1c8f6531…`（0.16.45），与规划值一致；当前版本 = `4d366ae7…`。部署前读到的当前版本为 `1c8f6531`，与写提案时的观测值一致，期间没有其他部署；本提案只部署了一次。
+- 部署前检查（按部署方案，不裸跑全量 `npm test`）：`npm run lint` 0 error、`npx tsc --noEmit` 通过、`npm run build` 通过，`cli/asset-manifest.json` 已按最终 guard-check 重算；`openlogos env check` 无问题，`openlogos deploy --env test --dry-run` 通过。提案测试由分层验收承担：三个切片 checkpoint 与 final verify 均 PASS（`VERIFY_PASS`）。代码评审两轮处置后，受影响的三个测试文件（`s09-gated-registry-shell-segments`、`s09-gated-registry-cursor-parity`、`s09-guard-scope-approval`）19/19 通过。发布级全量回归（`openlogos verify --release`）本次未执行，test 环境未配置 `require_release_pass`。
+- 请求提交：部署前补齐三个提交——`3a994c86`（合并规格）、`64f1f701`（代码、测试、升版与 smoke runner）、`4d366ae7`（验收报告与四条验收历史）；部署请求 HEAD 即 `4d366ae7`，deploy_id `bc39e251`。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.46）执行。读回：托管 `.claude/openlogos/bin/guard-check` 与全局包内 `claude-plugin-template/bin/guard-check`（按 asset-manifest 登记路径定位）SHA-256 均为 `86c5da97…f721cd7`；`logos/spec/pretooluse-guard.md` 与根 `spec/pretooluse-guard.md` 逐字节一致；根 `AGENTS.md`、`CLAUDE.md`、`.claude/settings.json` 与 `logos/logos.config.json` 未被改动。
+- 本仓实测：sync 后在本仓以 Bash 执行 Team #30 的原始命令 `grep -n proposal_default_env logos/environments.yaml 2>/dev/null`，未被 guard 拒绝，输出 `2:proposal_default_env: test`。部署前这类命令在本仓被拒绝过多次。
+- 部署前自查：以 `scripts/smoke-guard-readonly-registry.js` 的分派函数对本仓构建的 CLI 试跑 SMOKE-core-456、SMOKE-core-457 均通过。正式结论以 `openlogos smoke --env test` 为准。
+- 未执行：`npm publish`、dist-tag、`git tag`、`git push`、`openlogos smoke`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
