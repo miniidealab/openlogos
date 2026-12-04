@@ -48,7 +48,7 @@
 
 ## 全量回归提醒 / Full Regression Reminder
 
-- 代码线 / code line：`46baf1c`；平台 / platform：`darwin-arm64`
+- 代码线 / code line：`418ef4b`；平台 / platform：`darwin-arm64`
 - 当前代码线在本平台尚无发布级通过记录 / no release-level pass on this code line for this platform yet
 - 尚未被发布级验收覆盖的提案 / proposals not yet covered：32 — default-deploy-env-and-spec-debt、enable-layered-verify、fix-change-lint-delta-false-rejects、fix-claude-hook-windows-powershell-fallback、fix-claude-settings-local-eol、fix-delta-touched-by-case-change、fix-hook-skill-vitest-e2big、fix-public-upgrade-0-16-22、fix-smoke-runner-discovery-overflow、fix-smoke-runner-discovery-review-gaps、fix-stale-regression-baselines、flow-marker-timestamps、guard-readonly-registry-access、guard-runtime-state-exempt、layered-decl-fail-and-flow-timeline、layered-lite-tier、layered-status-enable、layered-two-tier-scope、layered-verification、merged-target-protection、release-0-16-21、release-gate-and-shared-coverage、select-eligible-test-files、shared-path-declared-coverage、smoke-manual-acceptance、test-runners-jest-junit、verify-flaky-rerun、verify-git-local-only、verify-precheck-not-loop-iter、verify-scope-fields-and-slice-module、verify-self-sufficient-cases、windows-latest-release-gate
 - 全量回归用 `openlogos verify --release`；本提醒不改变门禁结论 / run `openlogos verify --release` for full regression; this reminder does not change the gate

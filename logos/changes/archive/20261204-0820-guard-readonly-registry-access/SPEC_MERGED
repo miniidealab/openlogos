@@ -1,0 +1,128 @@
+{
+  "type": "merge_complete",
+  "started_at": "2026-12-04T15:32:20.926Z",
+  "completed_at": "2026-12-04T15:32:21.930Z",
+  "test_change_set": {
+    "schema": "openlogos/test-change-set@1",
+    "change": "guard-readonly-registry-access",
+    "module": "core",
+    "source": "semantic-before-after-diff",
+    "changed_test_ids": [
+      "SMOKE-core-456",
+      "SMOKE-core-457",
+      "ST-S09-227",
+      "UT-S09-579",
+      "UT-S09-580",
+      "UT-S09-581",
+      "UT-S09-582",
+      "UT-S09-583",
+      "UT-S09-584"
+    ],
+    "removed_test_ids": [],
+    "targets": [
+      {
+        "target_path": "logos/resources/test/core-S09-test-cases.md",
+        "before_sha256": "6a9cfb4789d13bff2bf36a8d9201e593432afde8af5c7446f97910b82007c4fe",
+        "after_sha256": "c7d9ae66f893bbf9fa28ffd42d1337dc165e09c109d822b5a1dcf5c029f1dd79"
+      },
+      {
+        "target_path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "before_sha256": "d614738654a2c54badbc560f2a21c2fec72278ffd559e57c02d1283bc803ea94",
+        "after_sha256": "ebdb1b29578e66a24975af1e305b1fa8756a7ece291bd20abdce5f2f4594c434"
+      }
+    ],
+    "sha256": "sha256:3ee61e049f9b8e75da0ad22953f020d90f65795264bb1dc0020fd9b00d1e01f7"
+  },
+  "merge_baseline": {
+    "schema": "openlogos/merge-baseline@1",
+    "delta_digest": "sha256:8daa3584cf59a87a9e60b0b329398d5fe355b7f5cdcb467f2838744f3c28c061",
+    "targets": [
+      {
+        "path": "logos/resources/prd/2-product-design/1-feature-specs/core-01-feature-specs.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "c726758fbcafd0e40a33c4240873c4603f676f9dbc53fd03717ca73ba46793ed",
+          "git_blob": "0bcf54a377d484a0a934a02fada97b3684a9beef"
+        },
+        "after_sha256": "40eb9fa0aa3adb8fdfe8fb7c12cff72d21bf45825ef596cf4afb5ac0189a471c",
+        "after": {
+          "git_blob": "0a0e68a736de3d151f1f90e941db6604a8a8a3aa"
+        }
+      },
+      {
+        "path": "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S09-change-management.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "b98ff37f28902e3f105697f62aa168a802bb8b3fc6afd4d4af9c4e91e7d45bce",
+          "git_blob": "15d146f68a25ea250ccd9e13b87c9641bcb93da9"
+        },
+        "after_sha256": "ae975a85417fbc56877910b9a0a4d5a3a5ef24d3b92bdda46473962a98627ae2",
+        "after": {
+          "git_blob": "00280d8ad380a9d12af2dc268831816926da7272"
+        }
+      },
+      {
+        "path": "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "4612d17a6c5f865127369dac6ca4119161531d4a1d1925f92aae90bfcfc75d36",
+          "git_blob": "7926c9f0da4b20a10ead859e5a234c5556feef35"
+        },
+        "after_sha256": "a638807e0832ff25cf5030d2effae2a5d46332cf9b0fd8dc3136c8d1c3fa4f2a",
+        "after": {
+          "git_blob": "6de855b5499d05c7e28a47b020284bbcebd2792c"
+        }
+      },
+      {
+        "path": "logos/resources/test/core-S09-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "6a9cfb4789d13bff2bf36a8d9201e593432afde8af5c7446f97910b82007c4fe",
+          "git_blob": "19b9e04602b41b02bad4aa30fcc359ee7d772181"
+        },
+        "after_sha256": "c7d9ae66f893bbf9fa28ffd42d1337dc165e09c109d822b5a1dcf5c029f1dd79",
+        "after": {
+          "git_blob": "d203544e1c1126c4d66957e2fbdc57cb8cdae9e3"
+        },
+        "case_changes": {
+          "changed": [
+            "ST-S09-227",
+            "UT-S09-579",
+            "UT-S09-580",
+            "UT-S09-581",
+            "UT-S09-582",
+            "UT-S09-583",
+            "UT-S09-584"
+          ],
+          "removed": []
+        }
+      },
+      {
+        "path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "d614738654a2c54badbc560f2a21c2fec72278ffd559e57c02d1283bc803ea94",
+          "git_blob": "6d68258105468b57b99f5cf515db39e326e1d46c"
+        },
+        "after_sha256": "ebdb1b29578e66a24975af1e305b1fa8756a7ece291bd20abdce5f2f4594c434",
+        "after": {
+          "git_blob": "0392af85b6c1ff9bc32ccc41753907e4abe13065"
+        }
+      },
+      {
+        "path": "spec/pretooluse-guard.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "5cf20606edf3a3c466224489bfcd27e0d2bc5fec52c3a7568a52988c8fa7ae82",
+          "git_blob": "840f5877b3c1305efa71643a61ed95091ccb2794"
+        },
+        "after_sha256": "3a6b83fb9fb25cb0f09185a1d124c1786bda47db30db2311f32373816aef68d2",
+        "after": {
+          "git_blob": "a6f868da38a3fd749497fe34b7120d22163e7785"
+        }
+      }
+    ],
+    "prototypes": []
+  },
+  "amendments": []
+}
