@@ -5,7 +5,8 @@
  * 功能规格 §2.113.1、§2.113.6、§2.118.6、§2.118.10，spec/agents-md.md「分层验收开关的生成指令：简易档（layered-lite-tier）」。
  * 命令用例在一次性目录的夹具 LP 中执行构建后的 cli/dist/index.js（夹具建立后已执行一次 sync）；
  * 生成指令用例执行真实的 init / sync，逐字比对以 spec/agents-md.md 中的文案为基准。
- * UT-S09-541 的基准是用 0.16.36 的 CLI 在同样的 launched / zh 项目中生成的 AGENTS.md 与 CLAUDE.md（test/golden/）。
+ * UT-S09-541 的基准是用 0.16.36 的 CLI 在同样的 launched / zh 项目中生成的 AGENTS.md 与 CLAUDE.md（test/golden/）；
+ * 比较前另去掉 0.16.43 新增的「合并之后改规格」一条（flow-marker-timestamps C07，基准不改）。
  * 结果由全局 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl（scenario_id=S09）。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -282,6 +283,20 @@ function specParagraph(heading: string, locale: Locale): string {
 const basePara = (locale: Locale) => specParagraph('## 分层验收开关的生成指令（layered-status-enable）', locale);
 const litePara = (locale: Locale) => specParagraph('## 分层验收开关的生成指令：简易档（layered-lite-tier）', locale);
 const count = (text: string, needle: string): number => text.split(needle).length - 1;
+/**
+ * 0.16.43（merged-target-protection）在「行为约束」新增的「合并之后改规格」一条（flow-marker-timestamps C07）。
+ * 定位方式与 cli/src/commands/init.ts 的生成内容一致：一整行列表项，以（可加粗的）规则名开头；中英文同一方式。
+ */
+const MERGED_RULE_LINE: Record<Locale, RegExp> = {
+  zh: /\n- (?:\*\*)?合并之后改规格(?:\*\*)?：[^\n]*/g,
+  en: /\n- (?:\*\*)?Changing specs after merge(?:\*\*)?:[^\n]*/g,
+};
+/** 去掉恰好一条「合并之后改规格」规则行（连同其前的换行）；不在场或重复时让比较失败而不是静默通过。 */
+function withoutMergedRule(text: string, locale: Locale, where: string): string {
+  const hits = text.match(MERGED_RULE_LINE[locale]) ?? [];
+  expect(hits.length, `${where} 恰含一条「合并之后改规格」`).toBe(1);
+  return text.replace(MERGED_RULE_LINE[locale], '');
+}
 
 function run(root: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
   return spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: 'utf-8', env });
@@ -348,11 +363,13 @@ describe('S09 分层验收开关的档位参数 — 生成指令', () => {
     const lite = litePara('zh');
     const once = Object.fromEntries(instructionFiles(root));
     for (const file of ['AGENTS.md', 'CLAUDE.md']) {
-      // ① 与 0.16.36 生成的基准相比，差异恰为新增的简易档一段及其前的一个空行
+      // ① 与 0.16.36 生成的基准相比：去掉 0.16.43 新增的「合并之后改规格」一条后（flow-marker-timestamps C07，
+      //    基准文件不改），差异恰为新增的简易档一段及其前的一个空行
       const golden = readFileSync(resolve(HERE, `golden/s09-instructions-0.16.36-launched-zh.${file}`), 'utf-8');
       expect(golden, file).toContain(basePara('zh'));
       expect(golden, file).not.toContain('--lite');
-      expect(once[file].replace(`\n\n${lite}`, ''), file).toBe(golden);
+      expect(golden.match(MERGED_RULE_LINE.zh), `${file} 基准不含新规则`).toBeNull();
+      expect(withoutMergedRule(once[file], 'zh', file).replace(`\n\n${lite}`, ''), file).toBe(golden);
       expect(once[file], file).toContain(basePara('zh'));
     }
     // ② 重复 sync 零变化

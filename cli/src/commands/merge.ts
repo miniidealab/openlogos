@@ -8,7 +8,7 @@ import { BASELINE_CLOSURE_APPLY_JOURNAL, recoverBaselineClosureApply } from '../
 import { holdKnowledgeLockForProcess } from '../lib/knowledge-lock.js';
 import { resolvePendingAmendContext } from '../lib/merge-baseline.js';
 import { deriveUiImpact, readUiUxDeclaration } from '../lib/ui-first.js';
-import { markAmendContext, mergeDirect, type MergeDirectHooks } from '../lib/merge-direct.js';
+import { markAmendContext, mergeClockNow, mergeDirect, type MergeDirectHooks } from '../lib/merge-direct.js';
 import { describeMergeFailure, extractMergeFailureDiagnostics } from '../lib/merge-failure-report.js';
 import { checkMergedProposal, executeAmend, readDriftChangedData } from '../lib/merge-amend.js';
 import { makeEnvelope, makeErrorEnvelope, type OutputFormat } from '../lib/json-output.js';
@@ -223,6 +223,8 @@ export interface RunDirectMergeDeps {
   hooks?: MergeDirectHooks;
   /** `--format json`：失败报告之后追加 stderr 错误 envelope（最后一行）。 */
   json?: boolean;
+  /** flow-marker-timestamps：命令入口取得的开始时刻，写入首次合并记录的 `started_at`。 */
+  startedAt?: string;
 }
 
 /**
@@ -254,7 +256,7 @@ export function runDirectMerge(root: string, changePath: string, slug: string, d
   const writeErr = deps.stderr ?? ((line: string) => console.error(line));
   const exit = deps.exit ?? ((code: number) => process.exit(code));
   try {
-    return runMerge(root, changePath, slug, deps.hooks ?? {});
+    return runMerge(root, changePath, slug, deps.hooks ?? {}, deps.startedAt);
   } catch (e) {
     for (const line of describeMergeFailure(changePath, slug, e).lines) writeErr(line);
     if (deps.json) emitJsonFailure(e, writeErr);
@@ -399,6 +401,8 @@ function mergeMayWriteKnowledge(root: string, changePath: string): boolean {
 }
 
 export function merge(slug?: string, format: OutputFormat = 'text', opts: { restoreDrift?: boolean } = {}) {
+  // flow-marker-timestamps（§2.124.3）：命令入口、任何检查之前取开始时刻；只有首次合并落盘的记录会用到它
+  const startedAt = mergeClockNow();
   const json = format === 'json';
   // JSON 模式下 stdout 只留 envelope：人读进度行改走 stderr。
   const out = json ? (line: string) => console.error(line) : (line: string) => console.log(line);
@@ -570,7 +574,7 @@ export function merge(slug?: string, format: OutputFormat = 'text', opts: { rest
       out(`\n✓ ${t(locale, 'merge.noDelta', { slug })}`);
       return;
     }
-    const noDelta = runDirectMerge(root, changePath, slug, { hooks: prototypeHooks, json });
+    const noDelta = runDirectMerge(root, changePath, slug, { hooks: prototypeHooks, json, startedAt });
     for (const line of renderPrototypeSummary(prototypeOutcome)) out(line);
     if (json) {
       console.log(JSON.stringify(makeEnvelope('merge', { ...noDelta, result: 'merged', invalidated_markers: [], amend: null, drift: null })));
@@ -645,7 +649,7 @@ export function merge(slug?: string, format: OutputFormat = 'text', opts: { rest
     return;
   }
 
-  const result = runDirectMerge(root, changePath, slug, { hooks: prototypeHooks, json });
+  const result = runDirectMerge(root, changePath, slug, { hooks: prototypeHooks, json, startedAt });
   if (json) {
     console.log(JSON.stringify(makeEnvelope('merge', {
       ...result, result: 'merged', invalidated_markers: [], amend: null, drift: null,

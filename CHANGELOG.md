@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.44] - 2026-12-04
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- `openlogos merge` 首次合并（有无 delta 都写 `type: "merge_complete"`）写入的 `SPEC_MERGED` 新增 `started_at`：本次命令开始执行的时刻，与 `completed_at` 分别采样；增量修正与 `--restore-drift` 沿用首次的值，`already-merged` 不写（#24）。
+
+### Changed
+
+- `PLAN_APPROVED` 的时间字段定为所有写入方的内容约定：写入必带 `approved_at`，可选 `requested_at`，改写时保留合法的已有时间（#24）。`writePlanApprovedMarker` 带原型确认信息的写入带 `approved_at` 并按此保留；已有标记读取失败时不写入、保留原文件。`next --auto` 的写入行为不变（首次批准写时间，已有标记字节不变）。
+
+### Fixed
+
+- UT-S09-541 与 0.16.36 生成指令基准比较时，允许差异补上 0.16.43 新增的「合并之后改规格」一条（仅测试，基准文件不改）。
+
+### 接入提示
+
+- 不回填存量提案的时间；读取方须容忍缺失的 `started_at`、`approved_at`、`requested_at`。
+
 ## [0.16.43] - 2026-12-04
 
 本机全局发布（未发布到 npm）。

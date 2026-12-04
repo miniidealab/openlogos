@@ -27,6 +27,7 @@ import { buildTestChangeSet, forwardMergeTestChangeSets, type TestChangeSetV1 } 
 import {
   captureBaselineTarget, collectPrototypeIdentities, computeDeltaDigest, MERGE_BASELINE_SCHEMA, type MergeBaselineTarget,
 } from './merge-baseline.js';
+import { compareStrictTimestamps, parseStrictTimestampParts } from './timestamp.js';
 
 export type MergeDirectErrorCode =
   | 'MERGE_NO_ACTIVE_CHANGE'
@@ -35,6 +36,8 @@ export type MergeDirectErrorCode =
   | 'MERGE_ALREADY_COMPLETE'
   | 'MERGE_APPLY_FAILED'
   | 'MERGE_PROTOTYPE_COMMIT_UNCONFIRMED'
+  // flow-marker-timestamps（§2.124.3）：准备记录时的时钟早于命令入口采样（系统校时回拨），准备阶段拒绝、零写入、可重试。
+  | 'MERGE_CLOCK_REGRESSED'
   // 增量修正拒绝边界（§2.69.4.6）：全部在写入与清除标记之前判定，零副作用（档 A）。
   | 'MERGE_AMEND_BASELINE_MISSING'
   | 'MERGE_AMEND_BASELINE_UNREADABLE'
@@ -362,7 +365,32 @@ export function composeTargetBytes(
  * 独立成函数是为了让「失败发生在调用落盘原语之前」成为一个**控制流位置事实**——mergeDirect
  * 对本函数的任何逃出者统一打 `prepare` 戳（档 A），无需从消息文本猜阶段（§2.84.3）。
  */
-function prepareDirectMerge(root: string, proposalDir: string, slug: string): DirectMergePreparation {
+/**
+ * 合并记录的时钟（flow-marker-timestamps §2.124.3）：`started_at` 在命令入口取一次，`completed_at` 在准备记录时另取一次。
+ * 测试注入仅在 NODE_ENV=test 下生效（与 OPENLOGOS_TEST_MERGE_FAIL_AFTER 同一形态）：
+ * OPENLOGOS_TEST_MERGE_CLOCK="A,B" 让本进程第 1 次取时钟返回 A、此后返回 B，用于确定性地区分两次采样（UT-S09-572）。生产路径零影响。
+ */
+let mergeClockCalls = 0;
+export function mergeClockNow(): string {
+  const seq = process.env.NODE_ENV === 'test' ? process.env.OPENLOGOS_TEST_MERGE_CLOCK : undefined;
+  if (seq) {
+    const list = seq.split(',').map(v => v.trim()).filter(Boolean);
+    if (list.length > 0) return list[Math.min(mergeClockCalls++, list.length - 1)];
+  }
+  return new Date().toISOString();
+}
+
+/** started_at 必须不晚于 completed_at（两值相等合法）；逆序或不可解析时以可重试错误拒绝，准备阶段零写入。 */
+function assertClockOrder(startedAt: string, completedAt: string): void {
+  const a = parseStrictTimestampParts(startedAt);
+  const b = parseStrictTimestampParts(completedAt);
+  if (!a || !b || compareStrictTimestamps(a, b) > 0) {
+    throw new MergeDirectError('MERGE_CLOCK_REGRESSED',
+      `合并记录的完成时刻 ${completedAt} 早于命令开始时刻 ${startedAt}（系统时钟可能被回拨）；未写入任何文件，请稍后重跑 openlogos merge`);
+  }
+}
+
+function prepareDirectMerge(root: string, proposalDir: string, slug: string, startedAt?: string): DirectMergePreparation {
   const targets = planDirectTargets(root, proposalDir);
   const inputs: BaselineClosureApplyInput[] = [];
   const tests: Array<{ targetPath: string; beforeBytes: Buffer | null; afterBytes: Buffer }> = [];
@@ -408,9 +436,14 @@ function prepareDirectMerge(root: string, proposalDir: string, slug: string): Di
   );
 
   const markerPath = relative(root, join(proposalDir, SPEC_MERGED_MARKER)).replace(/\\/g, '/');
+  // flow-marker-timestamps：completed_at 与命令入口的 started_at 是两次独立采样；逆序（校时回拨）不得落盘
+  const completedAt = mergeClockNow();
+  if (startedAt) assertClockOrder(startedAt, completedAt);
   const markerBytes = Buffer.from(`${JSON.stringify({
     type: 'merge_complete',
-    completed_at: new Date().toISOString(),
+    // flow-marker-timestamps：命令入口的开始时刻；与 completed_at 是两次独立采样，旧调用方不传时不写
+    ...(startedAt ? { started_at: startedAt } : {}),
+    completed_at: completedAt,
     test_change_set: testChangeSet,
     merge_baseline: {
       schema: MERGE_BASELINE_SCHEMA, delta_digest: deltaDigest, targets: baselineTargets,
@@ -470,6 +503,7 @@ export function mergeDirect(
   proposalDir: string,
   slug: string,
   hooks: MergeDirectHooks = {},
+  startedAt?: string,
 ): MergeDirectResult {
   if (!existsSync(proposalDir)) {
     throw new MergeDirectError('MERGE_NO_ACTIVE_CHANGE', `变更提案不存在：${slug}`);
@@ -482,7 +516,7 @@ export function mergeDirect(
   // —— 阶段一：准备（零写入）——任何逃出者都带 `prepare` 戳，命令层据此取档 A。
   let prepared: DirectMergePreparation;
   try {
-    prepared = prepareDirectMerge(root, proposalDir, slug);
+    prepared = prepareDirectMerge(root, proposalDir, slug, startedAt);
   } catch (error) {
     throw stampMergeFailureStage(error, 'prepare');
   }

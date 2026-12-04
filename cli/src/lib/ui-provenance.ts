@@ -24,6 +24,7 @@ import {
 import { PLAN_APPROVED_MARKER } from './proposal-markers.js';
 import { removeTree } from './fs-remove.js';
 import { renameWithRetry } from './fs-retry.js';
+import { compareStrictTimestamps, parseStrictTimestampParts } from './timestamp.js';
 
 /** 本文件此前自列一份同名字面量；marker 名的唯一权威在 proposal-markers.ts。 */
 export const PLAN_APPROVED = PLAN_APPROVED_MARKER;
@@ -107,25 +108,85 @@ export function readPlanApproved(proposalDir: string): PlanApprovedProvenance {
 /** 「批准方案」门放行时写入的批准记录 schema（§2.120.7）。 */
 export const PLAN_APPROVED_SCHEMA = 'openlogos/plan-approved@1';
 
+/** 已有 `PLAN_APPROVED` 存在但读取失败（I/O 错误）：不写入、保留原字节（flow-marker-timestamps，§2.124.1）。 */
+export class PlanApprovedReadError extends Error {
+  readonly code = 'PLAN_APPROVED_READ_FAILED';
+  constructor(readonly path: string, readonly cause: unknown) {
+    super(`读取已有 PLAN_APPROVED 失败，未写入、原文件保持不变：${path}（${cause instanceof Error ? cause.message : String(cause)}）`);
+    this.name = 'PlanApprovedReadError';
+  }
+}
+
+/** 仅测试注入：文件读写与时钟（生产调用不传，走 node:fs 与系统时钟）。 */
+export interface PlanApprovedIo {
+  exists?: (path: string) => boolean;
+  read?: (path: string) => string;
+  write?: (path: string, data: string) => void;
+  now?: () => Date;
+}
+
+type UiProvenance = { ui_prototype_rendered: boolean; pages: string[]; hashes: Record<string, string> };
+
+/** 合法时间：带时区、可被严格解析的 ISO 8601 字符串（与 SLICES_APPROVED.approved_at 同一判据）。 */
+function validTime(v: unknown): string | null {
+  return typeof v === 'string' && parseStrictTimestampParts(v) ? v : null;
+}
+
 /**
  * 写 PLAN_APPROVED（向后兼容超集）：
- * - 无 provenance → 仅当文件不存在时写入 `{"schema":"openlogos/plan-approved@1","approved_at":<ISO 8601>}`（保持存在性语义、不覆盖已有 body）；
- * - 有 provenance → 写 JSON body（`{ui_prototype_rendered, pages, hashes}`）。
+ * - 无 provenance（`next --auto` 消费 plan-exit）→ 仅当文件不存在时写入 `{"schema":"openlogos/plan-approved@1","approved_at":<ISO 8601>}`；
+ *   已存在不改写、不补时间（§2.120.7、§2.124.2）。
+ * - 有 provenance → 写 `{ui_prototype_rendered, pages, hashes, approved_at[, requested_at]}`（flow-marker-timestamps §2.124.1～§2.124.2）：
+ *   已有标记为 JSON 对象且 `approved_at` 合法则沿用，否则取写入时刻；合法且不晚于最终 `approved_at` 的旧 `requested_at` 保留；
+ *   不写 `schema`。文件不存在、已读出但内容无效 → 无旧时间；文件存在但读取失败 → 抛 `PlanApprovedReadError`，零写入。
  */
 export function writePlanApprovedMarker(
   proposalDir: string,
-  provenance?: { ui_prototype_rendered: boolean; pages: string[]; hashes: Record<string, string> } | null,
+  provenance?: UiProvenance | null,
+  io: PlanApprovedIo = {},
 ): void {
   const p = join(proposalDir, PLAN_APPROVED);
+  const exists = io.exists ?? existsSync;
+  const write = io.write ?? ((path: string, data: string) => writeFileSync(path, data));
+  const now = io.now ?? (() => new Date());
   if (!provenance) {
     // layered-decl-fail-and-flow-timeline（§2.120.7）：不存在时写入一行带批准时间的 JSON；已存在（空文件、
     // UI provenance body）不改写。该 body 没有 ui_prototype_rendered，readPlanApproved / classifyProvenance 判 legacy。
-    if (!existsSync(p)) {
-      writeFileSync(p, `${JSON.stringify({ schema: PLAN_APPROVED_SCHEMA, approved_at: new Date().toISOString() })}\n`);
+    if (!exists(p)) {
+      write(p, `${JSON.stringify({ schema: PLAN_APPROVED_SCHEMA, approved_at: now().toISOString() })}\n`);
     }
     return;
   }
-  writeFileSync(p, JSON.stringify(provenance, null, 2) + '\n');
+
+  let old: Record<string, unknown> = {};
+  if (exists(p)) {
+    let raw: string | null = null;
+    try {
+      raw = (io.read ?? ((path: string) => readFileSync(path, 'utf-8')))(p);
+    } catch (e) {
+      // 存在性检查与读取之间被删除：等同不存在；其余 I/O 错误不得当作「无旧时间」覆盖（原文件可能含真实批准时间）
+      if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') throw new PlanApprovedReadError(p, e);
+    }
+    if (raw !== null) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) old = parsed as Record<string, unknown>;
+      } catch { /* 已读出但内容无效（空、非 JSON）：无旧时间 */ }
+    }
+  }
+
+  const approvedAt = validTime(old.approved_at) ?? now().toISOString();
+  const body: Record<string, unknown> = {
+    ui_prototype_rendered: provenance.ui_prototype_rendered,
+    pages: provenance.pages,
+    hashes: provenance.hashes,
+    approved_at: approvedAt,
+  };
+  const requestedAt = validTime(old.requested_at);
+  if (requestedAt && compareStrictTimestamps(parseStrictTimestampParts(requestedAt)!, parseStrictTimestampParts(approvedAt)!) <= 0) {
+    body.requested_at = requestedAt;
+  }
+  write(p, JSON.stringify(body, null, 2) + '\n');
 }
 
 /**
