@@ -176,7 +176,7 @@ describe('S41 提案默认部署环境 — 单元测试（proposal-default-envir
     expect((await checkJson()).data).not.toHaveProperty(FIELD);
   }, 60_000);
 
-  it('UT-S41-22: change-writer 含默认环境规则与必须提问的负例', () => {
+  it('UT-S41-22: change-writer 含默认环境规则与必须提问的负例（default-deploy-env-and-spec-debt 修改）', () => {
     const cw = readFileSync(join(REPO, 'skills/change-writer/SKILL.md'), 'utf-8');
     const dd = readFileSync(join(REPO, 'skills/deployment-designer/SKILL.md'), 'utf-8');
     const section = cw.slice(cw.indexOf('#### 部署决定与提案默认部署环境'));
@@ -191,10 +191,13 @@ describe('S41 提案默认部署环境 — 单元测试（proposal-default-envir
       '配置了 `deploy` 但 `current_ref` 为 null 且没有首次部署失败处置',
       '**未配置 `deploy`（即使 `current_ref` 非 null）且已合并方案没有该环境的回滚步骤**',
       '两者都没有（smoke 只会汇总已有结果，不产生本次新结果）',
+      // 是否部署（D16，default-deploy-env-and-spec-debt 修改）：配置了适用默认环境即默认部署，AI 自己的判断不构成覆盖
+      '默认需要部署，纯文档、纯规格类提案也不例外', '**不构成覆盖**',
       // 授权边界与字段归属
-      '默认值不参与', '默认值不构成部署执行授权，也不构成公开发布授权', '不写入、不修改、不删除 `proposal_default_env`',
+      '默认值不构成部署执行授权，也不构成公开发布授权', '不写入、不修改、不删除 `proposal_default_env`',
     ];
     for (const rule of rules) expect(section, `change-writer 含：${rule}`).toContain(rule);
+    expect(section, '不再含旧语义「默认值不参与」').not.toContain('默认值不参与');
     expect(dd).toContain('**只在用户明确指定时写入**');
     expect(dd).toContain('`proposal_default_env: <环境 id>`');
 

@@ -1,6 +1,6 @@
 {
   "schema": "openlogos/asset-manifest@1",
-  "version": "0.16.44",
+  "version": "0.16.45",
   "planContractVersion": "1.4.0",
   "skills": [
     {
@@ -9,11 +9,11 @@
     },
     {
       "path": "skills/change-writer/SKILL.md",
-      "sha256": "ef77a5072835b7a171d92b425f87e72cfc2414da5922f109b637ad4297c5f6f7"
+      "sha256": "966d6b3f6dbf7e87b2a6842b0e8a0df607c31559f242ab6ae69f1e333b614ccc"
     },
     {
       "path": "skills/change-writer/SKILL.en.md",
-      "sha256": "48d421aaa504c9a2445b07b142bf9cf33d0a72ed9be7ae424b81d4db41073054"
+      "sha256": "5087521049a9a5e26cd904e62e5583a01637c353ef45476ea935b7fd500b37ef"
     },
     {
       "path": "skills/merge-executor/SKILL.md",
@@ -29,7 +29,7 @@
     },
     {
       "path": "skills/deployment-designer/SKILL.md",
-      "sha256": "21e91c27807cc7ea664e1223056f6e7e9064f256d2507e0a653da2d8712f0a46"
+      "sha256": "b23a6eddd78676f678ed4f097736c401f7b39fecc1ceb6838308cfb29dbd2d1c"
     },
     {
       "path": "skills/deployment-executor/SKILL.md",
@@ -47,7 +47,7 @@
   "templates": [
     {
       "path": "dist/i18n.js",
-      "sha256": "2c16c766212d38330e123bd43cee0e29c14e542be0d3b9c5a58b36fb75a57edf"
+      "sha256": "bd54fab0963e3d5dc08f110f1e71899a0a84a310eaa598d605ad159df1bf9d10"
     }
   ],
   "schemas": [
@@ -71,7 +71,7 @@
   "plugins": [
     {
       "path": "claude-plugin-template/.claude-plugin/plugin.json",
-      "sha256": "9e095c3c2f52cd6f30dc8918e91bacd01f20374ed993d033ac9a7a0d56ff4d9e"
+      "sha256": "b7929bbcba7fa2f3a074b202ec207ce5c79da124bff55ac21be407375564b364"
     },
     {
       "path": "claude-plugin-template/bin/guard-check",
@@ -99,7 +99,7 @@
     },
     {
       "path": "claude-plugin-template/skills/deployment-designer/SKILL.md",
-      "sha256": "59ff7996333989e3a0ce36c560f2c4f231ce733959773d9b0002d05f52606244"
+      "sha256": "dc6488a5ad707d3647e6ed8db4c541210a1588a6085f4a1096459e7870e0029f"
     },
     {
       "path": "claude-plugin-template/skills/deployment-executor/SKILL.md",
@@ -114,5 +114,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "01af8dec1e544fb221e12aab2bf44c6d02cdb936c6b9f4f97ce9f11669b5bc80"
+  "payloadHash": "4cb158ed357b10252719e48af581ccf71c81bdcec323b5e256fa683687bbfa12"
 }

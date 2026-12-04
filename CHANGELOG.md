@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.45] - 2026-12-04
+
+本机全局发布（未发布到 npm）。
+
+### Changed
+
+- 配置了提案默认环境（`proposal_default_env`）的项目，新提案默认需要部署到该环境，纯文档、纯规格类提案也一样；用户明确说「这次不部署」或指定其他环境时按用户原话，AI 自己认为不必部署不构成覆盖（决策 D16 取代 D15 中「只决定部署到哪里」一条，#28）。`openlogos change` 据此预填「部署影响」（是否需要部署：是、影响环境、带环境 id 的部署原因占位）与 `[deploy]` 段；无适用默认环境时模板逐字不变。change-writer、deployment-designer 技能与 `spec/environments.md` §13 同步。
+
+### Fixed
+
+- 英文提案的「Deployment Impact」（Deployment required / Smoke required / Deployment reason）此前不被流程派生与 change-lint 读取，现与中文同样生效；写了不部署却留着 `[deploy]` 段时由部署一致性检查报 `deployment_decision_conflict`。
+
+### Docs
+
+- `VERIFY_PROPOSAL_BUSY` 登记进 `spec/cli-json-output.md`（BUSY 时共用验收报告可能已被本次预检覆盖）；S09 场景 EX 编号改为跨两份场景文档唯一，自 EX-9.80 起取号（#29）。
+
+### 接入提示
+
+- 已配置提案默认环境的项目：升级后新建提案默认部署到该环境；已有提案不会因默认环境被改为需要部署。不希望默认部署时删除 `proposal_default_env` 即恢复逐案判断。
+- 升级前已存在的英文提案中明确填写的部署与冒烟决定自本版起生效，与是否配置默认环境无关（例如 `Smoke required: no` 的提案部署后直接进入 `deploy-done`，不再进入冒烟步骤）。
+- RunLogos 环境管理面板保存默认环境前的确认文案仍写着旧语义（「不决定提案是否需要部署」），须同期更新（配套发布条件，由 RunLogos 侧交付）。
+
 ## [0.16.44] - 2026-12-04
 
 本机全局发布（未发布到 npm）。

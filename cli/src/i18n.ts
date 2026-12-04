@@ -1396,7 +1396,43 @@ export const SUGGEST_KEYS: Record<string, string> = {
 
 // --- Long-form templates ---
 
-export function proposalTemplate(locale: Locale, slug: string, module?: string): string {
+/**
+ * default-deploy-env-and-spec-debt（§2.125.1）：有适用的提案默认环境时「部署原因」的占位说明。
+ * 带环境 id，提示不部署时改为否并写明理由；部署决定解析与脱模板判定把它视为未填写。
+ */
+export function defaultEnvReasonPlaceholder(locale: Locale, env: string): string {
+  return locale === 'zh'
+    ? `[已配置提案默认环境 ${env}：默认部署到该环境。本次不部署时把「是否需要部署」改为「否」、在此写明理由，并删除 tasks.md 的 [deploy] 段]`
+    : `[Proposal default environment ${env} is configured: deploy there by default. If this change will not deploy, set "Deployment required" to no, give the reason here, and remove the [deploy] section from tasks.md]`;
+}
+
+/** 是否为 defaultEnvReasonPlaceholder 生成的占位（任一语言、任一环境 id）。 */
+export function isDefaultEnvReasonPlaceholder(value: string | null): boolean {
+  if (value === null) return false;
+  return /^\[已配置提案默认环境 \S+：默认部署到该环境。.*\]$/.test(value)
+    || /^\[Proposal default environment \S+ is configured: deploy there by default\..*\]$/.test(value);
+}
+
+/** 按适用的提案默认环境改写「部署影响」三行；env 为空时原样返回（逐字不变）。 */
+function applyDefaultEnvDeployment(template: string, locale: Locale, env: string | null | undefined): string {
+  if (!env) return template;
+  const rows = locale === 'zh'
+    ? [['- 是否需要部署：是 / 否', '- 是否需要部署：是'],
+      ['- 部署原因：[说明为什么需要或不需要部署]', `- 部署原因：${defaultEnvReasonPlaceholder(locale, env)}`],
+      ['- 影响环境：[本地 / 测试 / 预发 / 生产 / 无]', `- 影响环境：${env}`]]
+    : [['- Deployment required: yes / no', '- Deployment required: yes'],
+      ['- Deployment reason: [Explain why deployment is or is not required]', `- Deployment reason: ${defaultEnvReasonPlaceholder(locale, env)}`],
+      ['- Affected environments: [local / test / staging / production / none]', `- Affected environments: ${env}`]];
+  let out = template;
+  for (const [from, to] of rows) out = out.replace(from, to);
+  return out;
+}
+
+export function proposalTemplate(locale: Locale, slug: string, module?: string, defaultEnv?: string | null): string {
+  return applyDefaultEnvDeployment(proposalTemplateBase(locale, slug, module), locale, defaultEnv);
+}
+
+function proposalTemplateBase(locale: Locale, slug: string, module?: string): string {
   const createdAt = new Date().toISOString().slice(0, 10);
   const meta = module ? `\n> module: ${module} | created: ${createdAt}\n` : '';
   if (locale === 'zh') {
@@ -1576,7 +1612,17 @@ scenarios: []                # each item { id: "S13", reason: "<why it is affect
 `;
 }
 
-export function tasksTemplate(locale: Locale, launched = false): string {
+export function tasksTemplate(locale: Locale, launched = false, defaultEnv?: string | null): string {
+  const base = tasksTemplateBase(locale, launched);
+  if (!defaultEnv) return base;
+  // default-deploy-env-and-spec-debt（§2.125.1）：有适用的提案默认环境时追加 [deploy] 段与一条部署任务。
+  // 只写目标环境与「按已合并部署方案」，不写死执行命令：默认环境可以未配置 deploy（此时 openlogos deploy 报 DEPLOY_NOT_CONFIGURED）
+  return locale === 'zh'
+    ? `${base}\n## [deploy] 部署任务\n- [ ] 按已合并部署方案部署到 ${defaultEnv}\n`
+    : `${base}\n## [deploy] Deployment Tasks\n- [ ] Deploy to ${defaultEnv} per the merged deployment plan\n`;
+}
+
+function tasksTemplateBase(locale: Locale, launched: boolean): string {
   if (locale === 'zh') {
     return `# 实现任务
 

@@ -1,4 +1,5 @@
 import { authorityScan } from './markdown-scan.js';
+import { isDefaultEnvReasonPlaceholder } from '../i18n.js';
 
 export const PLAN_PACKAGE_SCHEMA = 'openlogos/plan-package-evaluation@1' as const;
 export const PLAN_PACKAGE_CONTRACT_VERSION = '1';
@@ -204,20 +205,46 @@ function issue(code: PlanPackageIssueCode, path: string, message: string, fixHin
   return { code, path, message, fix_hint: fixHint, ...extra };
 }
 
+/**
+ * 「部署影响」章节的双语字段约定（单一来源）：plan 完成合同与部署决定解析（proposal-lifecycle.ts，
+ * default-deploy-env-and-spec-debt §2.125.3）共用，字段顺序即模板顺序。
+ */
+export const DEPLOYMENT_IMPACT_FIELDS = {
+  zh: {
+    required: '是否需要部署', reason: '部署原因', environments: '影响环境',
+    migration: '是否涉及数据迁移', rollback: '是否需要回滚预案', smoke: '是否需要 smoke',
+  },
+  en: {
+    required: 'Deployment required', reason: 'Deployment reason', environments: 'Affected environments',
+    migration: 'Data migration involved', rollback: 'Rollback plan required', smoke: 'Smoke required',
+  },
+} as const;
+
+/**
+ * 英文部署布尔字段的取值判据（单一来源）：`yes` / `no`（大小写不敏感），其后可接括注或分号说明。
+ * plan 完成合同与部署决定解析（proposal-lifecycle.ts）共用；不合法返回 null。
+ */
+export function parseEnglishYesNo(value: string | null | undefined): boolean | null {
+  if (!value) return null;
+  const m = /^(yes|no)(?:$|\s*[(;])/i.exec(value.trim());
+  return m ? m[1].toLowerCase() === 'yes' : null;
+}
+
 function deploymentFieldsValid(content: string, locale: 'zh' | 'en'): boolean {
-  const fields = locale === 'zh'
-    ? ['是否需要部署', '部署原因', '影响环境', '是否涉及数据迁移', '是否需要回滚预案', '是否需要 smoke']
-    : ['Deployment required', 'Deployment reason', 'Affected environments', 'Data migration involved', 'Rollback plan required', 'Smoke required'];
+  const f = DEPLOYMENT_IMPACT_FIELDS[locale];
+  const fields: string[] = [f.required, f.reason, f.environments, f.migration, f.rollback, f.smoke];
   const values = new Map<string, string[]>();
   for (const field of fields) {
     const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     values.set(field, [...content.matchAll(new RegExp(`^-\\s*${escaped}\\s*[:：]\\s*(.*)$`, 'gmi'))].map(row => row[1].trim()));
   }
   if (fields.some(field => values.get(field)?.length !== 1 || !values.get(field)?.[0])) return false;
+  // default-deploy-env-and-spec-debt（§2.125.1）：脚手架按提案默认环境写入的「部署原因」占位不是有效理由
+  if (isDefaultEnvReasonPlaceholder(values.get(f.reason)![0])) return false;
   const booleanFields = [fields[0], fields[3], fields[4], fields[5]];
   return booleanFields.every(field => locale === 'zh'
     ? /^(?:是|否)(?:$|\s*[(（；;])/.test(values.get(field)![0])
-    : /^(?:yes|no)(?:$|\s*[(;])/i.test(values.get(field)![0]));
+    : parseEnglishYesNo(values.get(field)![0]) !== null);
 }
 
 export function evaluateProposalStructure(content: string, path = 'proposal.md', locale: 'zh' | 'en' = detectPlanLocale(content)): CompletionIssue[] {
@@ -250,7 +277,7 @@ export function evaluateProposalStructure(content: string, path = 'proposal.md',
   }
   const deployment = sections.find(section => section.id === 'deployment');
   if (deployment && meaningfulSectionBody(deployment.content) && !hasPlaceholder(deployment.content) && !deploymentFieldsValid(deployment.content, locale)) {
-    issues.push(issue('proposal_deployment_fields_invalid', path, '部署影响字段缺失、重复或布尔值非法。', '按 canonical scaffold 补齐六个部署字段，布尔值使用是/否或 yes/no。', { section_id: 'deployment', line: deployment.line, expected: '六个唯一且合法的部署字段' }));
+    issues.push(issue('proposal_deployment_fields_invalid', path, '部署影响字段缺失、重复、布尔值非法，或部署原因仍是脚手架占位。', '按 canonical scaffold 补齐六个部署字段，布尔值使用是/否或 yes/no；部署原因写明实际理由。', { section_id: 'deployment', line: deployment.line, expected: '六个唯一且合法的部署字段' }));
   }
   return sortCompletionIssues(issues);
 }

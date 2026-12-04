@@ -16,7 +16,8 @@ import { classifyProposalDeltas, listEvidenceTestDeltaFiles } from './delta-clas
 // ModuleInfo 仅作类型使用，type-only 引入不构成运行时循环依赖。
 import type { ModuleInfo } from '../commands/status.js';
 import { deriveSliceVerificationState } from './test-slice-manifest.js';
-import { evaluateProposalStructure } from './plan-package-contract.js';
+import { DEPLOYMENT_IMPACT_FIELDS, PLAN_SECTION_REGISTRY, evaluateProposalStructure, parseEnglishYesNo } from './plan-package-contract.js';
+import { isDefaultEnvReasonPlaceholder } from '../i18n.js';
 import type { CompletionIssue, PlanPackageEvaluation } from './plan-package-contract.js';
 import { evaluatePlanPackage } from './plan-package.js';
 import { deriveManagedAssetsDiagnostic, readBundledAssetManifest, type ManagedAssetsDiagnostic } from './asset-manifest.js';
@@ -168,6 +169,8 @@ export function isDeploymentSectionTemplateFilled(content: string): boolean {
       return false;
     }
   }
+  // default-deploy-env-and-spec-debt（§2.125.1）：脚手架按提案默认环境写入的「部署原因」占位同样视为未填写
+  if (isDefaultEnvReasonPlaceholder(parseChineseField(section, '部署原因'))) return false;
 
   return true;
 }
@@ -906,7 +909,9 @@ export function parseProposalDeploymentDecision(content: string): Pick<
   ProposalDeploymentDecision,
   'deployment_required' | 'smoke_required' | 'deployment_reason'
 > | null {
-  const sectionResult = extractUniqueAuthoritySection(content, '部署影响');
+  const sectionResult = extractUniqueAuthoritySection(content, PLAN_SECTION_REGISTRY.deployment.zh);
+  // default-deploy-env-and-spec-debt（§2.125.3）：中文章节缺失时识别英文「Deployment Impact」；中文路径逐字不变。
+  if (sectionResult.status === 'missing') return parseEnglishDeploymentDecision(content);
   if (sectionResult.status !== 'unique' || sectionResult.content === null) return null;
   const section = sectionResult.content;
   if (hasDuplicateDeploymentFields(section)) return null;
@@ -915,6 +920,7 @@ export function parseProposalDeploymentDecision(content: string): Pick<
   const smokeRequired = parseChineseBoolean(section, '是否需要 smoke');
   const deploymentReasonValue = parseChineseField(section, '部署原因');
   const deploymentReason = deploymentReasonValue === DEPLOYMENT_FIELD_PLACEHOLDERS['部署原因']
+    || isDefaultEnvReasonPlaceholder(deploymentReasonValue)
     ? null
     : deploymentReasonValue;
 
@@ -927,6 +933,48 @@ export function parseProposalDeploymentDecision(content: string): Pick<
     smoke_required: smokeRequired,
     deployment_reason: deploymentReason,
   };
+}
+
+/** 英文模板「Deployment reason」的占位（`cli/src/i18n.ts` proposalTemplate en）。 */
+const EN_DEPLOYMENT_REASON_PLACEHOLDER = '[Explain why deployment is or is not required]';
+
+function parseEnglishFieldValues(section: string, label: string): Array<string | null> {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // 与 plan-package-contract 的英文字段约定一致：字段名大小写不敏感
+  const matches = section.matchAll(new RegExp(`^-\\s*${escaped}\\s*[:：]\\s*(.*)$`, 'gmi'));
+  return Array.from(matches, match => match[1].trim() || null);
+}
+
+function parseEnglishBoolean(section: string, label: string): boolean | null {
+  const values = parseEnglishFieldValues(section, label);
+  const value = values.length === 1 ? values[0] : null;
+  // 与 plan 完成合同共用英文布尔判据（yes / no，可接括注或分号说明）；模板占位「yes / no」与其他取值不可解析
+  return parseEnglishYesNo(value);
+}
+
+/**
+ * 英文「## Deployment Impact」的部署决定（default-deploy-env-and-spec-debt §2.125.3）：字段名与顺序取自
+ * plan-package-contract 的双语约定；章节重复、字段重复时不可解析（与中文同口径）。
+ */
+function parseEnglishDeploymentDecision(content: string): Pick<
+  ProposalDeploymentDecision,
+  'deployment_required' | 'smoke_required' | 'deployment_reason'
+> | null {
+  const sectionResult = extractUniqueAuthoritySection(content, PLAN_SECTION_REGISTRY.deployment.en);
+  if (sectionResult.status !== 'unique' || sectionResult.content === null) return null;
+  const section = sectionResult.content;
+  const f = DEPLOYMENT_IMPACT_FIELDS.en;
+  const labels = [f.required, f.reason, f.environments, f.migration, f.rollback, f.smoke];
+  if (labels.some(label => parseEnglishFieldValues(section, label).length > 1)) return null;
+
+  const deploymentRequired = parseEnglishBoolean(section, f.required);
+  const smokeRequired = parseEnglishBoolean(section, f.smoke);
+  const reasonValues = parseEnglishFieldValues(section, f.reason);
+  const reasonValue = reasonValues.length === 1 ? reasonValues[0] : null;
+  const deploymentReason = reasonValue === EN_DEPLOYMENT_REASON_PLACEHOLDER || isDefaultEnvReasonPlaceholder(reasonValue)
+    ? null : reasonValue;
+  if (deploymentRequired === null && smokeRequired === null && deploymentReason === null) return null;
+  return { deployment_required: deploymentRequired, smoke_required: smokeRequired, deployment_reason: deploymentReason };
 }
 
 function getTaskSectionSummary(

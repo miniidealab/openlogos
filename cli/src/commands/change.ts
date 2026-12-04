@@ -5,6 +5,8 @@ import { parse as parseYaml } from 'yaml';
 import { readLocale, t, proposalTemplate, tasksTemplate } from '../i18n.js';
 import { listProjectModuleIds, withRecoveredReadLocks } from '../lib/baseline-seed-txn.js';
 import { runGuardBoundary } from '../lib/guard-boundary.js';
+import { loadEnvironmentRegistry } from '../lib/environments.js';
+import { isModuleScopeEnabled, resolveModuleEnvironments } from '../lib/module-env-scope.js';
 
 interface ModuleEntry {
   id: string;
@@ -57,6 +59,24 @@ function resolveModule(root: string, moduleArg: string | undefined, locale: stri
     console.error(`  openlogos change ${slug} --module ${m.id}`);
   }
   process.exit(1);
+}
+
+/**
+ * 提案模块适用的提案默认环境（default-deploy-env-and-spec-debt §2.125.1，spec/environments.md §13、§14）：
+ * 登记表存在且无 error、配置了 proposal_default_env；按模块区分启用时该环境须属于提案模块。
+ * 任一不满足（含读取异常）返回 null——脚手架逐字不变，change 不因登记表问题失败。
+ */
+export function applicableProposalDefaultEnv(root: string, moduleId: string): string | null {
+  try {
+    const registry = loadEnvironmentRegistry(root);
+    if (registry.state !== 'loaded' || registry.errors.length > 0 || !registry.proposalDefaultEnv) return null;
+    const envId = registry.proposalDefaultEnv;
+    if (!isModuleScopeEnabled(root)) return envId;
+    const map = resolveModuleEnvironments(root, registry.environments);
+    return map.decls.get(moduleId)?.environments.includes(envId) ? envId : null;
+  } catch {
+    return null;
+  }
 }
 
 export function change(slug?: string, moduleArg?: string) {
@@ -145,11 +165,13 @@ export function change(slug?: string, moduleArg?: string) {
       mkdirSync(join(changePath, dir), { recursive: true });
     }
 
-    writeFileSync(join(changePath, 'proposal.md'), proposalTemplate(locale, slug, moduleId));
+    // default-deploy-env-and-spec-debt（§2.125.1）：适用的提案默认环境 → 预填「部署影响」与 [deploy] 段
+    const defaultEnv = applicableProposalDefaultEnv(root, moduleId);
+    writeFileSync(join(changePath, 'proposal.md'), proposalTemplate(locale, slug, moduleId, defaultEnv));
     console.log(`  ✓ logos/changes/${slug}/proposal.md`);
 
     const launched = allModules.find(module => module.id === moduleId)?.lifecycle === 'launched';
-    writeFileSync(join(changePath, 'tasks.md'), tasksTemplate(locale, launched));
+    writeFileSync(join(changePath, 'tasks.md'), tasksTemplate(locale, launched, defaultEnv));
     console.log(`  ✓ logos/changes/${slug}/tasks.md`);
 
     console.log(`  ✓ logos/changes/${slug}/deltas/`);
