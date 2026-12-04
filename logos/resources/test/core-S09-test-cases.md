@@ -1892,7 +1892,7 @@ AC-GUARD-RT-08（进入本机全局安装态）由安装态 smoke 覆盖：`core
 | UT-S09-538 | 关闭保留档位，之后不带参数的开启写回完整档（layered-two-tier-scope 修改） | 夹具 LP，`verify.layered` 为 `{"enabled":true,"tier":"lite","proposal_only":true}` | ① `layered disable`，读取配置；② `layered status`；③ `layered enable`，读取配置 | ① `enabled=false`、`changed=true`，输出 `tier="lite"`、`proposal_only=false`；配置为 `{"enabled":false,"tier":"lite","proposal_only":true}`（`disable` 不动其他键）；② `config.enabled=false`、`config.tier="lite"`、`config.proposal_only=false`，`warnings` 含 `layered_proposal_only_ignored`；③ 配置为 `{"enabled":true,"tier":"full"}` |
 | UT-S09-539 | 开启前自检：主链路两项在两个档位下都是阻塞项（layered-two-tier-scope 修改） | 夹具 LP，没有 `verify.layered`；分两臂：甲——`verify.layered.main_path_max` 为 `1`、主链路小节列出两条用例；乙——主链路小节另列出未定义的 `UT-S01-99` | 每臂依次执行：① `layered enable --lite`；② `layered status`；③ `layered enable`；另取同一问题的项目，配置设为 `{"enabled":false,"tier":"lite","proposal_only":true}` 后执行 ④ `layered status` | ①③ 退出码 1，`error.code="LAYERED_NOT_READY"`，`details.blockers` 含主链路问题项（甲为一项 `main_path_over_limit`，乙为一项 `main_path_invalid` 并带 `file`、`line`、`problem`），`severity` 为 `blocker`，配置文件字节不变；② `readiness.ready=false`，同一项为 `blocker`；④ `readiness.ready=false`，该项为 `blocker`（残留的 `proposal_only` 不使它降为提示） |
 | UT-S09-540 | 生成指令含简易档一段，三种生命周期视图、中英文都有（layered-two-tier-scope 修改） | 一次性目录中分别建立 initial、launched、mixed 三种项目，`locale` 分别为 `zh` 与 `en` | 执行 `openlogos sync`，读取 AGENTS.md 与 CLAUDE.md | 六种组合的两份文件都逐字含 `spec/agents-md.md`「分层验收开关的生成指令：简易档（layered-lite-tier）」规定的对应语言一段；该段紧跟既有的分层验收开关一段（之间只有一个空行），位于「openlogos CLI 规则」一节末尾；每份文件中恰好出现一次；段内含 `openlogos layered enable --lite`、`plan.eligible_test_ids` 与 `openlogos verify --release`，不含 `--proposal-only` |
-| UT-S09-541 | 既有段落与其余文字不变，重复 sync 零变化 | UT-S09-540 的 launched、`zh` 项目；另取由 0.16.36 生成的同一项目的 AGENTS.md 作为基准 | ① 比较新生成结果与基准；② 再执行一次 `openlogos sync`，比较文件字节 | ① 差异恰为新增的简易档一段及其前的一个空行；既有的分层验收开关一段逐字不变；② 两份文件字节不变 |
+| UT-S09-541 | 既有段落与其余文字不变，重复 sync 零变化（flow-marker-timestamps 修改） | UT-S09-540 的 launched、`zh` 项目；另取由 0.16.36 生成的同一项目的 AGENTS.md 作为基准 | ① 比较新生成结果与基准；② 再执行一次 `openlogos sync`，比较文件字节 | ① 去掉 0.16.43（merged-target-protection）在「行为约束」新增的「合并之后改规格」一条后，差异恰为新增的简易档一段及其前的一个空行；既有的分层验收开关一段逐字不变；0.16.36 基准文件（`test/golden/s09-instructions-0.16.36-launched-zh.*`）不改；② 两份文件字节不变 |
 
 ### 覆盖度校验
 
@@ -2036,3 +2036,39 @@ AC-GUARD-RT-08（进入本机全局安装态）由安装态 smoke 覆盖：`core
 
 - 全部用例自动执行，不带 `[manual]` 标记，不限平台；写 OpenLogos reporter，测试名含对应 ID，`scenario_id="S09"`。
 - 「测试接缝」指由测试注入、在制作补丁之后或写入某个目标之后执行的回调，只在测试中可用，不进入 CLI 参数。
+
+## S09 合并写入开始时间测试（flow-marker-timestamps）
+
+> 覆盖场景 `core-S09-change-lifecycle.md`「S09 合并写入开始时间（flow-marker-timestamps）」Step 1～8、EX-9.77～EX-9.79；功能规格 §2.124.3、§2.69.2；`spec/cli-json-output.md`「SPEC_MERGED 结构（结构化事实源）」；需求 AC-SPEC-MERGED-START-01～03。
+>
+> **夹具 SM**：一次性 git 项目，单模块 core launched，已有合并过的测试规格；活跃提案分两种：甲——`[delta]` 规划并产出一份修改 `logos/resources/test/core-S01-test-cases.md` 的 delta；乙——没有 `[delta]`、只有空 `## [code]` 的纯代码提案。以**默认环境**（不设置 `NODE_ENV=test` 与 `OPENLOGOS_INTERNAL_LEGACY_MERGE_APPLY`）执行本仓构建后的 `cli/dist/index.js`，命令带 `--format json`。调用前记录时刻 t0。
+
+### 单元测试
+
+| ID | 描述 | 来源 | 前置条件 | 输入/操作 | 预期输出 |
+|----|------|------|---------|------|---------|
+| UT-S09-568 | 首次合并写入开始时间：有 delta 与无 delta | Step 1～7、AC-SPEC-MERGED-START-01 | 夹具 SM 甲、乙各一份；外层环境设 `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE` 指向另一个一次性仓库（含未提交改动） | `openlogos merge <slug>`，读取 `SPEC_MERGED` | 两份都退出码 0、`result: "merged"`；`SPEC_MERGED` 的 `type=="merge_complete"`，`started_at` 与 `completed_at` 都为带时区的 ISO 8601，t0 ≤ `started_at` ≤ `completed_at`；`test_change_set` 与 `merge_baseline` 照常存在（乙的 `merge_baseline.targets` 为 `[]`）；夹具的 git 与 CLI 子进程清除 Git 定位变量，外层仓库的 HEAD 与索引字节不变 |
+| UT-S09-569 | 已合并后的再次调用不改写开始时间 | EX-9.79、AC-SPEC-MERGED-START-02 | 夹具 SM 甲经 UT-S09-568 合并，记录 `started_at`、`completed_at` 与文件字节；另取一份把 `SPEC_MERGED` 中 `started_at` 删除后的同一夹具 | ① delta 不变再次 merge；② 修改 delta 后 merge（增量修正）；③ 直接改 `core-S01-test-cases.md` 后 `merge --restore-drift`；④ 在删除 `started_at` 的夹具上修改 delta 后 merge | ① `already-merged`，`SPEC_MERGED` 字节不变；②③ `amended` / `drift-restored`，`started_at` 与 `completed_at` 都等于首次合并的值；④ `amended`，`SPEC_MERGED` 仍没有 `started_at` |
+| UT-S09-570 | 准入拒绝后重跑取成功那次的开始时刻 | EX-9.77、AC-SPEC-MERGED-START-03 ① | 夹具 SM 甲，把 delta 改为缺段标记的非法 `.md` | ① merge；② 修正 delta 后记录时刻 t2，再 merge | ① 退出码非零，不存在 `SPEC_MERGED`；② `merged`，t2 ≤ `started_at` ≤ `completed_at` |
+| UT-S09-571 | 记录已落盘后命令非零退出：重跑不改写 | EX-9.78、AC-SPEC-MERGED-START-03 ② | 夹具 SM 甲；以测试注入使直接合并在事务提交、`SPEC_MERGED` 落盘之后的清理阶段抛错（只在测试中可用） | ① merge；② 记录 `SPEC_MERGED` 字节后去掉注入，以相同 delta 再次 merge | ① 退出码非零，`SPEC_MERGED` 存在且含 `started_at`（不早于 t0）；② `already-merged`，`SPEC_MERGED` 字节与 ① 之后相同 |
+| UT-S09-572 | 开始时间取自命令入口、完成时间另行采样 | §2.124.3、AC-SPEC-MERGED-START-01 | 夹具 SM 甲、乙各一份；以测试注入的时钟（只在测试中可用）驱动 merge 命令入口到直接合并的路径：命令入口取时钟返回 A=`2026-12-04T00:00:00.000Z`，此后时钟推进到 B=`2026-12-04T00:00:05.000Z` 再进入记录准备 | 执行 merge，读取 `SPEC_MERGED` | 两份都 `started_at=="2026-12-04T00:00:00.000Z"`、`completed_at=="2026-12-04T00:00:05.000Z"`；把记录准备阶段的同一时刻同时写入两个字段的实现在此判失败；另以时钟返回 A、A：成功且两字段都为 A；以时钟返回 B、A（完成早于开始）：退出码非零、错误码 `MERGE_CLOCK_REGRESSED`，不存在 `SPEC_MERGED`、规格字节不变，去掉注入后重跑为 `merged` |
+
+### 场景测试
+
+| ID | 描述 | 来源 | 前置条件 | 输入/操作 | 预期输出 |
+|----|------|------|---------|------|---------|
+| ST-S09-225 | 端到端：批准、合并到修正，三个时间的先后 | Step 1～8、AC-PLAN-APPROVED-AT-01、AC-SPEC-MERGED-START-01～02 | 夹具 SM 甲在 `ready-to-delta`（delta 尚未产出、没有 `PLAN_APPROVED`） | ① `openlogos next --auto`；② 产出 delta 并勾选；③ `openlogos merge <slug>`；④ 修改 delta 后再次 merge | ① 写入带 `approved_at` 的 `PLAN_APPROVED`；③ `SPEC_MERGED` 满足 `approved_at` ≤ `started_at` ≤ `completed_at`；④ `amended`，`PLAN_APPROVED` 字节不变，`started_at` 与 `completed_at` 不变 |
+
+### 覆盖度校验
+
+| 来源 | 覆盖用例 |
+|---|---|
+| AC-SPEC-MERGED-START-01 | UT-S09-568、UT-S09-572、ST-S09-225 |
+| AC-SPEC-MERGED-START-02 | UT-S09-569、ST-S09-225 |
+| AC-SPEC-MERGED-START-03 | UT-S09-570、UT-S09-571 |
+| EX-9.77～EX-9.79 | UT-S09-570、UT-S09-571、UT-S09-569 |
+
+### 自动化与证据要求
+
+- 全部用例自动执行，不带 `[manual]` 标记，不限平台；写 OpenLogos reporter，测试名含对应 ID，`scenario_id="S09"`。
+- UT-S09-571 的故障注入与 UT-S09-572 的时钟注入只在测试中可用，不进入 CLI 参数；其余用例在默认环境执行，不设置内部测试开关。
