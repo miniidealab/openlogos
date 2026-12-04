@@ -1401,6 +1401,7 @@ AC-LAYERED-CMD-15、16 由 `core-S09-test-cases.md`（UT-S09-507～517）覆盖�
 - 命令不经 guard：除 ST-S13-73 直接调用项目内的 guard 入口外，用例直接执行 CLI，受限命令的判定由 S09 的用例覆盖。
 - 一次性目录在用例结束时删除；用例不读写本仓的配置文件、验收历史、结果文件与活跃提案。
 - 每条用例经 OpenLogos reporter 写入 `logos/resources/verify/test-results.jsonl`。
+- EX 编号说明（default-deploy-env-and-spec-debt，功能规格 §2.125.5）：本节（含章节导语）引用的 EX-9.x 均指 `core-S09-change-management.md`「S09 分层验收开关命令受限（layered-status-enable）」；S09 的 EX 编号在两份场景文档中曾各取一组，引用时以此为准。（ST-S13-73 的 EX-9.45 为「全局 CLI 已升级，项目内的 guard 还是旧版本」）
 
 ## S13 共享路径的覆盖声明测试（shared-path-declared-coverage）
 

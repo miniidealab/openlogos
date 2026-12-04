@@ -601,9 +601,14 @@ deployment, release, external_commitment, acceptance
 
 #### 部署决定与提案默认部署环境（proposal-default-environment）
 
-登记表 `logos/environments.yaml` 顶层的 `proposal_default_env` 是用户事先做出的部署目标决定（D15）。proposal 需要部署时按以下步骤形成 deployment 决定：
+登记表 `logos/environments.yaml` 顶层的 `proposal_default_env` 是用户事先做出的决定：新提案默认需要部署到该环境（D16，default-deploy-env-and-spec-debt 起取代 D15 中「只决定部署到哪里」一条）。按以下步骤形成部署决定：
 
-1. **先判断是否需要部署**：按变更内容判断，默认值不参与。纯文档、纯规格类变更仍判为无需部署。
+1. **先判断是否需要部署**（各模式含 `--auto` 相同，按顺序取第一个成立的）：
+   - 用户在本次需求中明确说「这次不部署」：不部署，`source: user`，把用户给出的理由写进「部署原因」；最终 proposal「是否需要部署」为否，并移除 `tasks.md` 中 `openlogos change` 预填的 `[deploy]` 段（残留会被一致性门判为冲突）。
+   - 用户在本次需求中明确指定了另一个目标环境：需要部署到该环境，`source: user`；同步改写「影响环境」、「部署原因」与 `tasks.md` 中 `openlogos change` 预填的 `[deploy]` 任务的目标环境，不得留下指向默认环境的待执行部署任务（部署一致性检查不比较目标环境，漏改不会被拦下），并按第 4 步对选定环境逐项核对部署依据。
+   - 第 2 步读到适用的 `proposal_default_env`（按模块区分启用时其环境属于提案模块，见第 3 步）：默认需要部署，纯文档、纯规格类提案也不例外。你自己认为本次只改文档、不必部署**不构成覆盖**：不得据此判为不部署，也不要把它作为待用户确认的问题放进 unresolved。
+   - 没有适用的默认环境（未配置、无登记表、登记表非法、默认环境不属于提案模块）：按变更内容判断，纯文档、纯规格类变更仍判为无需部署。
+   - 例：「显式不部署 + 自动模式」——用户说「这次不部署，只补规格」并以 `--auto` 运行 → 按用户原话不部署；「无覆盖指令 + 自动模式」——用户没提部署、以 `--auto` 运行、配置了默认环境 → 部署到默认环境。
 2. **读结构化事实**（只读、不要求活跃提案、不进入部署前置检查）：先执行 `openlogos env list --format json` 取得 `proposal_default_env`；目标环境确定后再执行 `openlogos env show <id> --format json`，取 `environment.deploy`（该环境配置了 `deploy` 时出现，即登记表实际引用：`mode`、`script`、`provider`、`workflow`、`trigger_script`、`status_script`、`plan_section` 等）、`current_ref`，以及配置了门禁时的 `promote_from`、`require_approval`。只用这些 JSON 字段，不解析登记表原文；`environment.deploy` 不存在即该环境未配置 `deploy`。
 3. **目标环境**（按顺序取第一个成立的）：
    - 用户在本次需求中明确说了目标环境，或明确说「这次不部署」：按用户原话，`source: user`；
