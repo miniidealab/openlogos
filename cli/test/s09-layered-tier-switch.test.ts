@@ -291,6 +291,16 @@ const MERGED_RULE_LINE: Record<Locale, RegExp> = {
   zh: /\n- (?:\*\*)?合并之后改规格(?:\*\*)?：[^\n]*/g,
   en: /\n- (?:\*\*)?Changing specs after merge(?:\*\*)?:[^\n]*/g,
 };
+/**
+ * bundle-assets-and-decision-sync（§2.127.2）：变更流程第 5 步补充了「按规格提交清单强制入库」的说明。
+ * 与 0.16.36 基准比较前还原为旧措辞；新措辞恰好出现一次，不在场时让比较失败。
+ */
+const STEP5_ADDITION_ZH = '：按 `openlogos merge` 给出的规格提交清单强制入库（`git add -f -- <清单>`，被 `.gitignore` 排除的新规格也要入库），不执行无路径参数的 `git add -u` / `git add .`';
+function withOldStep5(text: string, where: string): string {
+  expect(text.split(STEP5_ADDITION_ZH).length - 1, `${where} 第 5 步恰含一次规格提交清单说明`).toBe(1);
+  return text.replace(STEP5_ADDITION_ZH, '');
+}
+
 /** 去掉恰好一条「合并之后改规格」规则行（连同其前的换行）；不在场或重复时让比较失败而不是静默通过。 */
 function withoutMergedRule(text: string, locale: Locale, where: string): string {
   const hits = text.match(MERGED_RULE_LINE[locale]) ?? [];
@@ -369,7 +379,7 @@ describe('S09 分层验收开关的档位参数 — 生成指令', () => {
       expect(golden, file).toContain(basePara('zh'));
       expect(golden, file).not.toContain('--lite');
       expect(golden.match(MERGED_RULE_LINE.zh), `${file} 基准不含新规则`).toBeNull();
-      expect(withoutMergedRule(once[file], 'zh', file).replace(`\n\n${lite}`, ''), file).toBe(golden);
+      expect(withOldStep5(withoutMergedRule(once[file], 'zh', file), file).replace(`\n\n${lite}`, ''), file).toBe(golden);
       expect(once[file], file).toContain(basePara('zh'));
     }
     // ② 重复 sync 零变化

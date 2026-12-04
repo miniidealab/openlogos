@@ -1,6 +1,6 @@
 {
   "schema": "openlogos/asset-manifest@1",
-  "version": "0.16.46",
+  "version": "0.16.47",
   "planContractVersion": "1.4.0",
   "skills": [
     {
@@ -71,7 +71,7 @@
   "plugins": [
     {
       "path": "claude-plugin-template/.claude-plugin/plugin.json",
-      "sha256": "8f93ee6004613c34567f92c8c4a3365a07570189a09062208e72d389483d29fd"
+      "sha256": "bda05df16e3b114734f71677fedf0a00a7e60a46a06134c2e973f1fa5c48e4a0"
     },
     {
       "path": "claude-plugin-template/bin/guard-check",
@@ -87,7 +87,7 @@
     },
     {
       "path": "claude-plugin-template/skills/change-writer/SKILL.md",
-      "sha256": "e03f933ba26aec7eed20e04178f6ff275e7cd45961e2c3e6f2e531add2af1534"
+      "sha256": "4f01db2653d772767714a2f3b73c91f4358e38690b9adcfcce8c0955396db306"
     },
     {
       "path": "claude-plugin-template/skills/architecture-designer/SKILL.md",
@@ -95,7 +95,7 @@
     },
     {
       "path": "claude-plugin-template/skills/scenario-architect/SKILL.md",
-      "sha256": "69003530de66542aa734c1f9fdd8d443633b7ce9c5e6cae69e4735e3adde3366"
+      "sha256": "1cc36bf1340ff8144487902c933d159fcab95c4fa2b21323b66bbc558b16cc8a"
     },
     {
       "path": "claude-plugin-template/skills/deployment-designer/SKILL.md",
@@ -107,12 +107,12 @@
     },
     {
       "path": "claude-plugin-template/skills/test-writer/SKILL.md",
-      "sha256": "004b1bed885b888dae9611dbca2f680f57eca4fa16d58c80656cb3d5e0bea284"
+      "sha256": "530d3a28ab3736175fd7ab536d5082ca627bc287a5b268bf7930b46ea5975aa1"
     },
     {
       "path": "claude-plugin-template/skills/code-reviewer/SKILL.md",
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "742878cc5a5cfa82a2095934b27a5d87bc5b623816e1bac9e8ba33283740be01"
+  "payloadHash": "24e8f620b7a4bb2c6584098f4a7b44fead7387c49cd172e23e144847d03ef010"
 }

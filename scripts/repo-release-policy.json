@@ -2,10 +2,11 @@
   "$comment": "本仓 prod 发布门禁与共享路径清单的可共享声明（release-gate-and-shared-coverage 决策 C02、C03）。根目录 logos/ 按 .gitignore 只留本机、不入库；由 scripts/release-gate.mjs apply 把这里的声明应用到本机 logos/environments.yaml 与 logos/logos.config.json（缺失补齐、冲突报错不改写、从不削弱门禁）。修改本文件须经提案。",
   "release_platform": "darwin-arm64",
   "verify": {
-    "$comment": "本仓发布级验收使用的测试入口（code-r1 F2）：本机配置缺少任何测试命令时由 apply 补齐，已有测试命令时不改写。",
+    "$comment": "本仓验收使用的测试入口（code-r1 F2；bundle-assets-and-decision-sync：经 test-with-assets-check.mjs 以资产校验模式运行测试，各 shell 都能执行）：本机配置缺少任何测试命令时由 apply 补齐；恰为旧默认值 legacy_pre_run_command 时迁移为本入口；其他自定义命令不改写。",
     "result_path": "logos/resources/verify/test-results.jsonl",
-    "pre_run_command": "cd cli && npm test"
+    "pre_run_command": "cd cli && node scripts/test-with-assets-check.mjs"
   },
+  "legacy_pre_run_command": "cd cli && npm test",
   "website_branch": "master",
   "prod": {
     "id": "prod",

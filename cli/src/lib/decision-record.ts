@@ -125,7 +125,15 @@ function extractDeltaBody(deltaContent: string): string {
  */
 function persistDecisionCounter(root: string, nextId: number): void {
   const yamlPath = join(root, 'logos', 'logos-project.yaml');
-  const lines = readFileSync(yamlPath, 'utf-8').split(/\r?\n/);
+  writeFileSync(yamlPath, withDecisionCounter(readFileSync(yamlPath, 'utf-8'), nextId));
+}
+
+/**
+ * `persistDecisionCounter` 的纯文本形态（bundle-assets-and-decision-sync：合并准备阶段把计数器与资源索引
+ * 合成同一份 YAML 字节随 SPEC_MERGED 同批落盘，功能规格 §2.127.3）。规则与原地持久化完全相同。
+ */
+export function withDecisionCounter(text: string, nextId: number): string {
+  const lines = text.split(/\r?\n/);
   const dcIdx = lines.findIndex(l => /^decision_counter:\s*$/.test(l));
   if (dcIdx >= 0) {
     let updated = false;
@@ -134,8 +142,7 @@ function persistDecisionCounter(root: string, nextId: number): void {
       if (/^\s+next_id:/.test(lines[i])) { lines[i] = lines[i].replace(/next_id:\s*\d+/, `next_id: ${nextId}`); updated = true; break; }
     }
     if (!updated) lines.splice(dcIdx + 1, 0, `  next_id: ${nextId}`); // 块存在但缺字段 → 插入
-    writeFileSync(yamlPath, lines.join('\n'));
-    return;
+    return lines.join('\n');
   }
   const block = ['decision_counter:', `  next_id: ${nextId}`];
   // 锚必须容忍 `resource_index` 的三种既有形态（空 block / `[]` flow sequence / 已有条目）——
@@ -144,7 +151,7 @@ function persistDecisionCounter(root: string, nextId: number): void {
   const insertBefore = lines.findIndex(l => /^resource_index:/.test(l) || /^conventions:/.test(l));
   if (insertBefore >= 0) lines.splice(insertBefore, 0, ...block);
   else { while (lines.length && lines[lines.length - 1] === '') lines.pop(); lines.push(...block, ''); }
-  writeFileSync(yamlPath, lines.join('\n'));
+  return lines.join('\n');
 }
 
 export interface DecisionApplyResult {

@@ -105,6 +105,7 @@ export async function planApply(root, policy = loadPolicy(root)) {
   const YAML = loadYaml(root);
   const conflicts = [];
   const writes = [];
+  const hints = [];
   const prod = policy.prod;
   const entry = { id: prod.id, name: prod.name, tier: prod.tier, deploy: prod.deploy, require_release_pass: prod.require_release_pass };
 
@@ -166,6 +167,18 @@ export async function planApply(root, policy = loadPolicy(root)) {
         if (verify.result_path === undefined) verify.result_path = testCommand.result_path;
         verify.pre_run_command = testCommand.pre_run_command;
         notes.push('补齐本仓测试入口 verify.pre_run_command');
+      } else {
+        // bundle-assets-and-decision-sync（§2.127.4）：恰为旧默认测试入口时迁移为显式资产校验入口；
+        // 其他自定义命令不改写，只提示手工加入资产校验模式
+        const currentCommand = cfg.verify?.pre_run_command;
+        if (typeof currentCommand === 'string' && policy.legacy_pre_run_command && currentCommand === policy.legacy_pre_run_command
+          && currentCommand !== testCommand.pre_run_command) {
+          cfg.verify.pre_run_command = testCommand.pre_run_command;
+          notes.push('把本仓旧测试入口迁移为显式资产校验入口');
+        } else if (typeof currentCommand === 'string' && currentCommand !== testCommand.pre_run_command
+          && !currentCommand.includes('test-with-assets-check') && !currentCommand.includes('OPENLOGOS_BUNDLED_ASSETS_MODE')) {
+          hints.push(`${CONFIG_REL} 的 verify.pre_run_command 为自定义命令，apply 不改写；请手工加入 OPENLOGOS_BUNDLED_ASSETS_MODE=check（或改用 ${testCommand.pre_run_command}），使验收只校验随包资产、不改写`);
+        }
       }
       let note = null;
       if (current === undefined) note = '补齐 verify.layered.shared_paths';
@@ -185,14 +198,17 @@ export async function planApply(root, policy = loadPolicy(root)) {
       }
     }
   }
-  return { conflicts, writes };
+  return { conflicts, writes, hints };
 }
 
 export async function apply(root) {
-  const { conflicts, writes } = await planApply(root);
+  const { conflicts, writes, hints } = await planApply(root);
   if (conflicts.length > 0) fail(`本机配置与声明冲突，未写入任何文件：\n  - ${conflicts.join('\n  - ')}`);
   for (const w of writes) writeFileSync(join(root, w.rel), w.content);
-  return writes.map(w => `${w.rel}：${w.note}`);
+  const lines = writes.map(w => `${w.rel}：${w.note}`);
+  // 提示项不计入写入，经 lines.hints 交给调用方输出
+  lines.hints = hints;
+  return lines;
 }
 
 /* ─────────────────────────── preflight ─────────────────────────── */
@@ -335,6 +351,7 @@ if (invokedAsEntry()) {
     if (sub === 'apply') {
       const lines = await apply(root);
       out = lines.length > 0 ? `已应用声明：\n  - ${lines.join('\n  - ')}` : '本机配置已与声明一致，未写入任何文件';
+      if (lines.hints?.length > 0) out += `\n  提示：\n  - ${lines.hints.join('\n  - ')}`;
     } else if (sub === 'preflight') out = await preflight(root);
     else if (sub === 'tag') out = tag(root, opts);
     else if (sub === 'check-tag') out = await checkTag(root, opts);

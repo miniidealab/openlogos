@@ -25,9 +25,10 @@ import { firstLineOf } from './whole-file-marker.js';
 import { SPEC_MERGED_MARKER } from './proposal-markers.js';
 import { buildTestChangeSet, forwardMergeTestChangeSets, type TestChangeSetV1 } from './test-change-set.js';
 import {
-  captureBaselineTarget, collectPrototypeIdentities, computeDeltaDigest, MERGE_BASELINE_SCHEMA, type MergeBaselineTarget,
+  captureBaselineTarget, collectPrototypeIdentities, computeDeltaDigest, MERGE_BASELINE_SCHEMA, sha256Hex, type MergeBaselineTarget,
 } from './merge-baseline.js';
 import { compareStrictTimestamps, parseStrictTimestampParts } from './timestamp.js';
+import { alignDecisionCounterText, buildCommitRecord, diskDigest, PROJECT_YAML_REL, type CommitRecord } from './merge-commit-paths.js';
 
 export type MergeDirectErrorCode =
   | 'MERGE_NO_ACTIVE_CHANGE'
@@ -153,6 +154,8 @@ export interface MergeDirectResult {
   test_change_set: TestChangeSetV1;
   /** 本次所用 delta 的摘要（§2.69.4.1）。 */
   delta_digest: string;
+  /** 规格提交清单（bundle-assets-and-decision-sync，§2.127.2）：本次实际落盘的目标、实际变化的项目元数据与已落盘原型。 */
+  commit_paths: string[];
 }
 
 export interface PlannedTarget {
@@ -219,25 +222,39 @@ export function planDirectTargets(root: string, proposalDir: string): PlannedTar
   return [...byTarget.values()].sort((a, b) => a.targetPath < b.targetPath ? -1 : a.targetPath > b.targetPath ? 1 : 0);
 }
 
-/** CREATE 目标须登记进 resource_index；无 CREATE 时返回 null（不触碰 metadata）。 */
-export function metadataBytes(root: string, slug: string, targets: PlannedTarget[]): Buffer | null {
-  const created = targets.filter(t => t.mode === 'CREATE');
-  if (created.length === 0) return null;
+/**
+ * 项目元数据 `logos/logos-project.yaml` 的新字节：CREATE 目标登记进 resource_index；决策计数器对齐到
+ * 「已落盘 + 本次写出」的最大 DXX + 1（只升不降，bundle-assets-and-decision-sync，§2.127.3）。
+ * 两者合成同一份字节随 SPEC_MERGED 同批落盘；都不需要变化时返回 null（不触碰 metadata）。
+ * `writtenTargets` 为本次写出的目标路径（默认取 `targets`）。
+ */
+export function metadataBytes(
+  root: string, slug: string, targets: PlannedTarget[], writtenTargets: string[] = targets.map(t => t.targetPath),
+): Buffer | null {
   const path = join(root, 'logos', 'logos-project.yaml');
-  const doc = parseDocument(readFileSync(path, 'utf8'), { uniqueKeys: true, strict: true });
-  const data = doc.toJS() as Record<string, unknown>;
-  const index = Array.isArray(data.resource_index) ? data.resource_index as Array<Record<string, unknown>> : [];
-  let changed = false;
-  for (const target of created) {
-    if (!index.some(item => item.path === target.targetPath)) {
-      index.push({ path: target.targetPath, desc: `${slug} 创建的 ${target.category} 基线` });
-      changed = true;
+  if (!existsSync(path)) return null;
+  const original = readFileSync(path, 'utf8');
+  let text = original;
+  const created = targets.filter(t => t.mode === 'CREATE');
+  if (created.length > 0) {
+    const doc = parseDocument(original, { uniqueKeys: true, strict: true });
+    const data = doc.toJS() as Record<string, unknown>;
+    const index = Array.isArray(data.resource_index) ? data.resource_index as Array<Record<string, unknown>> : [];
+    let changed = false;
+    for (const target of created) {
+      if (!index.some(item => item.path === target.targetPath)) {
+        index.push({ path: target.targetPath, desc: `${slug} 创建的 ${target.category} 基线` });
+        changed = true;
+      }
+    }
+    if (changed) {
+      data.resource_index = index;
+      doc.contents = doc.createNode(data) as never;
+      text = doc.toString({ lineWidth: 0 });
     }
   }
-  if (!changed) return null;
-  data.resource_index = index;
-  doc.contents = doc.createNode(data) as never;
-  return Buffer.from(doc.toString({ lineWidth: 0 }), 'utf8');
+  text = alignDecisionCounterText(text, root, writtenTargets);
+  return text === original ? null : Buffer.from(text, 'utf8');
 }
 
 interface DirectMergePreparation {
@@ -246,6 +263,14 @@ interface DirectMergePreparation {
   markerPath: string;
   testChangeSet: TestChangeSetV1;
   deltaDigest: string;
+  /** SPEC_MERGED 的记录对象（落盘原型后据此重渲染，§2.127.2）。 */
+  markerRecord: Record<string, unknown>;
+  /** 规格提交清单的「路径 → 本次落盘字节摘要」。 */
+  commitDigests: Map<string, string>;
+}
+
+function renderMarker(record: Record<string, unknown>): Buffer {
+  return Buffer.from(`${JSON.stringify(record, null, 2)}\n`, 'utf8');
 }
 
 export function isTestTarget(target: { category: string; targetPath: string }): boolean {
@@ -439,7 +464,12 @@ function prepareDirectMerge(root: string, proposalDir: string, slug: string, sta
   // flow-marker-timestamps：completed_at 与命令入口的 started_at 是两次独立采样；逆序（校时回拨）不得落盘
   const completedAt = mergeClockNow();
   if (startedAt) assertClockOrder(startedAt, completedAt);
-  const markerBytes = Buffer.from(`${JSON.stringify({
+  // 规格提交清单（§2.127.2）：合并目标复用基线 after_sha256，项目元数据按本次落盘字节计算；原型在阶段钩子落盘后补入
+  const commitDigests = new Map<string, string>();
+  for (const t of baselineTargets) commitDigests.set(t.path, t.after_sha256);
+  if (metadata) commitDigests.set(PROJECT_YAML_REL, sha256Hex(metadata));
+  const commit: CommitRecord = buildCommitRecord(commitDigests);
+  const markerRecord: Record<string, unknown> = {
     type: 'merge_complete',
     // flow-marker-timestamps：命令入口的开始时刻；与 completed_at 是两次独立采样，旧调用方不传时不写
     ...(startedAt ? { started_at: startedAt } : {}),
@@ -449,10 +479,12 @@ function prepareDirectMerge(root: string, proposalDir: string, slug: string, sta
       schema: MERGE_BASELINE_SCHEMA, delta_digest: deltaDigest, targets: baselineTargets,
       prototypes: collectPrototypeIdentities(proposalDir),
     },
+    commit_paths: commit.commit_paths,
+    commit_digests: commit.commit_digests,
     amendments: [],
-  }, null, 2)}\n`, 'utf8');
-  inputs.push({ kind: 'prepared', targetPath: markerPath, mode: 'CREATE', bytes: markerBytes });
-  return { targets, inputs, markerPath, testChangeSet, deltaDigest };
+  };
+  inputs.push({ kind: 'prepared', targetPath: markerPath, mode: 'CREATE', bytes: renderMarker(markerRecord) });
+  return { targets, inputs, markerPath, testChangeSet, deltaDigest, markerRecord, commitDigests };
 }
 
 /**
@@ -478,6 +510,11 @@ export interface MergeDirectHooks {
   afterPrepare?(): { abort: boolean; reason?: string } | void;
   /** 阶段二**全部成功**（规格 canonical target 原子落盘 + `SPEC_MERGED` 写入）之后调用。 */
   afterCommit?(): void;
+  /**
+   * `afterPrepare` 之后调用：本次已成功落盘的原型产物（项目根相对路径）。计入规格提交清单并与
+   * SPEC_MERGED 同批持久化（bundle-assets-and-decision-sync，§2.127.2）。未传时视为没有原型落盘。
+   */
+  landedPrototypes?(): string[];
   /**
    * 阶段二失败之后、抛出之前调用；`rolledBack` 取自落盘原语的结构化返回
    * （`true` = 规格侧已确认整批回滚；`false` = 规格侧已提交或状态不可确认）。
@@ -543,6 +580,20 @@ export function mergeDirect(
     );
   }
 
+  // 已落盘的原型计入规格提交清单（§2.127.2）：按此刻磁盘字节取摘要，重渲染 SPEC_MERGED 后再进入落盘
+  const prototypes = hooks.landedPrototypes?.() ?? [];
+  for (const path of prototypes) {
+    const digest = diskDigest(root, path);
+    if (digest) prepared.commitDigests.set(path, digest);
+  }
+  const commit = buildCommitRecord(prepared.commitDigests);
+  if (prototypes.length > 0) {
+    prepared.markerRecord.commit_paths = commit.commit_paths;
+    prepared.markerRecord.commit_digests = commit.commit_digests;
+    const index = inputs.findIndex(i => i.kind === 'prepared' && i.targetPath === markerPath);
+    inputs[index] = { kind: 'prepared', targetPath: markerPath, mode: 'CREATE', bytes: renderMarker(prepared.markerRecord) };
+  }
+
   // —— 阶段二：一次性原子落盘，失败整批回滚 ——
   applyPreparedInputs(root, proposalDir, inputs, hooks);
 
@@ -555,6 +606,7 @@ export function mergeDirect(
     spec_merged_path: markerPath,
     test_change_set: testChangeSet,
     delta_digest: prepared.deltaDigest,
+    commit_paths: commit.commit_paths,
   };
 }
 

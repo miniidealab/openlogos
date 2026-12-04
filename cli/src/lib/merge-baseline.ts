@@ -129,6 +129,9 @@ export interface MergeAmendmentRecord {
   invalidated_markers: string[];
   /** merged-target-protection（§2.123）：本次自动采用 / 按 delta 写回的漂移目标与补丁路径（可选，升序）。 */
   drift?: MergeAmendmentDrift;
+  /** bundle-assets-and-decision-sync（§2.127.2）：该次修正的规格提交清单与逐路径摘要（可选；旧记录缺失）。 */
+  commit_paths?: string[];
+  commit_digests?: Record<string, string>;
 }
 
 export interface MergeAmendmentDrift {

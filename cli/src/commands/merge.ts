@@ -11,6 +11,7 @@ import { deriveUiImpact, readUiUxDeclaration } from '../lib/ui-first.js';
 import { markAmendContext, mergeClockNow, mergeDirect, type MergeDirectHooks } from '../lib/merge-direct.js';
 import { describeMergeFailure, extractMergeFailureDiagnostics } from '../lib/merge-failure-report.js';
 import { checkMergedProposal, executeAmend, readDriftChangedData } from '../lib/merge-amend.js';
+import { editedCommitPaths, latestCommitRecord, renderCommitPaths } from '../lib/merge-commit-paths.js';
 import { makeEnvelope, makeErrorEnvelope, type OutputFormat } from '../lib/json-output.js';
 import {
   checkUiHashMatch, commitVerifiedPrototypes, recoverCommitJournal,
@@ -114,6 +115,11 @@ export function buildPrototypeHooks(
       if (graded.tier === 'P2') {
         return { abort: true, reason: `原型事务回滚不完整或状态不可确认（${graded.reason ?? 'unknown'}）` };
       }
+    },
+    landedPrototypes() {
+      // bundle-assets-and-decision-sync（§2.127.2）：已落盘的原型计入规格提交清单
+      if (outcome.tier !== 'committed') return [];
+      return outcome.committed.map(name => `logos/resources/prd/2-product-design/2-page-design/${name}`);
     },
     afterCommit() {
       if (outcome.tier !== 'committed') return;
@@ -289,14 +295,19 @@ function runMergedProposal(
   }
   const specMergedPath = `logos/changes/${slug}/${SPEC_MERGED_MARKER}`;
   if (check.kind === 'already-merged') {
+    // bundle-assets-and-decision-sync（§2.127.2）：取回最近一次成功合并持久化的规格提交清单，按摘要判定合并后被编辑的路径
+    const commit = latestCommitRecord(check.record);
+    const edited = editedCommitPaths(root, commit);
     if (json) {
       console.log(JSON.stringify(makeEnvelope('merge', {
         slug, result: 'already-merged', delta_digest: check.digest, target_count: 0, targets: [],
         spec_merged_path: specMergedPath, test_change_set: check.record.test_change_set ?? null,
         invalidated_markers: [], amend: null, drift: null,
+        commit_paths: commit.commit_paths, commit_paths_edited: edited,
       })));
     } else {
       out(`\n✓ ${t(locale, 'merge.alreadyMerged', { slug })}`);
+      for (const line of renderCommitPaths(commit.commit_paths, edited, locale)) out(line);
     }
     return;
   }
@@ -311,7 +322,7 @@ function runMergedProposal(
     return fail(e);
   }
   if (json) {
-    console.log(JSON.stringify(makeEnvelope('merge', result)));
+    console.log(JSON.stringify(makeEnvelope('merge', { ...result, commit_paths_edited: [] })));
     return;
   }
   out(`\n📋 ${t(locale, 'merge.summary')}`);
@@ -331,6 +342,7 @@ function runMergedProposal(
   if (result.invalidated_markers.length > 0) {
     out(`  已清除验收/交付标记：${result.invalidated_markers.join('、')}——须对修正后的规格重新 verify（需部署的提案重新部署与 smoke）。`);
   }
+  for (const line of renderCommitPaths(result.commit_paths, [], locale)) out(line);
 }
 
 /** §2.51.2：merge 的准入判定**等于** change-lint 的完整结论（首次合并与增量修正共用）。 */
@@ -577,10 +589,11 @@ export function merge(slug?: string, format: OutputFormat = 'text', opts: { rest
     const noDelta = runDirectMerge(root, changePath, slug, { hooks: prototypeHooks, json, startedAt });
     for (const line of renderPrototypeSummary(prototypeOutcome)) out(line);
     if (json) {
-      console.log(JSON.stringify(makeEnvelope('merge', { ...noDelta, result: 'merged', invalidated_markers: [], amend: null, drift: null })));
+      console.log(JSON.stringify(makeEnvelope('merge', { ...noDelta, result: 'merged', invalidated_markers: [], amend: null, drift: null, commit_paths_edited: [] })));
       return;
     }
     out(`\n✓ ${t(locale, 'merge.noDelta', { slug })}`);
+    if (noDelta) for (const line of renderCommitPaths(noDelta.commit_paths, [], locale)) out(line);
     return;
   }
 
@@ -652,7 +665,7 @@ export function merge(slug?: string, format: OutputFormat = 'text', opts: { rest
   const result = runDirectMerge(root, changePath, slug, { hooks: prototypeHooks, json, startedAt });
   if (json) {
     console.log(JSON.stringify(makeEnvelope('merge', {
-      ...result, result: 'merged', invalidated_markers: [], amend: null, drift: null,
+      ...result, result: 'merged', invalidated_markers: [], amend: null, drift: null, commit_paths_edited: [],
     })));
     return;
   }
@@ -668,6 +681,7 @@ export function merge(slug?: string, format: OutputFormat = 'text', opts: { rest
 
   out(`\n  ✓ logos/changes/${slug}/${SPEC_MERGED_MARKER}（${result.target_count} 个 canonical target 一次性原子落盘）`);
   out(`  test_change_set: C=${result.test_change_set.changed_test_ids.length} R=${result.test_change_set.removed_test_ids.length}`);
+  for (const line of renderCommitPaths(result.commit_paths, [], locale)) out(line);
 
   out(`\n${t(locale, 'merge.archiveHint', { slug })}\n`);
 }

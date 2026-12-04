@@ -48,6 +48,9 @@ export default function globalSetup(): () => void {
   // 与 `npm run build` 一致：tsc 不保留入口的可执行位。干净构建下缺执行位时，经 PATH 链接到 dist 入口的
   // 测试会被 `command -v` 跳过而落到本机全局 openlogos（release-0-16-0 干净克隆实证）。
   chmodSync(join(cliRoot, 'dist', 'index.js'), 0o755);
+  // 随包资产生成步骤（bundle-assets-and-decision-sync，§2.127.4）：与 `npm run build` 共用。本地开发直接重建派生文件；
+  // 验收入口（OPENLOGOS_BUNDLED_ASSETS_MODE=check）与 CI 只校验，派生文件过期即在任何用例开始前失败。
+  execFileSync(process.execPath, [join(cliRoot, 'scripts', 'build-bundled-assets.mjs')], { cwd: cliRoot, stdio: 'inherit' });
   // 预热仓库 git 索引：在一次性沙箱副本（全量复制、mtime 被重置）里首次 `git status` 需重建索引统计信息，
   // 实测约 50 秒且几乎全为 I/O；在任何用例计时开始前付清，避免读仓库 git 状态的用例被默认时限误杀。
   try {

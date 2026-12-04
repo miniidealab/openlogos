@@ -2194,7 +2194,7 @@ ${generateActiveSkillsSection(locale, aiTool, target)}`;
 2. 使用 change-writer Skill 填写 \`proposal.md\` + \`tasks.md\`
 3. **等待用户确认后** 再开始产出 delta
 4. delta 产出完成后提醒用户明确授权运行 \`openlogos merge <slug>\`
-5. merge 完成后 AI 自动 commit 规格文档（告知用户，无需确认）
+5. merge 完成后 AI 自动 commit 规格文档（告知用户，无需确认）：按 \`openlogos merge\` 给出的规格提交清单强制入库（\`git add -f -- <清单>\`，被 \`.gitignore\` 排除的新规格也要入库），不执行无路径参数的 \`git add -u\` / \`git add .\`
 6. 按合并后的规格实现代码，完成后 AI 自动 commit 代码（告知用户，无需确认）
 7. 提醒用户明确授权运行 \`openlogos verify\` 验收
 8. 如存在 \`[deploy]\` section，验收通过后提醒用户明确授权 AI 按部署方案执行部署
@@ -2232,7 +2232,7 @@ This project uses \`logos/.openlogos-guard\` lock file to track active changes.
 2. Fill in \`proposal.md\` + \`tasks.md\` using the change-writer Skill
 3. **Wait for user approval** before producing any delta
 4. After delta is complete, remind the user to explicitly authorize running \`openlogos merge <slug>\`
-5. After merge, AI automatically commits spec documents (inform user, no confirmation needed)
+5. After merge, AI automatically commits spec documents (inform user, no confirmation needed): force-stage exactly the spec commit list printed by \`openlogos merge\` (\`git add -f -- <list>\`, including new specs excluded by \`.gitignore\`); never run a bare \`git add -u\` / \`git add .\`
 6. Implement code per the updated specs; AI automatically commits code when done (inform user, no confirmation needed)
 7. Remind the user to explicitly authorize running \`openlogos verify\` for acceptance
 8. If a \`[deploy]\` section exists, after verification passes remind the user to explicitly authorize AI to deploy from the deployment plan

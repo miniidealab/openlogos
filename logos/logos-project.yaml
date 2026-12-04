@@ -28,7 +28,7 @@ scenario_counter:
 feature_counter:
   next_id: 9
 decision_counter:
-  next_id: 13
+  next_id: 17
 modules:
   - id: core
     name: 核心功能

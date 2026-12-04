@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.47] - 2026-12-04
+
+本机全局发布（未发布到 npm）。
+
+### Fixed
+
+- `openlogos merge` 不更新 `decision_counter.next_id`。现在每次合并都在准备阶段把计数器对齐到「已落盘与本次写出的最大决策编号 + 1」，与资源索引写进同一份 `logos/logos-project.yaml`、随 `SPEC_MERGED` 同批原子落盘；只升不降，计数器落后的项目会在下一次合并时自动前移（#32）。
+- 合并新写出、被 `.gitignore` 排除的规格文件不会随规格提交入库。现在 `openlogos merge` 给出规格提交清单（JSON `commit_paths`，文本输出附一行 `git add -f -- <清单>`），清单与逐路径摘要随合并结果持久化；合并后、暂存前中断时重跑 `openlogos merge` 返回 `already-merged` 并取回同一份清单，合并后被编辑的文件列入 `commit_paths_edited` 并提示核对（#32）。
+
+### Changed
+
+- 生成的 AI 指令文件（AGENTS.md / CLAUDE.md）变更流程第 5 步写明按规格提交清单强制入库，不执行无路径参数的 `git add -u` / `git add .`。
+- Claude 插件随包的技能副本按源技能全部重建：刷新 change-writer、code-implementor、merge-executor、prd-writer、product-designer、scenario-architect、test-writer、ui-ux-pro-max 8 个过期副本，新增 brownfield-adopter、slice-planner（#31）。
+
+### 开发
+
+- `npm run build` 与测试编译（`npm test` 的全局准备）在编译后都调用随包资产生成步骤 `cli/scripts/build-bundled-assets.mjs`，自动重建插件技能副本并重算 `cli/asset-manifest.json`；CI 与验收入口只校验、不改写，派生文件过期即失败并点名文件（#31）。
+- 清单生成器须以 `--source repo` / `--source package` 指定输入来源，不再隐式优先读取打包暂存副本；升版脚本同版本重试仍重算清单。
+- 本仓验收预跑入口改为 `cd cli && node scripts/test-with-assets-check.mjs`（各 shell 含 Windows `cmd.exe` 都能执行）。
+
+### 接入提示
+
+- 升级后在各项目执行 `openlogos sync`，更新 AGENTS.md / CLAUDE.md 第 5 步。
+- 本仓已有检出执行一次 `node scripts/release-gate.mjs apply`，把本机验收预跑命令从旧默认值迁移为显式资产校验入口；自定义命令不会被改写，apply 会提示手工加入 `OPENLOGOS_BUNDLED_ASSETS_MODE=check`。
+
 ## [0.16.46] - 2026-12-04
 
 本机全局发布（未发布到 npm）。

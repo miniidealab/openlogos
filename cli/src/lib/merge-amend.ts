@@ -28,6 +28,7 @@ import {
 } from './merge-baseline.js';
 import { hasSpecCompleteMarker, SPEC_MERGED_MARKER } from './proposal-markers.js';
 import { buildTestChangeSet, forwardMergeTestChangeSets, type TestChangeSetV1 } from './test-change-set.js';
+import { buildCommitRecord, type CommitRecord } from './merge-commit-paths.js';
 
 
 /** `status` 投影与 merge 错误码一一对应的受阻原因（§2.69.4.6）。 */
@@ -402,6 +403,8 @@ export interface AmendResult {
   amend: { targets_recomposed: string[]; targets_added: string[]; targets_restored: string[] } | null;
   /** merged-target-protection（§2.123.3）：自动采用（不写入、不计入 `targets`）/ 按 delta 写回的漂移目标与补丁路径。 */
   drift: { adopted: string[]; restored: string[]; patches: string[] };
+  /** 规格提交清单（bundle-assets-and-decision-sync，§2.127.2）：本次写入的目标、自动采用的漂移目标与实际变化的项目元数据。 */
+  commit_paths: string[];
 }
 
 /** 仅测试注入：落盘原语、标记删除与恢复写入的故障点。生产恒为真实实现。 */
@@ -488,6 +491,7 @@ function executeAmendInner(root: string, proposalDir: string, slug: string, plan
   const readonlyChecks: Array<{ targetPath: string; sha256: string }> = [];
   let testChangeSet: TestChangeSetV1;
   let markerBytes: Buffer;
+  let commit: CommitRecord;
   const markerPath = relative(root, join(proposalDir, SPEC_MERGED_MARKER)).replace(/\\/g, '/');
   const presentMarkers = AMEND_INVALIDATED_MARKERS.filter(name => existsSync(join(proposalDir, name)));
   const restoreOnly = plan.restoreOnly.length > 0;
@@ -549,6 +553,17 @@ function executeAmendInner(root: string, proposalDir: string, slug: string, plan
       ? plan.record.test_change_set as TestChangeSetV1
       : forwardMergeTestChangeSets(buildTestChangeSet({ change: slug, module: moduleFromGuard(root, slug), targets: tests }), []);
 
+    // 规格提交清单（bundle-assets-and-decision-sync，§2.127.2）：本次写入的规格目标与项目元数据按写入字节、
+    // 自动采用的漂移目标按复核字节取摘要；SPEC_MERGED 与补丁文件不计入
+    const patchPaths = new Set([...plan.driftRestore.values()].map(i => i.patchPath));
+    const commitDigests = new Map<string, string>();
+    for (const input of inputs) {
+      if (input.kind !== 'prepared' || patchPaths.has(input.targetPath)) continue;
+      commitDigests.set(input.targetPath, sha256Hex(input.bytes));
+    }
+    for (const check of readonlyChecks) commitDigests.set(check.targetPath, check.sha256);
+    commit = buildCommitRecord(commitDigests);
+
     const lists = amendLists(plan);
     const drift = driftOf(plan);
     const amendment: MergeAmendmentRecord = {
@@ -558,6 +573,8 @@ function executeAmendInner(root: string, proposalDir: string, slug: string, plan
       ...lists,
       invalidated_markers: [...presentMarkers],
       ...(drift.adopted.length > 0 || drift.restored.length > 0 ? { drift } : {}),
+      commit_paths: commit.commit_paths,
+      commit_digests: commit.commit_digests,
     };
     const nextBaseline: MergeBaseline = restoreOnly ? plan.baseline : {
       schema: MERGE_BASELINE_SCHEMA,
@@ -686,6 +703,7 @@ function executeAmendInner(root: string, proposalDir: string, slug: string, plan
     invalidated_markers: [...presentMarkers],
     amend: restored ? null : amend,
     drift,
+    commit_paths: commit.commit_paths,
   };
 }
 

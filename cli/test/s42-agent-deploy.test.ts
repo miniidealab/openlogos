@@ -209,6 +209,15 @@ describe('S42 agent 方式与部署 skill 分发 — 单元测试（environment-
       mkdirSync(join(tmp, 'plugin/skills'), { recursive: true });
       const r = spawnSync('bash', ['scripts/build-plugin-skills.sh'], { cwd: tmp, encoding: 'utf-8' });
       expect(r.status, r.stderr).toBe(0);
+      // bundle-assets-and-decision-sync（§2.127.4）：校验范围扩展到全部插件技能副本——每个技能的副本都与生成脚本输出一致；
+      // 对照源按生成脚本的规则确定（默认英文：有 SKILL.en.md 取它，否则取 SKILL.md）
+      for (const skill of readdirSync(join(REPO, 'skills')).filter(n => statSync(join(REPO, 'skills', n)).isDirectory())) {
+        const generatedPath = join(tmp, 'plugin/skills', skill, 'SKILL.md');
+        if (!existsSync(generatedPath)) continue;
+        const copyPath = join(REPO, 'plugin/skills', skill, 'SKILL.md');
+        expect(existsSync(copyPath), `${skill} 插件副本存在`).toBe(true);
+        expect(readFileSync(copyPath).equals(readFileSync(generatedPath)), `${skill} 副本与生成脚本输出一致`).toBe(true);
+      }
       for (const skill of ['deployment-designer', 'deployment-executor']) {
         const source = readFileSync(join(REPO, 'skills', skill, 'SKILL.md'));
         const copyPath = join(REPO, 'plugin/skills', skill, 'SKILL.md');

@@ -272,7 +272,9 @@ describe('S43 部署前要求发布级验收通过 — 本仓发布入口（rele
 
   it('UT-S43-25: 声明入库、apply 与旧清单迁移', async () => {
     // ① 干净检出：没有登记表，也没有本机配置（code-r1 F2：apply 须补齐本仓测试入口，否则发布级验收选不出命令）
-    expect(POLICY.verify).toMatchObject({ pre_run_command: 'cd cli && npm test', result_path: 'logos/resources/verify/test-results.jsonl' });
+    expect(POLICY.verify).toMatchObject({ pre_run_command: 'cd cli && node scripts/test-with-assets-check.mjs', result_path: 'logos/resources/verify/test-results.jsonl' });
+    // bundle-assets-and-decision-sync（§2.127.4）：旧默认测试入口登记为 legacy_pre_run_command，apply 据此迁移
+    expect(POLICY.legacy_pre_run_command).toBe('cd cli && npm test');
     expect(JSON.parse(readFileSync(join(REPO, 'cli/package.json'), 'utf-8')).scripts.test).toBeTruthy();
     const a = copy({ config: null });
     expect(existsSync(join(a.root, ENV_REGISTRY_REL))).toBe(false);

@@ -27,7 +27,6 @@ If MERGE_PROMPT.md does not exist, prompt the user to run `openlogos merge <slug
 3. Precisely locate the corresponding sections in the main document and execute the merge
 4. Maintain formatting and style consistency of the main document
 5. Output a change summary
-6. **Stop and wait for human confirmation** — After the merge is complete, the AI's role ends. Never run `openlogos archive` autonomously.
 
 ## Execution Steps
 
@@ -68,6 +67,14 @@ git commit -m "docs(<slug>): merge spec deltas"
 
 > Use `git add -A` instead of `git add logos/resources/` to ensure all spec files touched by this merge (including spec/, skills/, CLAUDE.md, AGENTS.md, etc.) are included in the commit.
 
+After the commit succeeds, write the spec-merged marker:
+
+```bash
+touch logos/changes/<slug>/SPEC_MERGED
+```
+
+`SPEC_MERGED` means the deltas have actually been merged into the main specs. `openlogos status` should enter the `coding` step only after this marker exists. `MERGE_PROMPT_GENERATED` / `MERGE_PROMPT.md` only means merge instructions were generated; it does not mean the main specs are already merged.
+
 Then prompt the user with next steps:
 
 ```
@@ -99,7 +106,7 @@ openlogos verify and openlogos archive are human confirmation points — AI must
 ## Output Specification
 
 - Directly modify the main documents in `logos/resources/` (in-place editing)
-- Do not modify any files in `logos/changes/`
+- Do not modify files in `logos/changes/` except writing `logos/changes/<slug>/SPEC_MERGED`
 - Do not create new files during the merge (unless a delta specifies adding a completely new document)
 
 ## Best Practices
@@ -116,3 +123,96 @@ The following prompts can be copied directly for AI use:
 - `Read logos/changes/<slug>/MERGE_PROMPT.md and execute the merge`
 - `Help me merge the add-remember-me changes into the main documents`
 - `Execute the change merge`
+
+## OpenLogos 0.14.0 Merge Transaction Contract (Normative Override)
+
+> This section applies to merge transactions created or recovered by OpenLogos 0.14.0. It overrides earlier instructions that require `MERGE_APPLY_MANIFEST.json`, Base64 apply payloads, or direct Agent writes to canonical targets, metadata, markers, journals, or receipts. Legacy artifacts are diagnostic-only.
+
+### Role boundary
+
+The merge executor is a semantic content-slot producer, not the canonical writer. It may only:
+
+1. read the transaction prompt, proposal/tasks, declared deltas, current canonical target bytes, and the read-only transaction projection;
+2. compute the final bytes for each declared content slot;
+3. submit those bytes through the transaction-owned slot interface;
+4. read back the slot summary and verify slot identity and content SHA-256;
+5. stop and wait for the Driver/core to invoke seal and apply.
+
+The executor MUST NOT create, update, or complete `MERGE_APPLY_MANIFEST.json`; write canonical targets, OpenLogos-produced metadata, dogfood mirrors, `SPEC_MERGED`, journals, or receipts; or treat work-unit completion as merge completion.
+
+### Identity checks
+
+Before producing a slot, verify the transaction id, slug, slot id, delta path, target path, mode, source SHA-256, and the MODIFY before SHA-256 byte-for-byte. Fail closed on drift, undeclared slots, out-of-root targets, or a phase that does not allow `submit_content`. Do not rename, reorder, add, remove, or silently rebaseline targets.
+
+### Content production
+
+- For Markdown deltas, apply ADDED/MODIFIED/REMOVED semantics to the frozen target and omit control markers from final content.
+- For non-Markdown deltas, strip the required first-line control marker; all remaining bytes are the complete final payload.
+- CREATE requires a complete file and an absent target; MODIFY is based on the frozen before hash.
+- Core derives metadata deterministically from the sealed resource closure; there are no human-writable metadata slots.
+- A no-delta transaction has no resource slots. Never invent an empty file or manifest to make it look complete.
+
+### Handoff and stop condition
+
+After every required slot is submitted and read back, report only the transaction id, submitted slot ids, content SHA-256 values, missing-slot ids, and current read-only phase. This completes only the collecting work unit. Merge succeeds only after the core atomically seals/applies the closure and persists a valid completed receipt.
+
+### Recovery and version gate
+
+On retry, read transaction status first and perform only operations present in `allowed_actions`. Never rewrite a slot in sealed, applying, or completed phases. A completed retry returns the existing receipt summary. Conflicting legacy-manifest instructions fail with `legacy_manifest_rejected`; no compatibility downgrade is allowed.
+
+RunLogos must pin the globally installed `openlogos` command path, exact 0.14.0 version, transaction schema hash, and contract hash before dispatch. Any mismatch stops execution; a source checkout or 0.13.x skill cannot substitute for the packaged 0.14.0 contract.
+
+## 0.14.0 消费者合同 follow-up 执行规则
+
+
+> 本节覆盖本 Skill 中要求 Agent 自建临时路径、读取内部 receipt 或根据 phase 推导动作的旧说明。
+
+1. 先调用公共 `merge transaction status`，校验 CLI 版本、schema SHA-256、contract SHA-256、slug 与 transaction identity。
+2. Agent 只接收 `content_slots.items[]` 中当前 slot 的 opaque target_ref、staging_path、编码、上限和写协议；禁止 OpenLogos/Git 命令及 canonical target 写权。
+3. Agent 必须在 staging_path 同目录写临时文件并原子 rename。WorkUnit quiescent 后，Driver 只能使用完全相同的声明路径调用 `submit-content --slot --file`。
+4. 只执行 `allowed_actions` 中的 `next_action`；已知动作与子命令一一映射：submit_content→submit-content、seal→seal、apply→apply、recover→recover、abort→abort。
+5. completed 时校验 receipt final_hash paths 与外层 artifact_hash paths 互斥，二者并集精确等于 commit_paths。禁止读取内部文件补齐集合。
+6. abort 只在 collecting/ready/sealed 执行；期望 failed/aborted、动作清空、receipt=null。普通 fatal failed 交给人工诊断。
+7. Git 只能逐项提交公共 receipt 的 commit_paths；任何额外 staged path、unrelated dirty、未知字段枚举或 hash 漂移均 fail closed。
+
+## Merge Transaction Preflight/Reopen 执行规则（0.14.2）
+
+
+### 适用边界
+
+本节覆盖新事务seal preflight和首写前legacy sealed事务的可修复reopen。公共phase/action/classification/JSON字段不变；执行者不得自行发明reopen命令或编辑transaction私有文件。
+
+### Seal 前行为
+
+1. 全部required slots提交后只调用core `seal`，不得把ready视为已合并。
+2. seal可能因after表、test-change-set或其它确定性派生校验退回collecting。
+3. 收到`slot_identity_mismatch + retryable=true`后，立即读取status/next；以`content_slots.missing_slot_ids`为唯一重提列表。
+4. 只重建missing slots的最终完整字节，写各自声明`staging_path`并原子rename，再逐一submit。
+5. 未受影响slot保持submitted，不重新生成、不重新submit。
+
+### Legacy Sealed Apply
+
+0.14.1 sealed transaction由0.14.2 apply首写前preflight。若通过，沿用legacy seal继续；若可归因失败，core先持久化collecting再返回retryable。执行者不得因phase曾为sealed而直接覆盖slot，也不得abort后重建整单。
+
+### 错误分支
+
+- retryable collecting：按missing slots修复并重新seal。
+- fatal/unattributable/OpenLogos producer/plan或hash drift：停止并报告，不清slot、不猜测message中的path。
+- applying/journal/recovery：只按`allowed_actions`执行recover；禁止reopen。
+- completed：验证receipt/marker并按`commit_paths`精确提交，不扫描私有目录。
+
+### 授权边界
+
+plan批准不授权merge、verify、部署、smoke、archive、push或跨仓恢复。只有当前用户的明确指令或有效`--auto`standing授权可以消费对应门；Skill文字本身不是授权。
+
+### 报告
+
+每次重提报告transaction ID、missing/submitted slot IDs及hash；不得泄露私有content。成功只能由completed receipt证明。
+
+## After merge, change specs only through deltas (merged-target-protection)
+
+After the proposal is merged (the proposal directory has `SPEC_MERGED`) and before it is archived, the merged targets listed in `SPEC_MERGED`'s `merge_baseline.targets[].path` — including root `spec/` and `skills/`, not only `logos/resources/` — may only be changed through the matching delta under this proposal's `deltas/`, written by the incremental merge (`openlogos merge <slug>`).
+
+- Do not edit those main documents directly, and do not "edit both the delta and the main document". The guard rejects such writes; writes through Bash are reported by the post-check.
+- When a self-test needs the new content, change the delta and test after the incremental merge writes it; do not edit the main document temporarily for testing.
+- If they were already edited directly: edits identical to the new delta's merge result are adopted by a plain merge; for the rest, run `openlogos merge <slug> --restore-drift` to save the edits as a patch under `reviews/drift/` and rewrite from the delta; the review decides what to do with the patch.

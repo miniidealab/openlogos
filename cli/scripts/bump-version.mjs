@@ -77,10 +77,24 @@ export function planBump(root, target) {
   return { changes, errors, current, rollback };
 }
 
+/**
+ * 以仓库源重算随包清单（bundle-assets-and-decision-sync，§2.127.4：清单生成器须显式指定来源）。
+ * 生成器本身幂等：清单已与仓库字节一致时不改写。
+ */
+function regenerateManifest(root, plan) {
+  const gen = spawnSync(process.execPath, [join(root, 'cli/scripts/build-asset-manifest.mjs'), '--source', 'repo'],
+    { cwd: join(root, 'cli'), encoding: 'utf8' });
+  if (gen.status !== 0) {
+    plan.errors.push(`asset manifest 生成器失败：${(gen.stderr || gen.stdout || '').slice(0, 300)}`);
+  }
+  return plan;
+}
+
 export function applyBump(root, target) {
   const plan = planBump(root, target);
   if (plan.errors.length > 0) return plan;                 // 非法输入：零改写
-  if (plan.changes.length === 0) return plan;              // 已是目标版本：幂等，零改写
+  // 已是目标版本：版本载体零改写，但仍以仓库源重算一次清单——纠正上次在「版本已写、摘要未重算」处中断留下的旧摘要
+  if (plan.changes.length === 0) return regenerateManifest(root, plan);
   const { current } = plan;
   for (const rel of VERSION_CARRIERS) {
     const p = join(root, rel);
@@ -98,12 +112,7 @@ export function applyBump(root, target) {
     .replace(/(LOCAL_RELEASE_CANDIDATE_VERSION\s*=\s*')[^']+(')/, `$1${target}$2`)
     .replace(/(LOCAL_RELEASE_ROLLBACK_VERSION\s*=\s*')[^']+(')/, `$1${current}$2`));
   // 派生值必须由生成器产出——手写 payloadHash 即制造中间态（本脚本存在的全部理由）
-  const gen = spawnSync(process.execPath, [join(root, 'cli/scripts/build-asset-manifest.mjs')],
-    { cwd: join(root, 'cli'), encoding: 'utf8' });
-  if (gen.status !== 0) {
-    plan.errors.push(`asset manifest 生成器失败：${(gen.stderr || gen.stdout || '').slice(0, 300)}`);
-  }
-  return plan;
+  return regenerateManifest(root, plan);
 }
 
 if (process.argv[1] && process.argv[1].endsWith('bump-version.mjs')) {
@@ -115,7 +124,7 @@ if (process.argv[1] && process.argv[1].endsWith('bump-version.mjs')) {
     process.exit(1);
   }
   if (result.changes.length === 0) {
-    console.log(`已是目标版本 ${target}，无需改写（幂等）。`);
+    console.log(`已是目标版本 ${target}，版本载体无需改写（幂等）；已按仓库源重算随包清单。`);
     process.exit(0);
   }
   console.log(`升版 ${result.current} → ${target}：`);
