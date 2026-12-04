@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.42] - 2026-12-04
+
+本机全局发布（未发布到 npm）。
+
+### Fixed
+
+- `openlogos sync` / `init` 不再在 RunLogos 改写过的 `.claude/settings.json` 中重复追加 SessionStart hook：launcher 文件在场时，RunLogos 的 `openlogos-phase-launcher.cjs` 条目被认作已注册的托管入口，已重复的条目收敛为一条；launcher 文件不在场时行为不变（#23）。
+- change-writer 技能删除已于 0.15.0 废止的「按触达目标形成规格闭包」一节，仍然有效的 delta 写作规则（effective view、整文件控制行、单一 delta）移入「Step 6 补充五」；场景 CREATE 模板与变更管理规范的适用条件改为「delta 新建场景文档」（#21）。
+- vitest 入口模板在收窄启动被系统以 E2BIG 拒绝时执行一次原测试命令，与 jest、Maven / Gradle 入口一致（#25）。
+
+### 接入提示
+
+- 使用前在项目执行一次 `openlogos sync` 更新技能与规范副本；已按旧模板生成的 vitest 入口不会被自动改写，可按新模板补上 E2BIG 回退那一行。
+
 ## [0.16.41] - 2026-12-04
 
 本机全局发布（未发布到 npm）。

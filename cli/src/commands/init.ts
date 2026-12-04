@@ -1019,7 +1019,7 @@ function mergeClaudeHookEvents(root: string, specs: ClaudeHookEventSpec[]): bool
   const before = readSettingsObjectText(settingsPath);
   if (before === null) return false;
   let text = before;
-  for (const spec of specs) text = mergeClaudeHookEvent(text, spec);
+  for (const spec of specs) text = mergeClaudeHookEvent(text, spec, { projectRoot: root });
   if (text === before) return false;
   writeFileSync(settingsPath, text);
   return true;
