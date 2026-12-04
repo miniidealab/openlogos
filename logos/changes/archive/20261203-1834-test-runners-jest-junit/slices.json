@@ -1,0 +1,32 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-jest-entry",
+      "task_text": "切片1：jest 按清单收窄——cli 开发依赖加入 jest（`cli/package.json`、`package-lock.json`）；以夹具 JP 端到端验证 `spec/test-results.md`「Node 入口（jest）」与「jest 测试环境」模板（测试从规范代码块逐字抽取，只替换项目配置常量与 `BASE_ENVIRONMENT`）：按叶用例本名筛选、分组整组跳过不运行钩子、文件头 `@jest-environment` 指向模板环境的文件同样被筛选、jest 27（直接导出构造函数）与 jest 30 两个版本、三种清单与找不全 / 命令不可用 / 完整负载超限时执行原测试命令、`--runTestsByPath` 交付真实路径且不越出 jest 的发现范围、区分大小写卷上仅大小写不同的文件不加载（功能规格 §2.122.2～§2.122.4；场景 S13 EX-13.186、EX-13.187、EX-13.192、EX-13.193）。同批交付对应 UT/ST 与 OpenLogos reporter。六维评分 9（范围 2、复杂度 2、契约 1、测试 2、风险 1、不确定 1），按能力线（jest / Maven / Gradle 与收口 / 发布）垂直拆为 4 片。删后续自检：本片只涉及 jest 与 cli 开发依赖，用例只用 jest 夹具，删去后续各片仍可独立通过本片 checkpoint；做完即可观察到「jest 项目经入口只加载选中文件、只执行清单内用例」。（覆盖 UT-S13-458、UT-S13-459、UT-S13-460、UT-S13-461、UT-S13-462、ST-S13-94）",
+      "owned_test_ids": ["UT-S13-458", "UT-S13-459", "UT-S13-460", "UT-S13-461", "UT-S13-462", "ST-S13-94"],
+      "runner_selectors": ["UT-S13-458", "UT-S13-459", "UT-S13-460", "UT-S13-461", "UT-S13-462", "ST-S13-94"],
+      "spec_targets": ["logos/resources/test/core-S13-test-cases.md"]
+    },
+    {
+      "slice_id": "slice-02-junit-maven",
+      "task_text": "切片2：JUnit 5 经 Maven 按清单收窄——以夹具 JM 端到端验证「Java 结果监听器」「Java 发现后过滤器」「Java 清单解析」与「Node 入口（Maven / Gradle）」模板（Maven 原测试命令，离线优先）：方法本名的编号提取、清单解析、同一编号多次调用合并为一行且失败优先、`@TestFactory` 生成动态用例时抛错记 `fail`、跳过原因写 `detail`、过滤器按方法来源筛选（重复 / 参数化测试方法体零次与全部执行、空类的 `@BeforeAll` 不运行）、入口不传 `-Dtest` 且 POM 排除的类从不执行、三种清单（功能规格 §2.122.5～§2.122.8；场景 S13 EX-13.188、EX-13.189、EX-13.191、EX-13.194）。同批交付对应 UT/ST 与 OpenLogos reporter。删后续自检：本片只用 Maven 与 JUnit 5，不依赖切片1 的 jest，也不依赖后续的 Gradle 与 JUnit 4；做完即可观察到「Maven 项目经入口只执行清单内的测试方法并写出正确结果」。（覆盖 UT-S13-463、UT-S13-464、UT-S13-465、UT-S13-466、UT-S13-467、ST-S13-95）",
+      "owned_test_ids": ["UT-S13-463", "UT-S13-464", "UT-S13-465", "UT-S13-466", "UT-S13-467", "ST-S13-95"],
+      "runner_selectors": ["UT-S13-463", "UT-S13-464", "UT-S13-465", "UT-S13-466", "UT-S13-467", "ST-S13-95"],
+      "spec_targets": ["logos/resources/test/core-S13-test-cases.md"]
+    },
+    {
+      "slice_id": "slice-03-gradle-vintage-and-wiring",
+      "task_text": "切片3：Gradle、JUnit 4 经 Vintage、分层验收端到端与收口——夹具 JG 从常规 Gradle 配置（launcher 为 `testRuntimeOnly`）按「JUnit 的接法」接入，同一工作区连续三轮验证 `--rerun` 必需；夹具 JV 在 Maven 与 Gradle 下验证 JUnit 4 经 Vintage；jest 与 Maven 两个项目经本仓 CLI 的 `verify` 与 `layered status` 验证分层收窄（`outside_result_count=0`、`last_run.result=\"narrowed\"`）；本仓 `logos/logos.config.json` 的 `verify.requirements.commands` 登记 `java`、`mvn`、`gradle`；`plugin/skills/code-implementor/SKILL.md` 第四步与根技能同步；规范六个新模板标题唯一（功能规格 §2.122.8～§2.122.10、§2.122.12；场景 S13 EX-13.190）。同批交付对应 UT/ST 与 OpenLogos reporter。删后续自检：本片依赖切片1（jest 夹具）与切片2（Java 模板验证与 Maven 夹具），不依赖切片4；做完即可观察到「Gradle 与 JUnit 4 项目同样收窄、分层验收经三种入口都判为已收窄」。（覆盖 UT-S13-468、UT-S13-469、ST-S13-96、ST-S13-97、ST-S13-98）",
+      "owned_test_ids": ["UT-S13-468", "UT-S13-469", "ST-S13-96", "ST-S13-97", "ST-S13-98"],
+      "runner_selectors": ["UT-S13-468", "UT-S13-469", "ST-S13-96", "ST-S13-97", "ST-S13-98"],
+      "spec_targets": ["logos/resources/test/core-S13-test-cases.md"]
+    },
+    {
+      "slice_id": "slice-04-release-0-16-41-install",
+      "task_text": "切片4：0.16.41 安装态验收（需求 AC-TEST-RUNNERS-13；部署方案「OpenLogos 0.16.41 本机测试环境发布（test-runners-jest-junit）」；smoke 规格「OpenLogos 0.16.41 jest 与 JUnit 入口安装态 smoke（SMOKE-core-441～445）」）。① 升版：先做升版之前的检查（`cli/package.json` 应为 `0.16.40`、`npm view @miniidealab/openlogos@0.16.41 version` 应返回 E404，任一不符即停止、不升版），再执行 `node cli/scripts/bump-version.mjs 0.16.41`，禁止手改；按部署方案新增 CHANGELOG `## [0.16.41]` 条目；版本相关的既有用例随升版更新期望值。② 安装态 smoke：新增 runner `scripts/smoke-test-runners-jest-junit.js`，由既有 `scripts/run-smoke.js` 按 `smoke-*.js` 发现并执行，显式分派 SMOKE-core-441～SMOKE-core-445，结果经 reporter 写入 `logos/resources/verify/smoke-results.jsonl`，遵守 smoke 规格的执行边界、部署前置、身份前置、超时与失败证据要求（模板从全局包内规范逐字抽取，环境变量前缀 `OPENLOGOS_TRJ_`）；完成后跑 smoke 覆盖预检，确认 5 个 ID 都被 runner 分派，并以本仓构建后的 CLI 试跑 SMOKE-core-442～445 的分派函数。本片不执行部署与 `openlogos smoke`。删后续自检：本片是最后一片；做完后本提案以 0.16.41 的身份进入可部署状态，并有安装态 smoke runner 在一次性项目中经全局 CLI 取证。（覆盖 SMOKE-core-441～SMOKE-core-445）",
+      "owned_test_ids": ["SMOKE-core-441", "SMOKE-core-442", "SMOKE-core-443", "SMOKE-core-444", "SMOKE-core-445"],
+      "runner_selectors": ["SMOKE-core-441", "SMOKE-core-442", "SMOKE-core-443", "SMOKE-core-444", "SMOKE-core-445"],
+      "spec_targets": ["logos/resources/test/smoke/core-smoke-test-cases.md"]
+    }
+  ]
+}
