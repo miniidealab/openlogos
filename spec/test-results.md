@@ -1156,6 +1156,8 @@ function run(command, selectedFiles) {
   if (selectedFiles) env[SELECTED_ENV] = JSON.stringify(selectedFiles);
   const result = spawnSync(command[0], command.slice(1), { stdio: 'inherit', env });
   if (result.error) {
+    // 收窄的启动因参数或环境过大被系统拒绝（如 Linux 单个环境字符串的上限）：去掉选中文件变量，执行一次原测试命令
+    if (selectedFiles && result.error.code === 'E2BIG') return run(BASE_COMMAND);
     console.error(String(result.error));
     return 1;
   }
@@ -1212,6 +1214,7 @@ process.exit(main());
 - `INCLUDE` / `EXCLUDE` 中的 glob 不要含空格。
 - 入口的当前目录必须是 vitest 的根目录：命令输出的路径相对于当前目录。
 - 入口不给 vitest 加任何参数：选中的文件与清单都经环境变量到达下面的配置函数与 runner。
+- 长度上限按字符数估计，不等于各系统的真实限制（Linux 上单个环境字符串最多 128 KiB）。收窄的启动被系统以 `E2BIG` 拒绝时，入口去掉选中文件变量、执行一次原测试命令；其余启动错误以 1 退出，测试框架启动后的退出码原样返回（fix-hook-skill-vitest-e2big，与 jest、Maven / Gradle 入口相同）。
 
 ### vitest 配置函数（`scripts/openlogos-vitest-files.ts`）
 

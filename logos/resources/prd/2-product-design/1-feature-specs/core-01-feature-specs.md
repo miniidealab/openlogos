@@ -6455,12 +6455,19 @@ PreToolUse 注册命令 `"$CLAUDE_PROJECT_DIR"/.claude/openlogos/bin/guard-check
 | PostToolUse / PostToolUseFailure | `node "${CLAUDE_PROJECT_DIR}/.claude/openlogos/bin/guard-post-check.cjs" check` | `node "$CLAUDE_PROJECT_DIR/.claude/openlogos/bin/guard-post-check.cjs" check`；exec：`command` 为 `node`，`args` 为 `["${CLAUDE_PROJECT_DIR}/.claude/openlogos/bin/guard-post-check.cjs", "check"]` |
 | Stop | 现行行附 ` --stop` | 两条历史行各附 `--stop`（exec 行在 `args` 末尾追加 `"--stop"`） |
 
+**宿主等价行**（fix-hook-skill-vitest-e2big，第三类条目，只有 SessionStart 有）：RunLogos 注册的 `node ".claude/openlogos/bin/openlogos-phase-launcher.cjs"`（RunLogos 在 `openlogos sync` 之后把 SessionStart 整段改写为它，launcher 文件由 RunLogos 复制进项目，OpenLogos 不部署它）。
+
+- **识别**：位于 SessionStart 的无 matcher 分组，hook 对象只含 `type: "command"` 与 `command`，`command` 与上面的命令全文逐字相同；**并且** `<项目根>/.claude/openlogos/bin/openlogos-phase-launcher.cjs` 是一个存在的普通文件。四项缺一，该条目按用户条目处理（例如没有 RunLogos 的克隆：launcher 行随 `settings.json` 入库，而 launcher 文件被 `.gitignore` 忽略）。
+- **不改写**：宿主等价行不参与「托管条目改写为现行行」，字节不变。
+- **收敛时优先保留**：SessionStart 中存在宿主等价行时，它就是该事件保留的那一条托管条目（位于它所在的位置），其余托管条目（现行行、历史行）删除，因此变空的分组整组删除；不受「保留第一条的位置」约束。存在多条宿主等价行时保留第一条。
+- 存在宿主等价行时，SessionStart 视为已注册，不追加标准分组。
+
 迁移规则：
 
-- 托管条目改写为现行行：整个 hook 对象替换为 `{ "type": "command", "command": <现行命令> }`，exec 形式的 `args` 一并移除。
-- 同一事件的多条托管条目收敛为一条，保留第一条的位置；该事件的托管分组中没有托管条目时，追加标准分组。
-- 不满足上述条件的条目一律是用户条目，字节与相对顺序不变。例如：只匹配 `Edit` 的分组里的 `node audit.cjs "${CLAUDE_PROJECT_DIR}/.claude/openlogos/bin/guard-check"`；只匹配 `Edit` 的分组里逐字相同的 guard-check 命令（不计入“已有门禁”，标准分组照常追加）；RunLogos 注册的 `node ".claude/openlogos/bin/openlogos-phase-launcher.cjs"`；带 `timeout` 等附加字段的条目；未收录的手工写法。
-- 封闭表只收录本仓已知写法。RunLogos 实机上 PreToolUse / SessionStart 的手工写法未取得原文，不收录，按用户条目保留。
+- 托管条目（宿主等价行除外）改写为现行行：整个 hook 对象替换为 `{ "type": "command", "command": <现行命令> }`，exec 形式的 `args` 一并移除。
+- 同一事件的多条托管条目收敛为一条，保留第一条的位置（SessionStart 存在宿主等价行时保留宿主等价行，见上）；该事件的托管分组中没有托管条目时，追加标准分组。
+- 不满足上述条件的条目一律是用户条目，字节与相对顺序不变。例如：只匹配 `Edit` 的分组里的 `node audit.cjs "${CLAUDE_PROJECT_DIR}/.claude/openlogos/bin/guard-check"`；只匹配 `Edit` 的分组里逐字相同的 guard-check 命令（不计入“已有门禁”，标准分组照常追加）；launcher 文件不存在时 RunLogos 注册的 `node ".claude/openlogos/bin/openlogos-phase-launcher.cjs"`；带 `timeout` 等附加字段的条目；未收录的手工写法。
+- 封闭表只收录本仓已知写法与上面的宿主等价行。RunLogos 实机上 PreToolUse / SessionStart 的其它手工写法未取得原文，不收录，按用户条目保留。
 - 重复执行零 diff；settings.json 不可解析或顶层不是对象时零写入（既有语义）。
 
 matcher 校正与混合分组（评审 delta-r1 F1）：
@@ -7582,6 +7589,7 @@ glob 语法：`*` 匹配除 `/` 外的任意字符，`**` 可跨目录，`?` 匹
 3. 非空清单：以参数数组执行 `openlogos select-tests … --format json`。命令不存在、非零退出、输出无法整体解析为 JSON，或 `narrowed` 不为 `true`、`files` 为空：执行原测试命令。
 4. `narrowed` 为 `true` 且 `files` 非空：按完整路径把 `files` 交给测试框架，并启用文件内筛选。
 5. 第 4 步交给测试框架的路径与过滤表达式合计超过保守上限（Windows 为 30000 个字符，其余平台为 200000 个字符）时：执行原测试命令。
+6. 第 4 步的收窄启动被系统以 `E2BIG` 拒绝时（上限按字符数估计，不等于各系统的真实限制，例如 Linux 上单个环境字符串最多 128 KiB），Node 入口（vitest）去掉选中文件变量，执行一次原测试命令；其余启动错误以 1 退出（fix-hook-skill-vitest-e2big，与 jest、Maven / Gradle 入口相同）。
 
 入口的退出码是测试框架的退出码。
 

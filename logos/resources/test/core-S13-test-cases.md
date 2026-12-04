@@ -1805,3 +1805,17 @@ AC-LAYERED-STRICT-11 由 `core-S35-test-cases.md` UT-S35-231、UT-S35-236 覆盖
 | ST-S13-96 | 端到端：Gradle 从常规配置接入，同一工作区连续三轮 | Step 1～10、EX-13.190、AC-TEST-RUNNERS-08、09 | 夹具 JG（起始配置 launcher 为 `testRuntimeOnly`） | ① 只按「JUnit 的接法」补齐依赖（launcher 改为 `testImplementation`）并放入文件，原测试命令为 `gradle test --rerun`；② 同一工作区、不清理构建目录，依次以清单 `["UT-S01-01"]`、`["UT-S01-02"]`、`["UT-S01-02"]` 运行入口；③ 对照：原测试命令不带 `--rerun`，重复第二轮的清单 | ① 测试编译成功；② 每一轮的调用记录与结果文件都是本轮的：01 一次、02 两次、02 两次；③ 对照中测试任务被判定为最新而未执行，调用记录为空（说明 `--rerun` 必需） |
 | ST-S13-97 | 端到端：JUnit 4 经 Vintage 引擎接入 | Step 1～10、AC-TEST-RUNNERS-09 | 夹具 JV（Maven 与 Gradle 各一份） | 经入口以清单 `["UT-S02-02"]` 运行 | 两种构建工具下 UT-S02-02 执行一次、UT-S02-01 未执行；结果文件恰为一行 UT-S02-02 `pass` |
 | ST-S13-98 | 端到端：分层验收经入口收窄（jest 与 Maven） | Step 1～10、AC-TEST-RUNNERS-01、07 | 夹具 JP 与 JM 各自作为 OpenLogos 项目：测试规格定义各自的用例，分层验收以完整档开启并提交；建立活跃提案，新增一条用例并 merge；`pre_run_command` 指向入口 | 本仓构建的 CLI 执行 `verify --format json` 与 `layered status --format json` | 两个项目都 `gate.result="PASS"`，调用记录只含提案集合内的用例，`layers.outside_result_count=0`；`layered status` 的 `last_run.result="narrowed"` |
+
+## S13 vitest 入口收窄启动遇 E2BIG 时回退测试（fix-hook-skill-vitest-e2big）
+
+> 覆盖功能规格 §2.112.7 第 6 步、`spec/test-results.md`「Node 入口（vitest）」；Team openlogos #25。入口取本仓 `spec/test-results.md` 对应代码块原文，只替换开头的项目配置常量；构造方式见用例行：vitest 入口只经环境变量传文件列表（jest 入口同时经参数与环境变量，总量翻倍），因此不能照搬 UT-S13-460 ⑧ 的规模；改为另加填充变量，使收窄启动明确超过系统上限，同时让假 `select-tests` 的输出低于入口读取输出的缓冲上限（评审 delta-r1 F2）。填充按多个变量给出，每个低于 Linux 单个环境字符串的上限（评审 delta-r2 F2）：单个超过 128 KiB 的填充变量在 Linux 上会让带着它的每一次启动都被拒。测试代码写入 OpenLogos reporter，`scenario_id="S13"`。
+
+### 单元测试
+
+| ID | 描述 | 来源 | 前置条件 | 输入/操作 | 预期输出 |
+|----|------|------|---------|------|---------|
+| UT-S13-470 | vitest 入口：收窄启动被系统以 E2BIG 拒绝时执行一次原测试命令 | §2.112.7、#25 | 取模板原文的 Node 入口（vitest），原测试命令配置为启动记录程序（记下参数与 `OPENLOGOS_SELECTED_TEST_FILES`、`OPENLOGOS_TEST_RESULTS_RESET` 后转交真实 vitest）；`LENGTH_LIMIT` 调大使其不先触发；夹具中两个测试文件 | 清单 `["UT-X01-1"]`；入口的环境中另有 6 个各 100,000 字符的填充变量（合计约 600,000 字符；每个低于 Linux 单个环境字符串 128 KiB 的上限，带着它们的入口、`select-tests` 与回退启动都能正常启动）；PATH 上的假 `select-tests` 返回 `narrowed=true` 与一份 JSON 长度约 600,000 字符的文件列表。输出低于入口读取 `select-tests` 输出的缓冲上限（`spawnSync` 缺省 1 MiB），入口能读到它并走到收窄启动；收窄启动的环境合计约 1.2 MB，超过 macOS 参数与环境总量的 1 MiB 上限；选中文件变量单个约 600,000 字符，超过 Linux 单个字符串 128 KiB 的上限。只有收窄启动携带这个超限的变量，因此两个平台上都只有收窄启动被拒，构造不依赖本机已有环境的大小。对照：去掉修复的入口在同一构造下以 1 退出（证明构造确实触发了 E2BIG） | 入口以 0 退出；启动记录恰有一条（被拒的那次没有运行记录程序），其中没有 `OPENLOGOS_SELECTED_TEST_FILES`、`OPENLOGOS_TEST_RESULTS_RESET` 为 `1`；两个测试文件的全部用例都执行。Windows 上不构造本用例（启动上限与报错码不同），平台跳过并写明原因 |
+
+### 自动化与证据要求
+
+- 写 OpenLogos reporter，测试名含对应 ID；平台跳过的结果写明原因，不得写 pass。
