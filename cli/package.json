@@ -1,6 +1,6 @@
 {
   "name": "@miniidealab/openlogos",
-  "version": "0.16.40",
+  "version": "0.16.41",
   "description": "CLI tool for the OpenLogos software engineering methodology",
   "type": "module",
   "bin": {
@@ -65,6 +65,9 @@
     "@types/node": "^25.5.0",
     "ajv-formats": "^3.0.1",
     "eslint": "^9.39.4",
+    "jest": "^30.5.2",
+    "jest-27": "npm:jest@^27.5.1",
+    "jest-environment-node-27": "npm:jest-environment-node@^27.5.1",
     "typescript": "^6.0.2",
     "typescript-eslint": "^8.58.0",
     "vitest": "^3.2.4"

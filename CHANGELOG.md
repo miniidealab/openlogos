@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.41] - 2026-12-04
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- 按清单选文件的测试入口支持 jest：Node 入口以 `--runTestsByPath` 交付选中文件的真实路径，jest 测试环境按叶用例本名筛掉清单外的用例（整组跳过时组内钩子不运行），jest 27 与 jest 30 行为一致。
+- 按清单选文件的测试入口支持 Java（JUnit 5，以及经 Vintage 引擎跑在 JUnit Platform 上的 JUnit 4）：JUnit Platform 结果监听器按方法本名的编号写结果（同一编号多次调用合并为一行、失败优先），发现后过滤器按方法来源筛掉清单外的方法；Maven 与 Gradle 共用一个 Node 入口，不向构建工具传 `-Dtest` / `--tests`。
+- code-implementor 技能第四步为 jest、Maven、Gradle 项目生成入口与配套文件。
+
+### 接入提示
+
+- Java 项目须让 `junit-platform-launcher` 在测试编译期可见（Maven `test` scope，Gradle `testImplementation`）；Gradle 的原测试命令须带 `--rerun`（Gradle 7.6 起），否则测试任务会被判为最新而不执行。
+- 使用前先在项目执行一次 `openlogos sync`，更新技能与规范副本。
+
 ## [0.16.40] - 2026-12-03
 
 本机全局发布（未发布到 npm）。

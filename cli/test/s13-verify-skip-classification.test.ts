@@ -435,6 +435,8 @@ fs.writeFileSync('logos/resources/verify/test-results.jsonl', results.map(r => J
       // select-eligible-test-files（code-r1 F5）：提案声明的 check:pytest-available 也要能在干净检出中恢复
       { name: 'pytest-available', command: 'node scripts/check-pytest-available.mjs' },
     ]);
+    // test-runners-jest-junit（code-r1 F3）：提案声明的 command:java / mvn / gradle 也要能在干净检出中恢复
+    expect(decl.commands).toEqual(['java', 'mvn', 'gradle']);
     expect(JSON.stringify(decl)).not.toMatch(/\/Volumes\/|\/Users\/|sandbox_root/);
     const { applyRepoVerifyRequirements } = await import('../../scripts/apply-repo-verify-requirements.mjs');
     const root = mkdtempSync(join(tmpdir(), 'openlogos-repo-req-'));
@@ -443,16 +445,16 @@ fs.writeFileSync('logos/resources/verify/test-results.jsonl', results.map(r => J
       copyFileSync(join(REPO, 'scripts/repo-verify-requirements.json'), join(root, 'scripts/repo-verify-requirements.json'));
       const cfgPath = join(root, 'logos/logos.config.json');
       // ① 干净检出：无配置 → 建立只含可共享声明的最小配置
-      expect(applyRepoVerifyRequirements(root)).toEqual({ action: 'created', added: ['linux-nondump-cc', 'pytest-available'] });
-      expect(JSON.parse(readFileSync(cfgPath, 'utf8'))).toEqual({ verify: { requirements: { checks: decl.checks } } });
+      expect(applyRepoVerifyRequirements(root)).toEqual({ action: 'created', added: ['command:java', 'command:mvn', 'command:gradle', 'linux-nondump-cc', 'pytest-available'] });
+      expect(JSON.parse(readFileSync(cfgPath, 'utf8'))).toEqual({ verify: { requirements: { commands: decl.commands, checks: decl.checks } } });
       // ② 已齐全：不改写
       const before = readFileSync(cfgPath, 'utf8');
       expect(applyRepoVerifyRequirements(root).action).toBe('unchanged');
       expect(readFileSync(cfgPath, 'utf8')).toBe(before);
-      // ③ 本机配置缺该检查：只补齐，其余字段原样保留
-      writeFileSync(cfgPath, JSON.stringify({ locale: 'zh', verify: { pre_run_command: 'x', requirements: { env: ['A'] } } }));
-      expect(applyRepoVerifyRequirements(root)).toEqual({ action: 'updated', added: ['linux-nondump-cc', 'pytest-available'] });
-      expect(JSON.parse(readFileSync(cfgPath, 'utf8'))).toEqual({ locale: 'zh', verify: { pre_run_command: 'x', requirements: { env: ['A'], checks: decl.checks } } });
+      // ③ 本机配置缺该检查与部分命令：只补齐，本机已有的命令与其余字段原样保留
+      writeFileSync(cfgPath, JSON.stringify({ locale: 'zh', verify: { pre_run_command: 'x', requirements: { env: ['A'], commands: ['docker', 'mvn'] } } }));
+      expect(applyRepoVerifyRequirements(root)).toEqual({ action: 'updated', added: ['command:java', 'command:gradle', 'linux-nondump-cc', 'pytest-available'] });
+      expect(JSON.parse(readFileSync(cfgPath, 'utf8'))).toEqual({ locale: 'zh', verify: { pre_run_command: 'x', requirements: { env: ['A'], commands: ['docker', 'mvn', 'java', 'gradle'], checks: decl.checks } } });
       // ④ 同名异命令：报错且不改写
       writeFileSync(cfgPath, JSON.stringify({ verify: { requirements: { checks: [{ name: 'linux-nondump-cc', command: 'true' }] } } }));
       const drift = readFileSync(cfgPath, 'utf8');
