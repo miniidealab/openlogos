@@ -3468,7 +3468,7 @@ SMOKE-core-21 / 23 的既有认领者是 `website/scripts/smoke-releases.mjs`（
 > - 单模块 `core` launched，`verify.layered.enabled: true`；
 > - 已合并测试规格：`core-S01-test-cases.md`（UT-S01-01、02）、`core-S02-test-cases.md`（UT-S02-01、02）、`core-S03-test-cases.md`（UT-S03-01、02，含「主链路用例」小节，列出 UT-S03-01）；另有已跟踪的源码文件 `src/core.ts`；
 > - `verify.pre_run_command` 指向夹具内的记录型脚本：每次被执行时在项目外追加一行调用记录（收到的清单、实际执行的用例 ID）；收到清单时只执行、只上报清单内的用例；按剧本决定每条用例写 pass 或 fail，缺省全部 pass；
-> - 全部内容提交后，经全局 `openlogos change <slug>` 建立活跃提案（guard 带 `baseRef`），声明 `assessment: assessed`、`shared_change: false`，`scenarios` 为 S02（由夹具函数写成含 `id` 与非空 `reason` 的对象）；提案期间修改 `src/core.ts`。
+> - 全部内容提交后，经全局 `openlogos change <slug>` 建立活跃提案（guard 带 `baseRef`），声明 `assessment: assessed`、`shared_change: false`，`scenarios` 为 S02（由夹具函数写成含 `id` 与非空 `reason` 的对象），并在提案目录写入一份 S02 的场景文档 delta（`deltas/prd/3-technical-plan/2-scenario-implementation/core-S02-fixture.md`），使 S02 同时是本提案 delta 触及的场景（分层验收按文件名判定，功能规格 §2.109.5；0.16.40 起完整档只纳入有 delta 或共享路径覆盖的场景，只来自声明的场景不再并入，§2.121.3）；提案期间修改 `src/core.ts`。
 > - 缺省提案集合为 UT-S02-01、UT-S02-02、UT-S03-01；UT-S01-01、UT-S01-02、UT-S03-02 在集合之外。
 >
 > **远端与远端接入记录**：项目外的一个本机裸仓库持有项目的全部对象并允许按对象取回；项目把它登记为远端，只配置 URL 与取回过滤器，并显式配置 `protocol.file.allow=always`。远端一侧每收到一次请求就在项目外的记录文件追加一行。每条用例都先执行对照步骤（不加保护、直接读取同一个缺失对象，记录中出现条目且对象被取回），证明记录有区分力；随后恢复缺失状态、清空记录，再执行全局 CLI。对照步骤失败判该用例 fail。
@@ -3543,7 +3543,7 @@ SMOKE-core-21 / 23 的既有认领者是 `website/scripts/smoke-releases.mjs`（
 > **夹具 `L`（分层）**：在 `P` 之上：
 > - 单模块 `core` launched，`verify.layered.enabled: true`；
 > - 已合并测试规格：`core-S01-test-cases.md`（UT-S01-01、02，含「主链路用例」小节，列出 UT-S01-01）、`core-S02-test-cases.md`（UT-S02-01、02）、`core-S03-test-cases.md`（UT-S03-01）；Python 文件与对应编号不写入测试规格；
-> - 全部内容提交后，经全局 `openlogos change <slug>` 建立活跃提案，声明 `assessment: assessed`、`shared_change: false`，`scenarios` 为 S02（由夹具函数写成含 `id` 与非空 `reason` 的对象）；提案期间修改一个源码文件；
+> - 全部内容提交后，经全局 `openlogos change <slug>` 建立活跃提案，声明 `assessment: assessed`、`shared_change: false`，`scenarios` 为 S02（由夹具函数写成含 `id` 与非空 `reason` 的对象），并在提案目录写入一份 S02 的场景文档 delta（`deltas/prd/3-technical-plan/2-scenario-implementation/core-S02-fixture.md`），使 S02 同时是本提案 delta 触及的场景（分层验收按文件名判定，功能规格 §2.109.5；0.16.40 起完整档只纳入有 delta 或共享路径覆盖的场景，只来自声明的场景不再并入，§2.121.3）；提案期间修改一个源码文件；
 > - 缺省提案集合为 UT-S01-01、UT-S02-01、UT-S02-02；UT-S01-02 与 UT-S03-01 在集合之外。其中 UT-S01-02 与集合内的 UT-S01-01 在同一个文件里。
 >
 > **模板来源**：测试入口、vitest 配置函数、vitest runner、vitest 配置与 TypeScript reporter 都取自一次性项目中由全局 `openlogos init` 部署的 `logos/spec/test-results.md`——「按清单选文件的测试入口」之下的「Node 入口（vitest）」「vitest 配置函数」「vitest runner」「vitest 配置的接法」，与「AI 生成 reporter 代码模板 > TypeScript (vitest / jest)」五个小节的代码块原文。smoke runner 只替换入口开头的项目配置常量并给 reporter 的函数加上导出，不另写等价实现。取不到这五个代码块时该用例 fail。vitest 使用缺省的按文件隔离。
@@ -3684,7 +3684,7 @@ SMOKE-core-21 / 23 的既有认领者是 `website/scripts/smoke-releases.mjs`（
 > - 仓库根有 `package.json`、`infra/router.toml`、`other/x.txt` 与一个源码文件 `src/a.txt`；
 > - `verify.pre_run_command` 指向 runner 写入一次性项目的测试入口：读取 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`，只为清单内的用例写通过结果（没有清单时为全部已定义用例写通过结果）；先清空结果文件，并把收到的清单变量原文与实际写出结果的用例记到项目外；
 > - `logos/logos.config.json` 的 `verify.layered` 由 runner 直接写为 `{"enabled": true, "shared_paths": <各用例指定>}`，与其余内容一起提交；
-> - 之后经全局 `openlogos change <slug>` 建立活跃提案（**不合并、没有切片清单**），「受影响场景」段由夹具函数写为 `assessment: assessed`、`shared_change: false`、`scenarios` 为 S02（含 `id` 与非空 `reason`）；提案期间修改 `src/a.txt`，再加各用例指定的改动。
+> - 之后经全局 `openlogos change <slug>` 建立活跃提案（**不合并、没有切片清单**），「受影响场景」段由夹具函数写为 `assessment: assessed`、`shared_change: false`、`scenarios` 为 S02（含 `id` 与非空 `reason`），并在提案目录写入一份 S02 的场景文档 delta（`deltas/prd/3-technical-plan/2-scenario-implementation/core-S02-fixture.md`），使 S02 同时是本提案 delta 触及的场景（分层验收按文件名判定，功能规格 §2.109.5；0.16.40 起完整档只纳入有 delta 或共享路径覆盖的场景，只来自声明的场景不再并入，§2.121.3）；提案期间修改 `src/a.txt`，再加各用例指定的改动。
 > - 缺省提案集合为 UT-S01-01、UT-S02-01、UT-S02-02；UT-S01-02、UT-S03-01、UT-S08-01、UT-S08-02 在集合之外，全量为 7 条。
 >
 > **测试入口不是被测对象**：它只决定上报哪些用例的结果。被测的是全局 `openlogos verify` 的集合计算、输出与警告，以及全局 `openlogos layered status` 的展示。
