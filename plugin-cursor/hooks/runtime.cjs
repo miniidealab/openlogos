@@ -1119,11 +1119,247 @@ function engineWriteTargets(root, trimmed) {
   }
 }
 
+// ── ① 文本识别的按段判定（guard-readonly-registry-access，Team #30；功能规格 §2.126.2）──────────────
+// 与 Claude Code plugin/bin/guard-check 内嵌脚本同一判据（共用测试向量 UT-S09-584）：先按宿主 shell（win32 为
+// PowerShell，其余为 Bash）识别引号、转义与完整重定向操作符，再按引号外顶层控制操作符切段（heredoc 正文不切），
+// 按词的角色（命令词 / 普通参数 / 重定向目标）判定写入信号；保守回退条件成立时按引入前的整条命令规则判定（只会多拦）。
+const GRS_FILE_RE = /environments\.yaml(?![.A-Za-z0-9_-])/;
+const GRS_END_RE = /environments\.yaml$/;
+const GRS_WRITE = new Set(('rm mv cp install ln rsync touch truncate tee sed perl awk gawk ed ex dd chmod chown unlink '
+  + 'remove-item set-content add-content out-file new-item copy-item move-item rename-item clear-content ri del erase sc ac ni rni clc').split(' '));
+const GRS_EXEC = new Set(('sh bash zsh dash ksh fish python python2 python3 node deno bun ruby php osascript pwsh powershell cmd '
+  + 'eval source . exec command builtin env sudo doas nohup time timeout nice xargs find parallel watch '
+  + 'invoke-expression iex invoke-command icm start-process foreach-object % where-object ?').split(' '));
+const GRS_KW_PS = new Set('if else elseif foreach for while do until switch function filter try catch finally trap'.split(' '));
+const GRS_KW_BASH = new Set('if then else elif fi while until for do done case esac function select coproc !'.split(' '));
+
+class GrsFallback extends Error {}
+const grsFallback = () => { throw new GrsFallback('fallback'); };
+
+function grsTokenize(s, ps) {
+  const segs = [];
+  let seg = { words: [], redirs: [] };
+  let w = null;
+  let pend = null;
+  const heredocs = [];
+  let i = 0;
+  const n = s.length;
+  const word = () => (w = w || { text: '', raw: '', dynamic: false, glob: false, quoted: false });
+  const flush = () => {
+    if (!w) return;
+    const cur = w; w = null;
+    if (!pend) { seg.words.push(cur); return; }
+    const p = pend; pend = null;
+    if (p.kind === 'heredoc') { heredocs.push({ delim: cur.text, strip: p.strip }); return; }
+    if (p.kind === 'herestring') { if (GRS_FILE_RE.test(cur.text) || GRS_FILE_RE.test(cur.raw)) grsFallback(); return; }
+    if (p.kind === 'dup' && !cur.quoted && /^(\d+|-)$/.test(cur.text)) return;
+    seg.redirs.push({ out: p.kind === 'out' || p.kind === 'dup', target: cur });
+  };
+  const endSeg = () => { flush(); if (pend) grsFallback(); segs.push(seg); seg = { words: [], redirs: [] }; };
+  const readHeredocs = () => {
+    while (heredocs.length) {
+      const h = heredocs.shift();
+      let body = '';
+      while (i < n) {
+        let e = s.indexOf('\n', i);
+        if (e < 0) e = n;
+        const line = s.slice(i, e);
+        i = e + 1;
+        if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) break;
+        body += line + '\n';
+      }
+      if (GRS_FILE_RE.test(body) || GRS_FILE_RE.test(body.replace(/['"\\`]/g, ''))) grsFallback();
+    }
+  };
+  // 命令替换 $(…) / 反引号：取到匹配的结束位置；内层提到登记表即回退，否则整体并入当前词并标记为动态（code-r1 F3）
+  const substEnd = (j, backtick) => {
+    let k;
+    if (backtick) {
+      for (k = j + 1; ; k += 1) {
+        if (k >= n) grsFallback();
+        if (s[k] === '\\') { k += 1; continue; }
+        if (s[k] === '`') { k += 1; break; }
+      }
+    } else {
+      const esc = ps ? '`' : '\\';
+      let depth = 0;
+      let q = null;
+      for (k = j + 1; ; k += 1) {
+        if (k >= n) grsFallback();
+        const ch = s[k];
+        if (q) {
+          if (ch === esc && q === '"') { k += 1; continue; }
+          if (ch === q) q = null;
+          continue;
+        }
+        if (ch === "'" || ch === '"') { q = ch; continue; }
+        if (ch === esc) { k += 1; continue; }
+        if (ch === '(') depth += 1;
+        else if (ch === ')') { depth -= 1; if (depth === 0) { k += 1; break; } }
+      }
+    }
+    const inner = s.slice(j, k);
+    if (GRS_FILE_RE.test(inner) || GRS_FILE_RE.test(inner.replace(/['"\\`]/g, ''))) grsFallback();
+    // 替换内部实际执行的命令同样按命令词与写入候选判定：执行包装、分组、去向无法确定等即回退（code-r2 F3）
+    grsJudge(grsTokenize(backtick ? s.slice(j + 1, k - 1) : s.slice(j + 2, k - 1), ps), ps);
+    return k;
+  };
+  const redirectStart = () => {
+    if (w && !w.quoted && (/^\d+$/.test(w.raw) || (ps && w.raw === '*'))) w = null; else flush();
+    if (pend) grsFallback();
+  };
+  while (i < n) {
+    const c = s[i];
+    const d = s[i + 1];
+    if (c === ' ' || c === '\t' || c === '\r') { flush(); i += 1; continue; }
+    if (c === '\n') { endSeg(); i += 1; readHeredocs(); continue; }
+    if (c === '#' && !w) {
+      if (ps && s[i - 1] === '<') grsFallback();
+      const e = s.indexOf('\n', i); i = e < 0 ? n : e; continue;
+    }
+    if (c === "'") {
+      word(); w.quoted = true;
+      let j = i + 1;
+      for (;;) {
+        if (j >= n) grsFallback();
+        if (s[j] === "'") { if (ps && s[j + 1] === "'") { w.text += "'"; j += 2; continue; } break; }
+        w.text += s[j]; j += 1;
+      }
+      w.raw += s.slice(i, j + 1); i = j + 1; continue;
+    }
+    if (c === '"') {
+      word(); w.quoted = true;
+      const esc = ps ? '`' : '\\';
+      let j = i + 1;
+      for (;;) {
+        if (j >= n) grsFallback();
+        const ch = s[j];
+        if (ch === esc && j + 1 < n) { w.text += s[j + 1]; j += 2; continue; }
+        if (ch === '"') break;
+        if ((!ps && ch === '`') || (ch === '$' && s[j + 1] === '(')) { const e = substEnd(j, ch === '`'); w.dynamic = true; w.text += s.slice(j, e); j = e; continue; }
+        if (ch === '$') w.dynamic = true;
+        w.text += ch; j += 1;
+      }
+      w.raw += s.slice(i, j + 1); i = j + 1; continue;
+    }
+    if (c === (ps ? '`' : '\\')) {
+      if (d === '\n') { i += 2; continue; }
+      word(); w.quoted = true; w.text += d || ''; w.raw += c + (d || ''); i += 2; continue;
+    }
+    if (ps && c === '@' && !w && (d === "'" || d === '"')) {
+      const end = s.indexOf('\n' + d + '@', i + 2);
+      if (end < 0) grsFallback();
+      const body = s.slice(i + 2, end);
+      if (GRS_FILE_RE.test(body) || GRS_FILE_RE.test(body.replace(/['"`]/g, ''))) grsFallback();
+      word(); w.quoted = true; w.text += body; w.raw += s.slice(i, end + 3); i = end + 3; continue;
+    }
+    if ((!ps && c === '`') || (c === '$' && d === '(')) {
+      const e = substEnd(i, c === '`');
+      word(); w.dynamic = true; w.text += s.slice(i, e); w.raw += s.slice(i, e); i = e; continue;
+    }
+    if ((!ps && c === '`') || c === '(' || c === ')' || c === '{' || c === '}') grsFallback();
+    if (c === ';') { endSeg(); i += 1; continue; }
+    if (c === '|') { endSeg(); i += (d === '|' || (!ps && d === '&')) ? 2 : 1; continue; }
+    if (c === '&') {
+      if (d === '&') { endSeg(); i += 2; continue; }
+      if (!ps && d === '>') { redirectStart(); pend = { kind: 'out' }; i += s[i + 2] === '>' ? 3 : 2; continue; }
+      if (ps && !w && seg.words.length === 0) { i += 1; continue; }
+      endSeg(); i += 1; continue;
+    }
+    if (c === '>') {
+      redirectStart();
+      let j = i + 1;
+      if (s[j] === '>') j += 1;
+      else if (!ps && s[j] === '|') j += 1;
+      if (s[j] === '&') { pend = { kind: 'dup' }; j += 1; } else pend = { kind: 'out' };
+      i = j; continue;
+    }
+    if (c === '<') {
+      if (ps) grsFallback();
+      redirectStart();
+      if (d === '<') {
+        if (s[i + 2] === '<') { pend = { kind: 'herestring' }; i += 3; }
+        else if (s[i + 2] === '-') { pend = { kind: 'heredoc', strip: true }; i += 3; }
+        else { pend = { kind: 'heredoc', strip: false }; i += 2; }
+      } else if (d === '>') { pend = { kind: 'out' }; i += 2; }
+      else if (d === '&') { pend = { kind: 'in' }; i += 2; }
+      else if (d === '(') grsFallback();
+      else { pend = { kind: 'in' }; i += 1; }
+      continue;
+    }
+    word();
+    if (c === '$') { if (d === '(') grsFallback(); w.dynamic = true; }
+    if (c === '*' || c === '?' || c === '[') w.glob = true;
+    if (c === '~' && w.raw === '') w.dynamic = true;
+    w.text += c; w.raw += c; i += 1;
+  }
+  endSeg();
+  readHeredocs();
+  return segs;
+}
+
+function grsCommandWord(seg, ps) {
+  for (const w of seg.words) {
+    if (!ps && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(w.raw)) continue;
+    const name = w.text.split(/[\\/]/).pop().toLowerCase();
+    const base = name === '.' ? name : name.replace(/\.exe$/, '').replace(/[\d.]+$/, '');
+    return { word: w, names: [name, base] };
+  }
+  return null;
+}
+
+function grsJudge(segs, ps) {
+  const kw = ps ? GRS_KW_PS : GRS_KW_BASH;
+  // $null 只在 PowerShell 中是丢弃目标；Bash 中是普通变量，按无法确定处理（code-r1 F1）
+  const undetermined = t => (t.dynamic || t.glob) && !(ps && /^\$null$/i.test(t.text));
+  for (const seg of segs) {
+    const cw = grsCommandWord(seg, ps);
+    if (cw) {
+      if (cw.word.dynamic) grsFallback();
+      if (cw.names.some(x => GRS_EXEC.has(x) || kw.has(x))) grsFallback();
+      if (cw.names.some(x => GRS_WRITE.has(x))) {
+        // 写类命令的普通参数不适用 $null 例外，只要是动态词或通配即回退（code-r2 F1）
+        for (const a of seg.words.slice(seg.words.indexOf(cw.word) + 1)) if (a.dynamic || a.glob) grsFallback();
+      }
+    }
+    for (const r of seg.redirs) if (r.out && undetermined(r.target)) grsFallback();
+  }
+  for (const seg of segs) {
+    const cw = grsCommandWord(seg, ps);
+    if (cw && cw.names.some(x => GRS_WRITE.has(x))) {
+      const text = seg.words.map(x => x.text).concat(seg.redirs.map(r => r.target.text)).join(' ');
+      if (GRS_FILE_RE.test(text)) return 'hit';
+    }
+    for (const r of seg.redirs) if (r.out && GRS_END_RE.test(r.target.text)) return 'hit';
+  }
+  return 'miss';
+}
+
+/** 按段判定的结论：hit / miss / fallback（同 guard-check 内嵌脚本输出）。 */
+function gatedRegistrySegmentsVerdict(trimmed, platform = process.platform) {
+  const ps = platform === 'win32';
+  try {
+    return grsJudge(grsTokenize(trimmed, ps), ps);
+  } catch {
+    return 'fallback';
+  }
+}
+
+/** 文本识别 ①：第 1 步不含登记表文件名即不命中；回退时按引入前的整条命令规则判定。 */
+function gatedRegistryTextHit(trimmed, platform = process.platform) {
+  const dequoted = trimmed.replace(/['"\\`]/g, '');
+  if (!GRS_FILE_RE.test(trimmed) && !GRS_FILE_RE.test(dequoted)) return false;
+  const verdict = gatedRegistrySegmentsVerdict(trimmed, platform);
+  if (verdict === 'hit') return true;
+  if (verdict === 'miss') return false;
+  return GATED_WRITE_RE.test(trimmed);
+}
+
 /** 可确定写入或删除已配置门禁登记表的 shell 命令判定；不相关返回 null。 */
 function gatedRegistryShellVerdict(root, trimmed, platform = process.platform) {
   if (!registryHasGates(root)) return null;
   const registry = path.resolve(root, ...GATED_REGISTRY_REL.split('/'));
-  const textHit = /environments\.yaml($|[^.A-Za-z0-9_-])/.test(trimmed) && GATED_WRITE_RE.test(trimmed);
+  const textHit = gatedRegistryTextHit(trimmed, platform);
   const engineHit = !textHit && platform !== 'win32'
     && engineWriteTargets(root, trimmed).some(p => path.resolve(root, p) === registry);
   if (!textHit && !engineHit) return null;
@@ -1750,6 +1986,7 @@ module.exports = {
   decideEdit,
   decidePathScope,
   decideShell,
+  gatedRegistrySegmentsVerdict,
   decideShellAfter,
   decideWindowsShell,
   deriveProposalStep,

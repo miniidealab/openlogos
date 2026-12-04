@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.46] - 2026-12-04
+
+本机全局发布（未发布到 npm）。
+
+### Fixed
+
+- 环境登记表 `logos/environments.yaml` 配置了部署门禁后，只读取它的 shell 命令不再被 guard 当作写入拒绝，例如带 `2>/dev/null` 或 `2>&1` 的查询、把内容重定向到其他文件、搜索词里含 `cp` 或 `>` 的 `grep`（#30）。guard 改为先识别引号与完整的重定向操作符，再按命令段判定，并区分命令名、普通参数与重定向目标：只有命令名是写类命令且同段提到登记表，或重定向目标是登记表时才算写入。Claude Code（`guard-check`，Bash 与 PowerShell）与 Cursor（`beforeShellExecution`，darwin 与 win32）同一判据。
+
+### 安全
+
+- 所有可确定写入、移动、删除登记表的形态仍被拒绝，包括 `>|`、`&>`、PowerShell `*>`、绝对路径与带引号的可执行路径、引号拆开的路径。无法可靠判定时按整条命令保守拒绝：heredoc 正文或命令替换中提到登记表、写入目标含变量或通配、命令里有会执行参数的程序（shell、解释器、`xargs`、`find` 等）或分组结构。
+- 未配置门禁的登记表判定与 0.16.45 相同；Edit / Write 的宿主审批、门禁识别与拒绝文案不变。
+
+### 接入提示
+
+- 升级后须在各项目执行 `openlogos sync`，更新项目内的 guard 副本（`.claude/openlogos/bin/guard-check`）与 Cursor hooks，新判定才会生效。
+
 ## [0.16.45] - 2026-12-04
 
 本机全局发布（未发布到 npm）。
