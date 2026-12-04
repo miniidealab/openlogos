@@ -2450,3 +2450,39 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - sync 改动了 `.claude/settings.json`（重复追加 SessionStart hook），按前几版部署记录同样还原，并登记 Team #23；`CLAUDE.md`、`AGENTS.md`、`logos/spec/cli-json-output.md` 随本部署记录一起提交。
 - 部署前自查：以 `scripts/smoke-layered-two-tier-scope.js` 的分派函数、本仓构建后的 CLI 试跑 SMOKE-core-436～440，5 条全部通过（对 0.16.39 反证 436～439 失败）；自查不写 smoke 结果文件，正式结论以 `openlogos smoke --env test` 为准。
 - 未执行：`npm publish`、dist-tag、`git tag`、`git push`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test` 写出。
+
+## 部署记录 2026-12-04T02:29:51.944Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: d59783d5-4c8a-43dc-b71e-f0a7997fd5e0
+- ref_requested: 8dc963b6ec8a232e5cbe0a9916bbb5641569f123（HEAD）
+- ref: 8dc963b6ec8a232e5cbe0a9916bbb5641569f123
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 30539 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/d59783d5-4c8a-43dc-b71e-f0a7997fd5e0.log
+- previous_ref: 8ae7c8a3bfc9f6498955e21b0b04d845ba3c38f1
+
+### 部署记录补充（test-runners-jest-junit，0.16.41）
+
+- 版本：升版前检查 `cli/package.json` = `0.16.40`、`npm view @miniidealab/openlogos@0.16.41 version` 返回 E404，随后以 `node cli/scripts/bump-version.mjs 0.16.41` 升版；源码候选 `LOCAL_RELEASE_CANDIDATE_VERSION` = `0.16.41`、回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.40`。部署后全局 `openlogos --version` = `0.16.41`，等于回执 `candidate_version` 与源码候选版本，也等于本次批准的目标版本（AC-TEST-RUNNERS-13）。
+- 制品身份：
+  - 入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，与回执 `entry_realpath` 一致；入口 SHA-256 `af0514e5…a0fe0c`，等于回执 `candidate_entry_sha256`。
+  - 候选 tarball `logos/.openlogos-runtime/local-install/candidates/d59783d5-4c8a-43dc-b71e-f0a7997fd5e0.tgz`，SHA-256 `0fbd2351…9ff8`。
+  - 回滚制品 `logos/.openlogos-runtime/local-install/rollback/d59783d5-4c8a-43dc-b71e-f0a7997fd5e0.tgz`，SHA-256 `7bb965d2…1ae7c7`（等于 0.16.40 部署的候选 tarball）。
+- 回滚身份（三项各按事实来源）：
+  - 源码回滚常量：`0.16.40`，与规划值一致。
+  - 脚本失败回装：回执 `previous_version` = `0.16.40`、`previous_entry_sha256` = `af0514e5…a0fe0c`（入口文件在两版间内容相同；本次部署成功，未触发回装）。
+  - 显式回退目标：部署后 `openlogos env show test --format json` 的 `data.previous_ref` = `8ae7c8a3bfc9f6498955e21b0b04d845ba3c38f1`（0.16.40），与规划值一致；`data.current_ref` = `8dc963b6ec8a232e5cbe0a9916bbb5641569f123`。
+  - 审计：部署前读到的 `data.current_ref` = `8ae7c8a3…`、`data.previous_ref` = `8e39600b…`，与写提案时的观测值一致，期间没有其他部署。
+- 源码回归（升版后）：`npm run lint` 0 error、`npx tsc --noEmit` 通过、`npm run build` 通过；`npm test` 共 3937 条，通过 3927、跳过 6、失败 4。4 条失败都早于本提案、与本提案改动无关：
+  - ST-S11-49：`plugin/bin/guard-check` 在 layered-two-tier-scope（9fcc2568）中改动，`cli/test/fixtures/s11-banner/baseline.json` 未随之更新；本提案未改动该脚本（与 77bbaa68 的 SHA-256 相同）。
+  - `s13-smoke-select-tests-runner`（SMOKE-core-381～384）、`s13-smoke-shared-path-coverage-runner`（SMOKE-core-394～399）、`s13-smoke-verify-git-local-runner`（SMOKE-core-379）：旧安装态 runner 的判据与 0.16.40 分层两档语义不符，已定另立提案修正。
+  - 本提案的用例（UT-S13-458～469、ST-S13-94～98）与 S13 既有「按清单选测试文件」用例、S08 技能托管副本用例全部通过；final verify（提案级简易档）执行 50 条、失败 0。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.41）执行，26 份规范同步。读回：
+  - `logos/spec/test-results.md` 与根 `spec/test-results.md` 逐字节一致；`logos/skills/code-implementor/SKILL.md` 与根 `skills/` 的同名文件逐字节一致；
+  - 根 `CLAUDE.md`、`AGENTS.md` 与 `logos/logos.config.json` 未被 sync 改动（SHA-256 前后相同）；
+  - sync 改动了 `.claude/settings.json`（重复追加 SessionStart hook、改写 hook 命令写法），按前几版部署记录同样还原（Team #23）。
+- 部署前自查：以 `scripts/smoke-test-runners-jest-junit.js` 的分派函数、本仓构建后的 CLI 试跑 SMOKE-core-442～445，4 条全部通过（另在空的 Maven / Gradle 缓存上通过；以失败的 select-tests 反证 442、443 判 fail）；自查不写 smoke 结果文件，正式结论以 `openlogos smoke --env test` 为准。
+- 未执行：`npm publish`、dist-tag、`git tag`、`git push`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
