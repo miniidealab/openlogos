@@ -1051,3 +1051,14 @@ scenarios:
   - 完整档（`tier: "full"`，缺省）：受影响场景只纳入有 delta 的场景，以及项目在 `verify.layered.shared_paths` 中为被改动文件配置的覆盖场景；只来自声明的场景列在报告里（「该声明未额外纳入用例」），不额外执行。声明不可用仍判 FAIL（`layered_declaration_unusable`），`shared_change: true` 仍全量。
 - **需要回归一个没有 delta 的场景时**：分层验收不按声明逐场景回归。确实需要时，在完整档下声明 `shared_change: true`（本次全量），或在发布前执行 `openlogos verify --release`。
 - **谁检查**：`openlogos change-lint` 在声明可用时，对声明了却没有 delta 的场景给出警告 `affected_scenarios_without_delta`（不计违规、不改退出码）；其余检查不变。
+
+## 合并目标只经增量合并改动（merged-target-protection）
+
+> 来源变更：merged-target-protection（openlogos #26）。功能规格 §2.123；`spec/pretooluse-guard.md`「合并目标判定」。
+
+1. 提案合并之后、归档之前，`SPEC_MERGED.merge_baseline.targets[].path` 列出的合并目标（包括根目录 `spec/`、`skills/` 等，不只 `logos/resources/`）只能改本提案 `deltas/` 下对应的 delta，由增量合并（`openlogos merge <slug>`）落盘。不得直接修改这些主文档，也不得「delta 与主文档各改一遍」。
+2. 自测需要新内容时，以 delta 的修改为准，等增量合并落盘后再测；不要为测试临时改主文档。
+3. 已经发生漂移时：
+   - 直接改动与新 delta 的合并结果逐字相同：普通 `openlogos merge <slug>` 自动采用；
+   - 含 delta 之外的改动：`openlogos merge <slug> --restore-drift` 先把改动存为提案目录 `reviews/drift/` 下的补丁，再按 delta 写回；补丁的去留交给评审处置。
+4. 半自动模式下 `merge` 仍是人类确认点；`--restore-drift` 属于同一授权，不另设确认点。
