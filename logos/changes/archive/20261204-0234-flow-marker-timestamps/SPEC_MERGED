@@ -1,0 +1,218 @@
+{
+  "type": "merge_complete",
+  "completed_at": "2026-12-04T09:53:09.872Z",
+  "test_change_set": {
+    "schema": "openlogos/test-change-set@1",
+    "change": "flow-marker-timestamps",
+    "module": "core",
+    "source": "semantic-before-after-diff",
+    "changed_test_ids": [
+      "SMOKE-core-452",
+      "SMOKE-core-453",
+      "ST-S09-225",
+      "UT-S09-541",
+      "UT-S09-568",
+      "UT-S09-569",
+      "UT-S09-570",
+      "UT-S09-571",
+      "UT-S09-572",
+      "UT-S24-42",
+      "UT-S24-43",
+      "UT-S24-44",
+      "UT-S24-45",
+      "UT-S24-46",
+      "UT-S24-47"
+    ],
+    "removed_test_ids": [],
+    "targets": [
+      {
+        "target_path": "logos/resources/test/core-S09-test-cases.md",
+        "before_sha256": "76ec180a0339fc6825e08544a5b68c102303ca6d889d675094858015b847abeb",
+        "after_sha256": "88c0c7b471d507733489b5da812b0dfdce532e7e1039da16a11535efda1ee586"
+      },
+      {
+        "target_path": "logos/resources/test/core-S24-test-cases.md",
+        "before_sha256": "b123b5c33e4b562d96e0b050974b603e0c8fb05811e69efff1f9801c93a94434",
+        "after_sha256": "3e89284930eac5037a0cbd3d51645dafc68ce077b338c5cb87ad00bebce2782f"
+      },
+      {
+        "target_path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "before_sha256": "a3be4e0d7ac388ba054e6f6eb91ec757e9379bc1c81b7ae3e3ff9d72287f7bc5",
+        "after_sha256": "392858b75e49c99dde99ff75a872e32838f6ca40a7b3f896a96698c0d66c5a07"
+      }
+    ],
+    "sha256": "sha256:edf3c5a5c8edf36ae29c533f18d02fe586c2116fd36d7bf0fb7c2f2b67f23b14"
+  },
+  "merge_baseline": {
+    "schema": "openlogos/merge-baseline@1",
+    "delta_digest": "sha256:62ad9fcad704cb42bfbc1a2bfa92afe1f50b8fb93730b5af717986b9d1857b2c",
+    "prototypes": [],
+    "targets": [
+      {
+        "path": "logos/resources/prd/1-product-requirements/core-01-requirements.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "9b25f68abe7f2ac2539a65dce4e9b8010f08f3b4626176a0dda583235d90163b",
+          "git_blob": "519c00be136100581b9f04bd831786a930bd2cb5"
+        },
+        "after_sha256": "2cea3bd433b0a3b6052d39a6e4585fde31966713fac2407def191c3ae1232213",
+        "after": {
+          "git_blob": "75ff683638a9b7a63d8dd071ca5d4fac9bfab5bd"
+        }
+      },
+      {
+        "path": "logos/resources/prd/2-product-design/1-feature-specs/core-01-feature-specs.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "5d95a57c6beafae6c3d627f9e3f44b15fc7bff47574848af0789b06bb7c4f5ad",
+          "git_blob": "88b00fff9a42497ceb10f480bca026ce2c179fdd"
+        },
+        "after_sha256": "364f792640454fcd7175eb5956b6a5cdc8346744b0162835a617b5da8cefeba8",
+        "after": {
+          "git_blob": "c915d9528ef778586c497887316702daa5162a1b"
+        }
+      },
+      {
+        "path": "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S09-change-lifecycle.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "8b841cdea89d6ac9324d263222ff75e6d717a072524d07ef035425369105a168",
+          "git_blob": "b8fdd7e2e5986bc0ff8f7ae18bb27b822d6cba74"
+        },
+        "after_sha256": "9a7c3cfd18d8003ec7d9bd7928227e0ab8e308e2ce7e6199a8614f59891ca0fc",
+        "after": {
+          "git_blob": "a31ca85c917a516d3c11a55247ac05f42e704eaa"
+        }
+      },
+      {
+        "path": "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "351917a561e41aa551c971bbc6fbae7a4f7cf905534f8d73bb5f576304511aca",
+          "git_blob": "76780414aa730091a3dbdcc1b84a595708c824e8"
+        },
+        "after_sha256": "93bc5e776b14b04b2bf234d79c77a95524c86893ab2dcf5a035bb012e663d177",
+        "after": {
+          "git_blob": "9f0a13e5d6d61933872e91294a004012081f917d"
+        }
+      },
+      {
+        "path": "logos/resources/test/core-S09-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "76ec180a0339fc6825e08544a5b68c102303ca6d889d675094858015b847abeb",
+          "git_blob": "f84f0fd0cd786f926514539bcf9c5a82975cb436"
+        },
+        "after_sha256": "88c0c7b471d507733489b5da812b0dfdce532e7e1039da16a11535efda1ee586",
+        "after": {
+          "git_blob": "bd5977560aa9e56b6d8814cbcdf6197a652f9df6"
+        },
+        "case_changes": {
+          "changed": [
+            "ST-S09-225",
+            "UT-S09-541",
+            "UT-S09-568",
+            "UT-S09-569",
+            "UT-S09-570",
+            "UT-S09-571",
+            "UT-S09-572"
+          ],
+          "removed": []
+        }
+      },
+      {
+        "path": "logos/resources/test/core-S24-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "b123b5c33e4b562d96e0b050974b603e0c8fb05811e69efff1f9801c93a94434",
+          "git_blob": "8adbed9ce53e8a2f4481f094d3d28e23d6ad5539"
+        },
+        "after_sha256": "3e89284930eac5037a0cbd3d51645dafc68ce077b338c5cb87ad00bebce2782f",
+        "after": {
+          "git_blob": "71cdc376d8d2bfa14f0b6e28853db63e39624402"
+        },
+        "case_changes": {
+          "changed": [
+            "UT-S24-42",
+            "UT-S24-43",
+            "UT-S24-44",
+            "UT-S24-45",
+            "UT-S24-46",
+            "UT-S24-47"
+          ],
+          "removed": []
+        }
+      },
+      {
+        "path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "a3be4e0d7ac388ba054e6f6eb91ec757e9379bc1c81b7ae3e3ff9d72287f7bc5",
+          "git_blob": "a5141f5a884fbc675ae0b001f1ef305826ba9e66"
+        },
+        "after_sha256": "392858b75e49c99dde99ff75a872e32838f6ca40a7b3f896a96698c0d66c5a07",
+        "after": {
+          "git_blob": "7a79c19dff14e1ba5b1ebfe27233991a6d9f3308"
+        }
+      },
+      {
+        "path": "spec/change-management.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "0d5ee4ba598cd68c2093b9ff7352ff54a3f548b55bbd11f4796abd2a3886d417",
+          "git_blob": "89e8209be55df5bdbba5731e5cd02bee6da573dc"
+        },
+        "after_sha256": "0e007da32c3985d00b923141c34e540b52ded0743463f6146dc3cad55a666a06",
+        "after": {
+          "git_blob": "fbf264996e3ca3ac2319832105f6997bd1347d43"
+        }
+      },
+      {
+        "path": "spec/cli-json-output.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "6f9350e1c0d20ed0a304cf989efc4096fcca8f7455e1436477663d269adc9bac",
+          "git_blob": "bf26ddc2a401142b62a0442c87a56deb3eb76ee3"
+        },
+        "after_sha256": "b36f725f6fc7b6486abfd6715e84f46a478e7b92341fe85cec4de14ab6dd5ac2",
+        "after": {
+          "git_blob": "c8bf628fdfc62ab28d3bc156872d95b3f95f26a1"
+        }
+      },
+      {
+        "path": "spec/flow-spec.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "7d9cd5a3f98592be57dbbba92ded015b8cc14adb7d76b8281bd3ee8616112597",
+          "git_blob": "d7328b42b446310b84004ff011cc2fd717f9628e"
+        },
+        "after_sha256": "0d8c99f626d0f0f9155571cebe601eedfebe28bf544e4d8290af9bf2f8b1c1f1",
+        "after": {
+          "git_blob": "4bb79eb2a3352afa67437621283a8dfc872e92a7"
+        }
+      }
+    ]
+  },
+  "amendments": [
+    {
+      "amended_at": "2026-12-04T10:14:52.906Z",
+      "previous_delta_digest": "sha256:c34a6aee6ea4520f5e2138584de7f351e75163864903f3a5219981615acf4b3c",
+      "delta_digest": "sha256:62ad9fcad704cb42bfbc1a2bfa92afe1f50b8fb93730b5af717986b9d1857b2c",
+      "targets_recomposed": [
+        "logos/resources/prd/1-product-requirements/core-01-requirements.md",
+        "logos/resources/prd/2-product-design/1-feature-specs/core-01-feature-specs.md",
+        "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S09-change-lifecycle.md",
+        "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+        "logos/resources/test/core-S09-test-cases.md",
+        "logos/resources/test/core-S24-test-cases.md",
+        "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "spec/change-management.md",
+        "spec/cli-json-output.md",
+        "spec/flow-spec.md"
+      ],
+      "targets_added": [],
+      "targets_restored": [],
+      "invalidated_markers": []
+    }
+  ]
+}
