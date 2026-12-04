@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261204T053052421Z-verify-ec6766",
+  "kind": "verify",
+  "started_at": "2026-12-04T05:30:52.421Z",
+  "finished_at": "2026-12-04T05:31:16.521Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "merged-target-protection",
+    "run_dir": "verify-runs/20261204T053052421Z-verify-ec6766"
+  },
+  "module_scope": null,
+  "verify_mode": "slice-checkpoint",
+  "attempted_slice_id": "slice-01-drift-adopt-status",
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 4,
+    "executed": 4,
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 4,
+    "inside_result_count": 4,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "21cb841b64f19e253157aef4c65a2d46dce59387",
+    "dirty": true
+  },
+  "cli_version": "0.16.42",
+  "raw_location": "proposal"
+}
