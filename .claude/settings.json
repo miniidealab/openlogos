@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/openlogos/bin/guard-post-check.cjs\" check"
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/openlogos/bin/guard-post-check.cjs\" check"
           }
         ]
       }
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/openlogos/bin/guard-post-check.cjs\" check"
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/openlogos/bin/guard-post-check.cjs\" check"
           }
         ]
       }
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/openlogos/bin/guard-post-check.cjs\" check --stop"
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/openlogos/bin/guard-post-check.cjs\" check --stop"
           }
         ]
       }
