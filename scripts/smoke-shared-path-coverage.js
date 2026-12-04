@@ -52,6 +52,14 @@ const REPORT = 'logos/resources/verify/acceptance-report.md';
 const PROPOSAL = 'spdc-smoke';
 /** 缺省提案集合：主链路 UT-S01-01 与声明场景 S02 的两条；UT-S01-02、UT-S03-01、S08 的两条在集合之外。 */
 export const P_IDS = ['UT-S01-01', 'UT-S02-01', 'UT-S02-02'];
+
+/**
+ * S02 的场景文档 delta（fix-stale-regression-baselines）：让 S02 同时是本提案 delta 触及的场景（分层验收按文件名判定，
+ * 功能规格 §2.109.5）。0.16.40 起完整档只纳入有 delta 或共享路径覆盖的场景（§2.121.3），只来自声明的场景不再并入；
+ * 有了这份 delta，S02 在各历史版本与当前版本上都进入受影响场景，缺省提案集合不变。
+ */
+const S02_DELTA_REL = 'deltas/prd/3-technical-plan/2-scenario-implementation/core-S02-fixture.md';
+const S02_DELTA = '## MODIFIED — S02 夹具场景\n\n夹具 delta：本提案改到 S02 的场景文档。\n';
 export const S08_IDS = ['UT-S08-01', 'UT-S08-02'];
 export const ALL_IDS = ['UT-S01-01', 'UT-S01-02', 'UT-S02-01', 'UT-S02-02', 'UT-S03-01', 'UT-S08-01', 'UT-S08-02'];
 const CHILD_TIMEOUT_MS = (() => {
@@ -206,7 +214,7 @@ fs.writeFileSync(resultPath, run.map(id => JSON.stringify({ id, status: 'pass', 
  * S02、S03、S08；仓库根有 package.json、infra/router.toml、other/x.txt、src/a.txt；verify.layered 由 runner 直接写为
  * { enabled: true, shared_paths: <各用例指定> }（sharedPaths 为 undefined 时不写 shared_paths）。
  * proposal 为 false 时不建立提案（只提交）；否则经被测 CLI 的 change 建立活跃提案（不合并、没有切片清单），声明
- * assessed / shared_change / scenarios: [S02]，提案期间修改 src/a.txt。
+ * assessed / shared_change / scenarios: [S02]，在提案目录写入 S02 的场景文档 delta（S02_DELTA_REL），提案期间修改 src/a.txt。
  */
 export async function fixtureG(entry, tag, { sharedPaths, proposal = true, sharedChange = false } = {}) {
   const root = tempDir(tag);
@@ -238,6 +246,7 @@ export async function fixtureG(entry, tag, { sharedPaths, proposal = true, share
   if (!proposal) return fx;
   await cli(entry, root, ['change', PROPOSAL]);
   setDeclaration(root, sharedChange);
+  put(root, join('logos/changes', PROPOSAL, S02_DELTA_REL), S02_DELTA);
   put(root, 'src/a.txt', 'a2\n');
   return fx;
 }

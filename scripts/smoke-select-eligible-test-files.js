@@ -360,7 +360,15 @@ async function git(root, args) {
 const PROPOSAL = 'setf-smoke';
 const P_IDS = ['UT-S01-01', 'UT-S02-01', 'UT-S02-02'];
 
-/** 夹具 L：在 P 之上建立单模块 launched、分层开启的项目与活跃提案；提案集合为 P_IDS。 */
+/**
+ * S02 的场景文档 delta（fix-stale-regression-baselines）：让 S02 同时是本提案 delta 触及的场景（分层验收按文件名判定，
+ * 功能规格 §2.109.5）。0.16.40 起完整档只纳入有 delta 或共享路径覆盖的场景（§2.121.3），只来自声明的场景不再并入；
+ * 有了这份 delta，S02 在各历史版本与当前版本上都进入受影响场景，缺省提案集合不变。
+ */
+const S02_DELTA_REL = 'deltas/prd/3-technical-plan/2-scenario-implementation/core-S02-fixture.md';
+const S02_DELTA = '## MODIFIED — S02 夹具场景\n\n夹具 delta：本提案改到 S02 的场景文档。\n';
+
+/** 夹具 L：在 P 之上建立单模块 launched、分层开启的项目与活跃提案（声明 S02，并写入 S02 的场景文档 delta）；提案集合为 P_IDS。 */
 export async function fixtureL(entry, tag) {
   const fx = await fixtureP(entry, tag, { withEntry: true });
   const { root } = fx;
@@ -391,6 +399,7 @@ export async function fixtureL(entry, tag) {
   const next = content.replace(/(## 受影响场景\s*\n+```yaml\n)[\s\S]*?(```)/, (_m, open, close) => `${open}${yaml}${close}`);
   if (next === content) throw new Error('proposal.md 中找不到可改写的「受影响场景」段');
   writeFileSync(proposalPath, next);
+  put(root, join('logos/changes', PROPOSAL, S02_DELTA_REL), S02_DELTA);
   put(root, 'src/core.ts', 'export const core = 2;\n');
   return fx;
 }

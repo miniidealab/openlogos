@@ -189,6 +189,14 @@ const PROPOSAL = 'vgl-smoke';
 const TEST_DIR = 'logos/resources/test';
 const ALL_IDS = ['UT-S01-01', 'UT-S01-02', 'UT-S02-01', 'UT-S02-02', 'UT-S03-01', 'UT-S03-02'];
 const P_IDS = ['UT-S02-01', 'UT-S02-02', 'UT-S03-01'];
+
+/**
+ * S02 的场景文档 delta（fix-stale-regression-baselines）：让 S02 同时是本提案 delta 触及的场景（分层验收按文件名判定，
+ * 功能规格 §2.109.5）。0.16.40 起完整档只纳入有 delta 或共享路径覆盖的场景（§2.121.3），只来自声明的场景不再并入；
+ * 有了这份 delta，S02 在各历史版本与当前版本上都进入受影响场景，缺省提案集合不变。
+ */
+const S02_DELTA_REL = 'deltas/prd/3-technical-plan/2-scenario-implementation/core-S02-fixture.md';
+const S02_DELTA = '## MODIFIED — S02 夹具场景\n\n夹具 delta：本提案改到 S02 的场景文档。\n';
 const MISSING_NOTE = '本地缺少对象，验收不从远端取回';
 
 const GIT_ID = { GIT_AUTHOR_NAME: 'vgl', GIT_AUTHOR_EMAIL: 'vgl@example.invalid', GIT_COMMITTER_NAME: 'vgl', GIT_COMMITTER_EMAIL: 'vgl@example.invalid' };
@@ -231,7 +239,7 @@ export function objectSnapshot(root) {
  * 夹具 G（分层）：经被测 CLI init 建立项目后写入——单模块 core launched、verify.layered.enabled 为 true；已合并测试规格
  * core-S01（UT-S01-01、02）、core-S02（UT-S02-01、02）、core-S03（UT-S03-01、02，主链路小节列 UT-S03-01）；已跟踪的 src/core.ts。
  * 全部内容提交后（opts.proposal 不为 false 时）经被测 CLI `change vgl-smoke` 建立活跃提案，声明 scenarios 为 S02
- * （写成含 id 与非空 reason 的对象），并在提案期间修改 src/core.ts。
+ * （写成含 id 与非空 reason 的对象），在提案目录写入 S02 的场景文档 delta（S02_DELTA_REL），并在提案期间修改 src/core.ts。
  * 随后登记一个可以按需提供对象的本机远端（只配置 URL 与取回过滤器，显式配置 protocol.file.allow=always），
  * 远端一侧每收到一次请求就在项目外追加一行远端接入记录。被测 CLI 的 git 调用由 git 自己经 GIT_TRACE 记到项目外的文件
  *（不依赖 PATH 查找与可执行脚本，Windows 上同样可用）。
@@ -262,6 +270,7 @@ export async function fixtureG(entry, tag, opts = {}) {
     const next = content.replace(/(## 受影响场景\s*\n+```yaml\n)[\s\S]*?(```)/, (_m, open, close) => `${open}${yaml}${close}`);
     if (next === content) throw new Error('proposal.md 中找不到可改写的「受影响场景」段');
     writeFileSync(path, next);
+    put(root, join('logos/changes', PROPOSAL, S02_DELTA_REL), S02_DELTA);
     put(root, 'src/core.ts', 'export const core = 2;\n');
   }
   // 远端与远端接入记录
