@@ -7,10 +7,10 @@
 | Metric | Value |
 |--------|-------|
 | 级别 / Level | 提案级（简易）/ proposal (lite) |
-| Defined cases | 41 |
+| Defined cases | 40 |
 | Manual cases (excluded) | 0 |
-| Executed cases | 41 |
-| Passed | 41 |
+| Executed cases | 40 |
+| Passed | 40 |
 | Failed | 0 |
 | Skipped | 0 |
 | Uncovered | 0 |
@@ -22,8 +22,8 @@
 
 - Mode: `final`
 - Attempted slice: `null`
-- Confirmed slices: `slice-01-english-deployment-decision`, `slice-02-scaffold-default-deploy`, `slice-03-skill-semantics-and-release`
-- Eligible tests: 41
+- Confirmed slices: `slice-01-claude-guard-segment-recognition`, `slice-02-cursor-same-recognition`, `slice-03-release-0-16-46-smoke`
+- Eligible tests: 40
 - Pending tests: 0
 - Final: true
 
@@ -31,11 +31,11 @@
 
 | 层 / Layer | 用例数 / Cases |
 |---|---|
-| 本提案用例 / Changed | 8 |
+| 本提案用例 / Changed | 7 |
 | 受影响用例 / Affected | 0 |
 | 主链路用例 / Main path | 33（上限 / limit 50） |
-| 合计（提案集合）/ Total | 41 |
-| 本次执行集合 / Execution | 41 |
+| 合计（提案集合）/ Total | 40 |
+| 本次执行集合 / Execution | 40 |
 
 - 档位 / Tier：简易档 / lite
 - 简易档不评估受影响场景，相关场景由完整档或发布级验收覆盖 / the lite tier does not evaluate affected scenarios; they are covered by the full tier or the release-level run
@@ -48,8 +48,8 @@
 
 ## 全量回归提醒 / Full Regression Reminder
 
-- 代码线 / code line：`ad5bce3`；平台 / platform：`darwin-arm64`
+- 代码线 / code line：`46baf1c`；平台 / platform：`darwin-arm64`
 - 当前代码线在本平台尚无发布级通过记录 / no release-level pass on this code line for this platform yet
-- 尚未被发布级验收覆盖的提案 / proposals not yet covered：31 — default-deploy-env-and-spec-debt、enable-layered-verify、fix-change-lint-delta-false-rejects、fix-claude-hook-windows-powershell-fallback、fix-claude-settings-local-eol、fix-delta-touched-by-case-change、fix-hook-skill-vitest-e2big、fix-public-upgrade-0-16-22、fix-smoke-runner-discovery-overflow、fix-smoke-runner-discovery-review-gaps、fix-stale-regression-baselines、flow-marker-timestamps、guard-runtime-state-exempt、layered-decl-fail-and-flow-timeline、layered-lite-tier、layered-status-enable、layered-two-tier-scope、layered-verification、merged-target-protection、release-0-16-21、release-gate-and-shared-coverage、select-eligible-test-files、shared-path-declared-coverage、smoke-manual-acceptance、test-runners-jest-junit、verify-flaky-rerun、verify-git-local-only、verify-precheck-not-loop-iter、verify-scope-fields-and-slice-module、verify-self-sufficient-cases、windows-latest-release-gate
+- 尚未被发布级验收覆盖的提案 / proposals not yet covered：32 — default-deploy-env-and-spec-debt、enable-layered-verify、fix-change-lint-delta-false-rejects、fix-claude-hook-windows-powershell-fallback、fix-claude-settings-local-eol、fix-delta-touched-by-case-change、fix-hook-skill-vitest-e2big、fix-public-upgrade-0-16-22、fix-smoke-runner-discovery-overflow、fix-smoke-runner-discovery-review-gaps、fix-stale-regression-baselines、flow-marker-timestamps、guard-readonly-registry-access、guard-runtime-state-exempt、layered-decl-fail-and-flow-timeline、layered-lite-tier、layered-status-enable、layered-two-tier-scope、layered-verification、merged-target-protection、release-0-16-21、release-gate-and-shared-coverage、select-eligible-test-files、shared-path-declared-coverage、smoke-manual-acceptance、test-runners-jest-junit、verify-flaky-rerun、verify-git-local-only、verify-precheck-not-loop-iter、verify-scope-fields-and-slice-module、verify-self-sufficient-cases、windows-latest-release-gate
 - 全量回归用 `openlogos verify --release`；本提醒不改变门禁结论 / run `openlogos verify --release` for full regression; this reminder does not change the gate
 

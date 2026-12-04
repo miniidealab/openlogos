@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261204T161322949Z-verify-af5800",
+  "kind": "verify",
+  "started_at": "2026-12-04T16:13:22.950Z",
+  "finished_at": "2026-12-04T16:15:02.494Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "guard-readonly-registry-access",
+    "run_dir": "verify-runs/20261204T161322949Z-verify-af5800"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 40,
+    "executed": 40,
+    "passed": 40,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 40,
+    "inside_result_count": 40,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "46baf1c58d79b6aa5dbc9591dcd2ed91cfd05bbd",
+    "dirty": true
+  },
+  "cli_version": "0.16.45",
+  "raw_location": "proposal"
+}
