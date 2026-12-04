@@ -1,0 +1,56 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261204T143242501Z-verify-e3bb56",
+  "kind": "verify",
+  "started_at": "2026-12-04T14:32:42.501Z",
+  "finished_at": "2026-12-04T14:33:10.109Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "FAIL",
+    "reason": "failed_cases"
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "default-deploy-env-and-spec-debt",
+    "run_dir": "verify-runs/20261204T143242501Z-verify-e3bb56"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 41,
+    "executed": 41,
+    "passed": 37,
+    "failed": 4,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [
+    "ST-S08-01",
+    "ST-S08-16",
+    "UT-S09-578",
+    "UT-S41-22"
+  ],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 41,
+    "inside_result_count": 41,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "c8c931c6023cbc5e5c14cb8d5468844e381419b7",
+    "dirty": true
+  },
+  "cli_version": "0.16.44",
+  "raw_location": "proposal"
+}
