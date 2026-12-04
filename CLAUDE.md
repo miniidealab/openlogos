@@ -130,6 +130,7 @@ Step 5 分批执行提示词（可直接复用）：
 - **修改代码前**：先确认 guard 文件存在且当前修改在提案范围内
 - **唯一例外**：纯 typo 修复（不改变语义）、`README.md` 等非方法论文件
 - **保护范围配置**：`.gitignore`、`.git/info/exclude` 与 `logos/logos.config.json` 的 `guard` 字段决定 guard 的保护范围，不得直接修改；需要忽略或豁免路径时，直接执行 `openlogos ignore add|remove …` 或 `openlogos exempt add|remove …`（`list` 不受限），由宿主对这次命令弹出原生审批、用户批准后执行；若 guard 提示当前权限模式下宿主不会弹出审批，请用户在终端用 `! <命令原文>` 自行执行，或切换到默认权限模式后重试，不得以对话中的口头同意替代审批。`logos/logos.config.json` 的其他字段（如 `verify.requirements`）只在已立案且属于当前提案范围时，由实现任务直接修改。
+- **合并之后改规格**：提案存在 `SPEC_MERGED` 后，其中记录的合并目标（包括根目录 `spec/`、`skills/` 等，不只 `logos/resources/`）只能改本提案 `deltas/` 下对应的 delta，由增量合并（`openlogos merge <slug>`）落盘；不得直接修改这些主文档。已经直接改过时：与新 delta 合并结果相同的改动由普通 merge 自动采用，其余用 `openlogos merge <slug> --restore-drift` 先存补丁再按 delta 写回。
 
 **违反此规则将破坏项目的变更可追溯性。**
 
