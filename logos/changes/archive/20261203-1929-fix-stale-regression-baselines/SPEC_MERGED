@@ -1,0 +1,37 @@
+{
+  "type": "merge_complete",
+  "completed_at": "2026-12-04T03:23:17.693Z",
+  "test_change_set": {
+    "schema": "openlogos/test-change-set@1",
+    "change": "fix-stale-regression-baselines",
+    "module": "core",
+    "source": "semantic-before-after-diff",
+    "changed_test_ids": [],
+    "removed_test_ids": [],
+    "targets": [
+      {
+        "target_path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "before_sha256": "321a5f826eb5ffd81fb2109fff46a342b2489f346408c584141ca0cb475a3d66",
+        "after_sha256": "4e694b2b114dd05147a202c569be29e5fe07e6a345cbaca9a666ef58ad27ce06"
+      }
+    ],
+    "sha256": "sha256:3407bf6b8c6fb8ef6d99d2260374f4481c935d3c54f6b92f298cb119cac949fa"
+  },
+  "merge_baseline": {
+    "schema": "openlogos/merge-baseline@1",
+    "delta_digest": "sha256:f581863681e6810576a50a7bc0acf38855708239fdad8140accc1aae5cb969a9",
+    "targets": [
+      {
+        "path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "321a5f826eb5ffd81fb2109fff46a342b2489f346408c584141ca0cb475a3d66",
+          "git_blob": "7dbf1445d3ac4723f9dc3777556f8e628ecdc172"
+        },
+        "after_sha256": "4e694b2b114dd05147a202c569be29e5fe07e6a345cbaca9a666ef58ad27ce06"
+      }
+    ],
+    "prototypes": []
+  },
+  "amendments": []
+}
