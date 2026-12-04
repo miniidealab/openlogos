@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261204T021031029Z-verify-b3e70f",
+  "kind": "verify",
+  "started_at": "2026-12-04T02:10:31.029Z",
+  "finished_at": "2026-12-04T02:12:02.916Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "test-runners-jest-junit",
+    "run_dir": "verify-runs/20261204T021031029Z-verify-b3e70f"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 50,
+    "executed": 50,
+    "passed": 50,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 50,
+    "inside_result_count": 50,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "77bbaa681f3b9c81e8bf5d331cc0f117c1061460",
+    "dirty": true
+  },
+  "cli_version": "0.16.40",
+  "raw_location": "proposal"
+}
