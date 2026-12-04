@@ -1090,8 +1090,22 @@ git 元数据**不采集**（git 自身或引擎写入、变化频繁）：`obje
   - **识别**：guard 读取 `logos/environments.yaml` 当前内容，出现 `promote_from`、`require_approval` 或 `manual_acceptance`（来源变更 smoke-manual-acceptance，人工验收开关，`spec/environments.md` §15.2）字段名，或出现反斜杠字符（YAML 双引号键可用 `\u`、`\x` 转义或续行写出字段名，guard 不解析 YAML、无法可靠证明无门禁），即视为已配置门禁；误判只会多拦。与之配套，登记表加载器要求门禁字段以普通键名书写，原文不含字段名字面量而解析出门禁字段时按 `ENV_FIELD_INVALID` 拒绝（`spec/environments.md` §12.1），因此 CLI 认定的门禁必然被本条识别（review delta-r1 F2）。文件不存在，或三个字段名都不出现、也无反斜杠字符时不适用本条。本条的识别字段同样适用于「guard.exempt 与内置默认」中环境登记表一项的例外（该处列举的两个字段名按本条扩展为三个）。
   - **保护**：已配置门禁时，该文件是部署门禁策略来源，与「保护范围来源受保护」同属不可豁免项——不适用内置默认豁免或 `guard.exempt`，不以活跃提案作为放行理由，有无活跃提案、任何 lifecycle 下结论相同。
   - **Edit / Write / MultiEdit / NotebookEdit**：Claude Code 在 `permission_mode` 为 `default` / `acceptEdits` 时返回 `permissionDecision: ask`，reason「该修改会改变部署门禁配置（logos/environments.yaml），需要您确认后执行」，由宿主对这一次修改弹出审批；其他模式、字段缺失、未知值、非交互运行 → exit 2，reason 提示由用户自行编辑该文件，或切换到默认权限模式后重试。不区分修改是否削弱门禁。
-  - **Bash / PowerShell**：可确定写入目标为该文件的形态（重定向、`tee`、`sed -i`、`rm` / `mv` / `cp` 目标等）一律 exit 2（不返回 `ask`），提示同上；无法事前确定目标的写法属「已知覆盖限制」第 4、7 条。
-  - **Cursor 与其他宿主**：不能保证弹出审批的入口一律阻断；Cursor `beforeShellExecution` 对可确定写入或删除该文件的命令返回 deny，文件编辑为事后报告（同 Cursor 既有限制）。
+  - **Bash / PowerShell**：可确定写入目标为该文件的形态（重定向、`tee`、`sed -i`、`rm` / `mv` / `cp` 目标等）一律 exit 2（不返回 `ask`），提示同上；无法事前确定目标的写法属「已知覆盖限制」第 4、7 条。两道识别任一命中即阻断：
+    - **① 文本识别**（来源变更 guard-readonly-registry-access，Team #30；判定步骤与示例权威见功能规格 §2.126）：
+      - 先按宿主 shell 识别引号、转义与完整的重定向操作符，操作符整体不参与切段。Bash：`>`、`>>`、`>|`、`&>`、`&>>`、`N>`、`N>>`、`N>|`、`>&N`、`N>&M`、`<>`；PowerShell：`>`、`>>`、`N>`、`*>`、`N>&1`。
+      - 再以引号外的顶层控制操作符切段，heredoc 正文不按命令切段。Bash：`;`、`&&`、`||`、`|`、`|&`、单独的 `&`、换行；PowerShell：`;`、`&&`、`||`、`|`、换行。
+      - 段内的词按角色区分：命令词（跳过开头的变量赋值与 PowerShell 调用操作符 `&` 之后的第一个词）、重定向目标与普通参数。引号内的 `>` 不是重定向操作符。
+      - 写入信号指两种：一是命令词去掉引号与路径前缀后属于写类命令名清单（既有清单），且该段去引号文本含登记表文件名（不区分源与目标）；二是输出重定向的目标去引号后以登记表文件名结尾。重定向目标为 `/dev/null`、`$null`、`NUL`、`&N` 等流合并或丢弃形态，或为其他文件时不算写入信号。只读命令的普通参数（如 `grep -F 'cp' …`、`grep -F 'x > logos/environments.yaml' …` 的搜索词）中出现写类命令名或 `>` 不算写入信号。
+    - **保守回退**：出现以下任一情形时，按「命令含登记表文件名且原文任意位置含写入信号即命中」判定，只会多拦：
+      - 引号不闭合或无法切段；
+      - heredoc / here-string 正文中出现登记表文件名（不区分正文喂给解释器还是经管道间接执行）；
+      - 命令替换或进程替换中出现登记表文件名；
+      - 写入去向无法确定：先按词的角色找出写入候选，不要求已知目标是登记表。写入候选指任一输出重定向（看其目标），或命令词属于写类命令名清单的段（看其全部参数）。任一候选的去向含变量展开、命令替换、通配或 `~`（`$null` 除外）即回退，如 `F=logos/environments.yaml; echo x > $F`。只有去向都可确定时，才判断是否指向登记表；
+      - 任一段的命令词会把参数或标准输入当作命令执行：shell 与解释器（`sh`、`bash`、`python`、`node`、`pwsh` 等）、执行包装（`eval`、`source`、`env`、`sudo`、`xargs`、`find` 等）、PowerShell 的 `Invoke-Expression`、`ForEach-Object` 等，清单见功能规格 §2.126.2；
+      - 引号外的分组或复合结构（Bash `(`、`)`、`{`、`}` 与命令位置的 `if`、`while`、`for`、`case` 等关键字；PowerShell `(`、`)`、`{`、`}`）。
+    - **② 引擎识别**：Bash 经事后检查引擎 classify 解析出的可确定写入目标为该文件，不变。② 只在 Claude Code `tool_name=Bash` 且引擎可用时调用；`tool_name=PowerShell` 与引擎不可用时只靠 ①，因此 ① 本身须拦住全部可确定写入形态。
+    - 只读取登记表的命令不因同一命令中与登记表无关的重定向或命令名被阻断，如：带 `2>/dev/null` 的 `grep`、把登记表内容重定向到其他文件的 `cat`、另一段含 `2>&1` 的复合命令、以写类命令名或 `>` 为搜索词的 `grep`。
+  - **Cursor 与其他宿主**：不能保证弹出审批的入口一律阻断；Cursor `beforeShellExecution` 对可确定写入或删除该文件的命令返回 deny，文件编辑为事后报告（同 Cursor 既有限制）。Cursor 的文本识别与上条 ① 同一判据：`platform` 为 win32 时按 PowerShell 记号，否则按 Bash 记号；引擎 `writeTargets` 识别只在非 win32 调用。Claude Code 与 Cursor 对同一命令、同一 shell 类型的结论相同（共用测试向量）。
   - **未识别为已配置门禁**（三个字段名都不出现、也无反斜杠字符）：按 `guard.exempt`（含内置默认）判定，行为与引入前一致；从无门到加门的那一次修改按此放行。
 - **非 Claude / Cursor 宿主**（来源变更 smoke-manual-acceptance，评审 delta-r1 F3）：qoder / workbuddy / zcode 适配层对 `openlogos accept` 一律拒绝，判定先于生命周期与安全命令的提前放行，见「已知覆盖限制」第 5 条例外；其他不能保证人机审批的宿主同样阻断。
 - **人工验收结果的提示**（来源变更 smoke-manual-acceptance）：`accept` 被阻断时的提示与部署审批类命令一致，并补充「请在终端以 `! <命令原文>` 记录，或在 RunLogos 界面逐条记录；不要由 AI 代记」。宿主 driver 不得代替用户批准。
