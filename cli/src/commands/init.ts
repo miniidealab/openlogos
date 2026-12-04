@@ -1545,7 +1545,8 @@ Violating this rule will render the output unusable.`;
 - 发现 bug/问题时：只输出分析和方案，**禁止直接修改代码**
 - 修改代码前：先确认 guard 文件存在且修改在提案范围内
 - 唯一例外：纯 typo 修复、\`README.md\` 等非方法论文件
-- 保护范围配置：\`.gitignore\`、\`.git/info/exclude\` 与 \`logos/logos.config.json\` 的 \`guard\` 字段决定 guard 的保护范围，不得直接修改；需要忽略或豁免路径时，直接执行 \`openlogos ignore add|remove …\` 或 \`openlogos exempt add|remove …\`（\`list\` 不受限），由宿主对这次命令弹出原生审批、用户批准后执行；若 guard 提示当前权限模式下宿主不会弹出审批，请用户在终端用 \`! <命令原文>\` 自行执行，或切换到默认权限模式后重试，不得以对话中的口头同意替代审批。\`logos/logos.config.json\` 的其他字段（如 \`verify.requirements\`）只在已立案且属于当前提案范围时，由实现任务直接修改。`
+- 保护范围配置：\`.gitignore\`、\`.git/info/exclude\` 与 \`logos/logos.config.json\` 的 \`guard\` 字段决定 guard 的保护范围，不得直接修改；需要忽略或豁免路径时，直接执行 \`openlogos ignore add|remove …\` 或 \`openlogos exempt add|remove …\`（\`list\` 不受限），由宿主对这次命令弹出原生审批、用户批准后执行；若 guard 提示当前权限模式下宿主不会弹出审批，请用户在终端用 \`! <命令原文>\` 自行执行，或切换到默认权限模式后重试，不得以对话中的口头同意替代审批。\`logos/logos.config.json\` 的其他字段（如 \`verify.requirements\`）只在已立案且属于当前提案范围时，由实现任务直接修改。
+- 合并之后改规格：提案存在 \`SPEC_MERGED\` 后，其中记录的合并目标（包括根目录 \`spec/\`、\`skills/\` 等，不只 \`logos/resources/\`）只能改本提案 \`deltas/\` 下对应的 delta，由增量合并（\`openlogos merge <slug>\`）落盘；不得直接修改这些主文档。已经直接改过时：与新 delta 合并结果相同的改动由普通 merge 自动采用，其余用 \`openlogos merge <slug> --restore-drift\` 先存补丁再按 delta 写回。`
       : `## ⛔ Change Management (Enforced)
 
 This project uses \`logos/.openlogos-guard\` lock file to track active changes.
@@ -1556,7 +1557,8 @@ This project uses \`logos/.openlogos-guard\` lock file to track active changes.
 - When you discover a bug/issue: only output analysis and proposed fix — do NOT modify code directly
 - Before modifying code: verify the guard file exists and changes are within the proposal scope
 - Only exception: pure typo fixes, \`README.md\` and other non-methodology files
-- Protection scope: \`.gitignore\`, \`.git/info/exclude\` and the \`guard\` field of \`logos/logos.config.json\` define the guard's protection scope and must not be edited directly. To ignore or exempt a path, run \`openlogos ignore add|remove …\` or \`openlogos exempt add|remove …\` directly (\`list\` is unrestricted); the host will show its native approval prompt for that command and it runs only after the user approves. If the guard reports that the current permission mode will not show an approval prompt, ask the user to run \`! <command>\` in the terminal or switch to the default permission mode and retry; a verbal "yes" in the conversation never replaces the approval. Other fields of \`logos/logos.config.json\` (such as \`verify.requirements\`) may be edited directly by the implementation task only when a change proposal is active and the edit is within its scope.`)
+- Protection scope: \`.gitignore\`, \`.git/info/exclude\` and the \`guard\` field of \`logos/logos.config.json\` define the guard's protection scope and must not be edited directly. To ignore or exempt a path, run \`openlogos ignore add|remove …\` or \`openlogos exempt add|remove …\` directly (\`list\` is unrestricted); the host will show its native approval prompt for that command and it runs only after the user approves. If the guard reports that the current permission mode will not show an approval prompt, ask the user to run \`! <command>\` in the terminal or switch to the default permission mode and retry; a verbal "yes" in the conversation never replaces the approval. Other fields of \`logos/logos.config.json\` (such as \`verify.requirements\`) may be edited directly by the implementation task only when a change proposal is active and the edit is within its scope.
+- Changing specs after merge: once the proposal has \`SPEC_MERGED\`, the merged targets it records (including root \`spec/\` and \`skills/\`, not only \`logos/resources/\`) may only be changed through the matching delta under this proposal's \`deltas/\`, written by the incremental merge (\`openlogos merge <slug>\`); do not edit those main documents directly. If they were edited directly: edits identical to the new delta's merge result are adopted by a plain merge; for the rest, run \`openlogos merge <slug> --restore-drift\` to save a patch and rewrite from the delta.`)
     : (locale === 'zh'
       ? `## 变更管理（自动判断）
 
@@ -2214,6 +2216,7 @@ ${generateActiveSkillsSection(locale, aiTool, target)}`;
 - **修改代码前**：先确认 guard 文件存在且当前修改在提案范围内
 - **唯一例外**：纯 typo 修复（不改变语义）、\`README.md\` 等非方法论文件
 - **保护范围配置**：\`.gitignore\`、\`.git/info/exclude\` 与 \`logos/logos.config.json\` 的 \`guard\` 字段决定 guard 的保护范围，不得直接修改；需要忽略或豁免路径时，直接执行 \`openlogos ignore add|remove …\` 或 \`openlogos exempt add|remove …\`（\`list\` 不受限），由宿主对这次命令弹出原生审批、用户批准后执行；若 guard 提示当前权限模式下宿主不会弹出审批，请用户在终端用 \`! <命令原文>\` 自行执行，或切换到默认权限模式后重试，不得以对话中的口头同意替代审批。\`logos/logos.config.json\` 的其他字段（如 \`verify.requirements\`）只在已立案且属于当前提案范围时，由实现任务直接修改。
+- **合并之后改规格**：提案存在 \`SPEC_MERGED\` 后，其中记录的合并目标（包括根目录 \`spec/\`、\`skills/\` 等，不只 \`logos/resources/\`）只能改本提案 \`deltas/\` 下对应的 delta，由增量合并（\`openlogos merge <slug>\`）落盘；不得直接修改这些主文档。已经直接改过时：与新 delta 合并结果相同的改动由普通 merge 自动采用，其余用 \`openlogos merge <slug> --restore-drift\` 先存补丁再按 delta 写回。
 
 **违反此规则将破坏项目的变更可追溯性。**
 `
@@ -2251,6 +2254,7 @@ This project uses \`logos/.openlogos-guard\` lock file to track active changes.
 - **Before modifying code**: verify the guard file exists and your changes are within the proposal scope
 - **Only exception**: pure typo fixes (no semantic change), \`README.md\` and other non-methodology files
 - **Protection scope**: \`.gitignore\`, \`.git/info/exclude\` and the \`guard\` field of \`logos/logos.config.json\` define the guard's protection scope and must not be edited directly. To ignore or exempt a path, run \`openlogos ignore add|remove …\` or \`openlogos exempt add|remove …\` directly (\`list\` is unrestricted); the host will show its native approval prompt for that command and it runs only after the user approves. If the guard reports that the current permission mode will not show an approval prompt, ask the user to run \`! <command>\` in the terminal or switch to the default permission mode and retry; a verbal "yes" in the conversation never replaces the approval. Other fields of \`logos/logos.config.json\` (such as \`verify.requirements\`) may be edited directly by the implementation task only when a change proposal is active and the edit is within its scope.
+- **Changing specs after merge**: once the proposal has \`SPEC_MERGED\`, the merged targets it records (including root \`spec/\` and \`skills/\`, not only \`logos/resources/\`) may only be changed through the matching delta under this proposal's \`deltas/\`, written by the incremental merge (\`openlogos merge <slug>\`); do not edit those main documents directly. If they were edited directly: edits identical to the new delta's merge result are adopted by a plain merge; for the rest, run \`openlogos merge <slug> --restore-drift\` to save a patch and rewrite from the delta.
 
 **Violating this rule will break the project's change traceability.**
 `)
@@ -2260,6 +2264,7 @@ This project uses \`logos/.openlogos-guard\` lock file to track active changes.
 **判断依据**：检查 \`logos-project.yaml\` 中是否存在 \`lifecycle: launched\` 的模块。
 - **存在任何 launched 模块** → 必须先创建变更提案（\`logos/changes/\`），再修改任何代码或文档
 - **不存在任何 launched 模块** → 按 Phase 推进即可，无需变更提案
+- **合并之后改规格**：提案存在 \`SPEC_MERGED\` 后，其中记录的合并目标（包括根目录 \`spec/\`、\`skills/\` 等，不只 \`logos/resources/\`）只能改本提案 \`deltas/\` 下对应的 delta，由增量合并（\`openlogos merge <slug>\`）落盘；不得直接修改这些主文档。已经直接改过时：与新 delta 合并结果相同的改动由普通 merge 自动采用，其余用 \`openlogos merge <slug> --restore-drift\` 先存补丁再按 delta 写回。
 
 首轮开发完成后运行 \`openlogos launch\` 激活变更管理。
 `
@@ -2268,6 +2273,7 @@ This project uses \`logos/.openlogos-guard\` lock file to track active changes.
 **How to determine**: Check \`logos-project.yaml\` for any module with \`lifecycle: launched\`.
 - **Any launched module exists** → you MUST create a change proposal (\`logos/changes/\`) before modifying any code or documents
 - **No launched modules** → follow the Phase progression, no change proposals needed
+- **Changing specs after merge**: once the proposal has \`SPEC_MERGED\`, the merged targets it records (including root \`spec/\` and \`skills/\`, not only \`logos/resources/\`) may only be changed through the matching delta under this proposal's \`deltas/\`, written by the incremental merge (\`openlogos merge <slug>\`); do not edit those main documents directly. If they were edited directly: edits identical to the new delta's merge result are adopted by a plain merge; for the rest, run \`openlogos merge <slug> --restore-drift\` to save a patch and rewrite from the delta.
 
 After the first cycle is complete, run \`openlogos launch\` to activate change management.
 `);

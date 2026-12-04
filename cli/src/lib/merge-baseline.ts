@@ -32,6 +32,10 @@ export interface MergeBaselineBefore {
   git_blob: string | null;
 }
 
+export interface MergeBaselineAfter {
+  git_blob: string | null;
+}
+
 export interface MergeBaselineTarget {
   path: string;
   /** 该目标被本提案**首次**触及时的模式，此后修正不改写。 */
@@ -39,6 +43,11 @@ export interface MergeBaselineTarget {
   /** CREATE 为 null（合并前不存在）。 */
   before: MergeBaselineBefore | null;
   after_sha256: string;
+  /**
+   * 合并后内容（merged-target-protection，功能规格 §2.123.1）：最后一次成功合并 / 修正写入的字节经
+   * `git hash-object -w` 所得 id；非 git 仓库或写入失败为 null。可选：本字段之前写入的基线没有它。
+   */
+  after?: MergeBaselineAfter;
   /**
    * 测试用例文档（`logos/resources/test/*-test-cases.md`）在本提案中的用例变化（layered-two-tier-scope 评审 code-r2 F2）：
    * 合并 / 修正时以基线 before 与本次 after 逐份比较得到，供合并前对象不可读时判断该文档是否有用例变化。
@@ -118,6 +127,14 @@ export interface MergeAmendmentRecord {
   targets_added: string[];
   targets_restored: string[];
   invalidated_markers: string[];
+  /** merged-target-protection（§2.123）：本次自动采用 / 按 delta 写回的漂移目标与补丁路径（可选，升序）。 */
+  drift?: MergeAmendmentDrift;
+}
+
+export interface MergeAmendmentDrift {
+  adopted: string[];
+  restored: string[];
+  patches: string[];
 }
 
 export function sha256Hex(bytes: Buffer | string): string {
@@ -193,7 +210,16 @@ function parseBaseline(raw: unknown): MergeBaseline | null {
     const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
     const caseChanges = cc && typeof cc === 'object' && isIds(cc.changed) && isIds(cc.removed)
       ? { changed: [...cc.changed], removed: [...cc.removed] } : undefined;
-    targets.push({ path: t.path, mode: t.mode, before, after_sha256: t.after_sha256 as string, ...(caseChanges ? { case_changes: caseChanges } : {}) });
+    // after 可选（merged-target-protection）；形态不对时只忽略该字段，不使整份基线失效
+    const rawAfter = t.after as Record<string, unknown> | undefined;
+    const after = rawAfter && typeof rawAfter === 'object' && !Array.isArray(rawAfter)
+      && (rawAfter.git_blob === null || isHex(rawAfter.git_blob, [40, 64]))
+      ? { git_blob: rawAfter.git_blob as string | null } : undefined;
+    targets.push({
+      path: t.path, mode: t.mode, before, after_sha256: t.after_sha256 as string,
+      ...(after ? { after } : {}),
+      ...(caseChanges ? { case_changes: caseChanges } : {}),
+    });
   }
   let prototypes: PrototypeIdentity[] | undefined;
   if (b.prototypes !== undefined) {
@@ -308,7 +334,21 @@ export function readBaselineBefore(root: string, before: MergeBaselineBefore): B
   return bytes;
 }
 
-/** 为一个目标采集基线条目：MODIFY 写 blob，CREATE 记 null。 */
+/** 读回合并后内容（`after.git_blob`）并以 `after_sha256` 复核；字段缺失、为 null、读不到或不匹配返回 null（§2.123.1）。 */
+export function readBaselineAfter(root: string, target: MergeBaselineTarget): Buffer | null {
+  const id = target.after?.git_blob;
+  if (!id) return null;
+  const bytes = gitReadBlob(root, id);
+  if (!bytes || sha256Hex(bytes) !== target.after_sha256) return null;
+  return bytes;
+}
+
+/** 合并后内容条目：把本次写入（或采用）的字节写入对象库（§2.123.1），失败记 null。 */
+export function captureAfter(root: string, afterBytes: Buffer): MergeBaselineAfter {
+  return { git_blob: gitWriteBlob(root, afterBytes) };
+}
+
+/** 为一个目标采集基线条目：MODIFY 写 before blob，CREATE 记 null；合并后内容一并写入对象库（§2.123.1）。 */
 export function captureBaselineTarget(
   root: string, path: string, mode: 'CREATE' | 'MODIFY', beforeBytes: Buffer | null, afterBytes: Buffer,
 ): MergeBaselineTarget {
@@ -320,6 +360,7 @@ export function captureBaselineTarget(
       ? { sha256: sha256Hex(beforeBytes), git_blob: gitWriteBlob(root, beforeBytes) }
       : null,
     after_sha256: sha256Hex(afterBytes),
+    after: captureAfter(root, afterBytes),
     ...(caseChanges ? { case_changes: caseChanges } : {}),
   };
 }

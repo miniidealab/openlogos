@@ -1806,6 +1806,28 @@ runtime_dir_file_write_check() {
   return 0
 }
 
+# merged_target_check <slug> — 合并目标判定（merged-target-protection，spec/pretooluse-guard.md「合并目标判定」）：
+# 活跃提案存在 SPEC_MERGED 且未归档时，Edit / Write / MultiEdit / NotebookEdit 写合并目标即阻断，原因给出按 delta 类别
+# 反向映射的 delta 路径。判定与文案由事后检查引擎的 merged-target 子命令给出（与 ZCode / Qoder / WorkBuddy 共用实现）；
+# 引擎或 node 不可用、SPEC_MERGED 不可解析时本规则不生效（只增加拒绝，不放宽既有规则）。
+merged_target_check() {
+  case "$TOOL_NAME" in
+    Edit|Write|MultiEdit|NotebookEdit) ;;
+    *) return 0 ;;
+  esac
+  local slug="$1" fp rel reason
+  [ -n "$slug" ] || return 0
+  [ -f "logos/changes/$slug/SPEC_MERGED" ] || return 0
+  engine_available || return 0
+  fp="$(hook_target_path)"
+  [ -n "$fp" ] || return 0
+  rel="$(rel_of_cwd "$fp")"
+  [ -n "$rel" ] || return 0
+  reason="$(node "$GUARD_ENGINE" merged-target "$slug" "$rel" 2>/dev/null || true)"
+  [ -n "$reason" ] || return 0
+  block_text "⛔ $reason"
+}
+
 # ── 事后检查引擎接线（guard-versioned-content-scope，spec/pretooluse-guard.md
 #    「Bash / PowerShell 判定顺序（事前轻判 + 事后检查）」）──────────────────────────────────
 # 引擎 classify 给出：kind（independent 独立 git / openlogos 调用 | restore 独立形态的引擎 restore 调用（R9a）|
@@ -2358,6 +2380,7 @@ fi
 GUARD_FILE="logos/.openlogos-guard"
 if [ -f "$GUARD_FILE" ]; then
   runtime_dir_file_write_check
+  merged_target_check "$(json_field "$(cat "$GUARD_FILE" 2>/dev/null || true)" "activeChange" || true)"
   # 有活跃提案：Bash / PowerShell 沿用提案期判定放行；git 判据生效时照常拍快照建立执行记录
   # （各检查点只维护记录、不报告新变化），guard 自有状态的可确定目标写入恒阻断。
   case "$TOOL_NAME" in

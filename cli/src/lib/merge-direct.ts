@@ -16,7 +16,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parseDocument } from 'yaml';
-import { applyBaselineClosureBatch, type BaselineClosureApplyInput } from './baseline-apply.js';
+import { applyBaselineClosureBatch, type ApplyExpectations, type BaselineClosureApplyInput } from './baseline-apply.js';
 import { canonicalTargetFromDeltaPath, classifyCanonicalTargetCategory, classifyDeltaRoute } from './canonical-target.js';
 import { classifyProposalDeltas, DeltaScanUnreadableError } from './delta-classify.js';
 import { composeOpenLogosMarkdown } from './markdown-section-authority.js';
@@ -40,7 +40,9 @@ export type MergeDirectErrorCode =
   | 'MERGE_AMEND_BASELINE_UNREADABLE'
   | 'MERGE_AMEND_DRIFT'
   | 'MERGE_AMEND_CREATE_WITHDRAW'
-  | 'MERGE_AMEND_PROTOTYPE_UNSUPPORTED';
+  | 'MERGE_AMEND_PROTOTYPE_UNSUPPORTED'
+  // merged-target-protection（§2.123.6）：写回时目标不等于预期前态
+  | 'MERGE_AMEND_DRIFT_CHANGED';
 
 /** §2.69.1 失败语义：git 工作区就是回滚点，故每条错误都自带回滚提示，不依赖命令层补。 */
 const ROLLBACK_HINT = '回滚点：git checkout logos/resources/';
@@ -537,13 +539,18 @@ export function applyPreparedInputs(
   inputs: BaselineClosureApplyInput[],
   hooks: MergeDirectHooks = {},
   apply: ApplyBatchFn = applyBaselineClosureBatch,
+  opts: { expect?: ApplyExpectations; afterWrite?: (path: string) => void } = {},
 ): void {
   // 故障注入仅在 NODE_ENV=test 下生效（与被删除的事务实现同一形态），用于验收「末段故障整批回滚」。
   const failAfter = process.env.NODE_ENV === 'test' ? process.env.OPENLOGOS_TEST_MERGE_FAIL_AFTER : undefined;
   let result;
   try {
     result = apply(root, proposalDir, inputs, {
-      afterWrite(path) { if (failAfter === path) throw new Error(`test fault after ${path}`); },
+      afterWrite(path) {
+        if (failAfter === path) throw new Error(`test fault after ${path}`);
+        opts.afterWrite?.(path);
+      },
+      ...(opts.expect ? { expect: opts.expect } : {}),
     });
   } catch (error) {
     // 错误自原语**内部**逃出（如 `phase='committed'` 之后 removePrivateArtifacts 失败、其恢复
@@ -553,6 +560,15 @@ export function applyPreparedInputs(
     try { hooks.onApplyFailure?.({ rolledBack: false }); }
     catch { /* 补偿阶段异常：档位已是不可确认，保留原始 apply 错误为主诊断 */ }
     throw stampMergeFailureStage(error, 'apply-unconfirmed');
+  }
+  if (!result.ok && result.drift_changed) {
+    // 预期前态不符（§2.123.6）：变化的目标保留外部内容；已写目标全部确认回滚即规格回到修正前字节（档 B），
+    // 否则不可确认（档 C）。结构化结果随错误对象交给调用方处理标记。
+    const dc = result.drift_changed;
+    const stage: MergeFailureStage = dc.unconfirmed.length === 0 ? 'apply-rolled-back' : 'apply-unconfirmed';
+    const err = new MergeDirectError('MERGE_AMEND_DRIFT_CHANGED', result.error, stage);
+    Object.defineProperty(err, 'driftChanged', { value: dc, enumerable: false, configurable: true });
+    throw err;
   }
   if (!result.ok) {
     // §2.84.3 同批订正：旧实现无条件拼接「主文档已回滚至合并前字节」，在 rolled_back === false

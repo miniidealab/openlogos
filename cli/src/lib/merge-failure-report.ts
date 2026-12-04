@@ -174,7 +174,9 @@ function findShapeViolationLines(content: string): Array<{ line: number; detail:
 function amendGuidance(code: string, slug: string): string {
   switch (code) {
     case 'MERGE_AMEND_DRIFT':
-      return '  核对指引：人工核对上方点名的漂移文件（git diff），确认保留哪份修改后另立新提案承载修正；不要用 checkout 类命令覆盖未提交的改动。';
+      return `  核对指引：人工核对上方点名的漂移文件（git diff）——把需要的改动搬进本提案 deltas/ 下对应的 delta，或执行 \`openlogos merge ${slug} --restore-drift\` 先把直接改动存为补丁再按 delta 写回；不要用 checkout 类命令覆盖未提交的改动。`;
+    case 'MERGE_AMEND_DRIFT_CHANGED':
+      return `  核对指引：上方点名的目标在判定之后又被修改，新内容已保留；核对后重新执行 \`openlogos merge ${slug}\`（需要还原时加 --restore-drift）。`;
     case 'MERGE_AMEND_BASELINE_MISSING':
     case 'MERGE_AMEND_BASELINE_UNREADABLE':
       return '  核对指引：本提案缺少可用的合并基线，无法增量修正；请保持现状并另立新提案承载修正。';

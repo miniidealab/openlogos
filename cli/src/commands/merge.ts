@@ -10,7 +10,7 @@ import { resolvePendingAmendContext } from '../lib/merge-baseline.js';
 import { deriveUiImpact, readUiUxDeclaration } from '../lib/ui-first.js';
 import { markAmendContext, mergeDirect, type MergeDirectHooks } from '../lib/merge-direct.js';
 import { describeMergeFailure, extractMergeFailureDiagnostics } from '../lib/merge-failure-report.js';
-import { checkMergedProposal, executeAmend } from '../lib/merge-amend.js';
+import { checkMergedProposal, executeAmend, readDriftChangedData } from '../lib/merge-amend.js';
 import { makeEnvelope, makeErrorEnvelope, type OutputFormat } from '../lib/json-output.js';
 import {
   checkUiHashMatch, commitVerifiedPrototypes, recoverCommitJournal,
@@ -233,7 +233,9 @@ export interface RunDirectMergeDeps {
 function emitJsonFailure(error: unknown, writeErr: (line: string) => void, statement: string[] = []): void {
   const diag = extractMergeFailureDiagnostics(error);
   const message = statement.length > 0 ? [diag.message, ...statement.map(line => line.trim())].join('\n') : diag.message;
-  writeErr(JSON.stringify(makeErrorEnvelope('merge', diag.code, message)));
+  // merged-target-protection（§2.123.6）：MERGE_AMEND_DRIFT_CHANGED 的结构化结果放在 error.data
+  const data = readDriftChangedData(error);
+  writeErr(JSON.stringify(makeErrorEnvelope('merge', diag.code, message, data ? { data } : undefined)));
 }
 
 /**
@@ -267,6 +269,7 @@ export function runDirectMerge(root: string, changePath: string, slug: string, d
  */
 function runMergedProposal(
   root: string, changePath: string, slug: string, locale: Locale, json: boolean, out: (line: string) => void,
+  restoreDrift = false,
 ): void {
   const fail = (error: unknown): never => {
     // 修正路径的一切失败都带「本次是增量修正」事实，报告改用修正专用文案（§2.84.3）。
@@ -278,7 +281,7 @@ function runMergedProposal(
   };
   let check: ReturnType<typeof checkMergedProposal>;
   try {
-    check = checkMergedProposal(root, changePath);
+    check = checkMergedProposal(root, changePath, { restoreDrift });
   } catch (e) {
     return fail(e);
   }
@@ -288,7 +291,7 @@ function runMergedProposal(
       console.log(JSON.stringify(makeEnvelope('merge', {
         slug, result: 'already-merged', delta_digest: check.digest, target_count: 0, targets: [],
         spec_merged_path: specMergedPath, test_change_set: check.record.test_change_set ?? null,
-        invalidated_markers: [], amend: null,
+        invalidated_markers: [], amend: null, drift: null,
       })));
     } else {
       out(`\n✓ ${t(locale, 'merge.alreadyMerged', { slug })}`);
@@ -311,8 +314,16 @@ function runMergedProposal(
   }
   out(`\n📋 ${t(locale, 'merge.summary')}`);
   out(t(locale, 'merge.proposal', { slug }));
-  out(`  增量修正：重修 ${result.amend.targets_recomposed.length} / 新增 ${result.amend.targets_added.length} / 撤回 ${result.amend.targets_restored.length}`);
+  if (result.amend) {
+    out(`  增量修正：重修 ${result.amend.targets_recomposed.length} / 新增 ${result.amend.targets_added.length} / 撤回 ${result.amend.targets_restored.length}`);
+  } else {
+    out(`  按 delta 写回漂移目标：${result.drift.restored.join('、')}`);
+  }
   for (const target of result.targets) out(`    → ${target}`);
+  for (const patch of result.drift.patches) out(`  直接改动已存为补丁：${patch}`);
+  if (result.drift.adopted.length > 0) {
+    out(`  已采用主文档中与本次合并结果相同的直接修改（不再写入）：${result.drift.adopted.join('、')}`);
+  }
   out(`\n  ✓ ${specMergedPath}（增量修正，${result.target_count} 个 canonical target 一次性原子落盘）`);
   out(`  test_change_set: C=${result.test_change_set.changed_test_ids.length} R=${result.test_change_set.removed_test_ids.length}`);
   if (result.invalidated_markers.length > 0) {
@@ -387,7 +398,7 @@ function mergeMayWriteKnowledge(root: string, changePath: string): boolean {
   }
 }
 
-export function merge(slug?: string, format: OutputFormat = 'text') {
+export function merge(slug?: string, format: OutputFormat = 'text', opts: { restoreDrift?: boolean } = {}) {
   const json = format === 'json';
   // JSON 模式下 stdout 只留 envelope：人读进度行改走 stderr。
   const out = json ? (line: string) => console.error(line) : (line: string) => console.log(line);
@@ -468,7 +479,7 @@ export function merge(slug?: string, format: OutputFormat = 'text') {
       out(`\n✓ ${t(locale, 'merge.alreadyMerged', { slug })}`);
       return;
     }
-    runMergedProposal(root, changePath, slug, locale, json, out);
+    runMergedProposal(root, changePath, slug, locale, json, out, opts.restoreDrift === true);
     return;
   }
 
@@ -562,7 +573,7 @@ export function merge(slug?: string, format: OutputFormat = 'text') {
     const noDelta = runDirectMerge(root, changePath, slug, { hooks: prototypeHooks, json });
     for (const line of renderPrototypeSummary(prototypeOutcome)) out(line);
     if (json) {
-      console.log(JSON.stringify(makeEnvelope('merge', { ...noDelta, result: 'merged', invalidated_markers: [], amend: null })));
+      console.log(JSON.stringify(makeEnvelope('merge', { ...noDelta, result: 'merged', invalidated_markers: [], amend: null, drift: null })));
       return;
     }
     out(`\n✓ ${t(locale, 'merge.noDelta', { slug })}`);
@@ -637,7 +648,7 @@ export function merge(slug?: string, format: OutputFormat = 'text') {
   const result = runDirectMerge(root, changePath, slug, { hooks: prototypeHooks, json });
   if (json) {
     console.log(JSON.stringify(makeEnvelope('merge', {
-      ...result, result: 'merged', invalidated_markers: [], amend: null,
+      ...result, result: 'merged', invalidated_markers: [], amend: null, drift: null,
     })));
     return;
   }

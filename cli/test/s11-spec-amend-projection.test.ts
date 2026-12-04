@@ -225,6 +225,9 @@ describe('S11 spec_amend 只读投影 — 单元测试', () => {
         pending: null,
         blocked_reason: 'baseline-missing',
         amend_count: 0,
+        // merged-target-protection（§2.123.7）：无基线时漂移清单恒为 []
+        drift_adoptable: [],
+        drift_blocked: [],
       });
     }
   });

@@ -55,6 +55,39 @@ export interface BaselineClosureApplyHook {
   afterWrite?(targetPath: string, index: number): void;
   /** 全部目标已落盘但 backup/journal 尚未清理时执行；抛错仍可整批回滚。 */
   validateCommitted?(): void;
+  /**
+   * 预期前态模式（merged-target-protection，功能规格 §2.123.6）。缺省时行为逐字不变。
+   * 给出时：准备与提交时都以调用方给出的预期前态比对；旧新字节相同的写入是空操作、不改写目标；
+   * 写提交边界（`SPEC_MERGED`）之前只读复核 `readonly` 项（自动采用、不写入的目标）。
+   * 任一不符：不覆盖变化的目标，只回滚当前仍等于本次写入字节的已写目标，遇未知字节态不中止其余回滚，
+   * 提交边界不写入，以 `drift_changed` 结构化返回。
+   */
+  expect?: ApplyExpectations;
+}
+
+export interface ApplyExpectations {
+  /** 目标路径 → 预期前态 sha256（null 表示预期不存在）。未列出的目标以准备时读到的字节为准。 */
+  pre: Map<string, string | null>;
+  /** 写提交边界之前只读复核的目标（不写入）。 */
+  readonly: Array<{ targetPath: string; sha256: string }>;
+  /** 仅测试注入：只读复核之前的接缝。 */
+  beforeReadonly?(): void;
+  /** 仅测试注入：准备私有备份、复制目标之前的接缝。 */
+  beforeStage?(targetPath: string): void;
+}
+
+/** 预期前态不符时的结构化结果（§2.123.6）。 */
+export interface ApplyDriftChanged {
+  stage: 'before-write' | 'partial-commit';
+  changed_targets: string[];
+  rolled_back: string[];
+  unchanged_external: string[];
+  unconfirmed: string[];
+  /**
+   * 评审 code-r1 F2：无法确认回滚的已写目标，其写入前字节（调用前的直接编辑）在清理事务之前另存的位置
+   * （项目根相对路径）；没有写入前字节的（CREATE）不在其中。
+   */
+  rescued: Array<{ target: string; path: string }>;
 }
 
 export interface BaselineClosureApplySuccess {
@@ -66,6 +99,8 @@ export interface BaselineClosureApplyFailure {
   ok: false;
   error: string;
   rolled_back: boolean;
+  /** 仅预期前态模式：目标不符预期时的结构化结果。 */
+  drift_changed?: ApplyDriftChanged;
 }
 
 export type BaselineClosureApplyResult = BaselineClosureApplySuccess | BaselineClosureApplyFailure;
@@ -221,9 +256,11 @@ function prepareInputs(
   root: string,
   proposalDir: string,
   inputs: BaselineClosureApplyInput[],
-): { writes?: PreparedWrite[]; error?: string } {
+  expect?: ApplyExpectations,
+): { writes?: PreparedWrite[]; error?: string; driftChanged?: string[] } {
   const writes: PreparedWrite[] = [];
   const seen = new Set<string>();
+  const driftChanged: string[] = [];
   for (const input of inputs) {
     let targetPath: string;
     let targetAbs: string;
@@ -261,6 +298,11 @@ function prepareInputs(
     seen.add(key);
     let oldSha256: string | null;
     try { oldSha256 = existingHash(targetAbs); } catch (e) { return { error: String(e) }; }
+    // 评审 code-r1 F5：携带预期前态的目标先按存在性与摘要核对——目标出现、被删除或被改写都是同一种漂移结果
+    if (expect && expect.pre.has(targetPath) && expect.pre.get(targetPath) !== oldSha256) {
+      driftChanged.push(targetPath);
+      continue;
+    }
     if (input.mode === 'CREATE' && oldSha256 !== null) return { error: `CREATE 目标已存在：${targetPath}` };
     if (input.mode === 'MODIFY' && oldSha256 === null) return { error: `MODIFY 目标不存在：${targetPath}` };
     writes.push({
@@ -268,6 +310,7 @@ function prepareInputs(
       newSha256: hashBytes(payload), oldSha256, kind: input.kind,
     });
   }
+  if (driftChanged.length > 0) return { driftChanged: driftChanged.sort() };
   // 提交边界 marker 永远最后写；同批其余顺序保持稳定。
   writes.sort((a, b) => Number(a.targetPath.endsWith('/SPEC_MERGED')) - Number(b.targetPath.endsWith('/SPEC_MERGED')));
   return { writes };
@@ -385,7 +428,15 @@ export function applyBaselineClosureBatch(
   if (inputs.length === 0) return { ok: false, error: 'apply 批次为空', rolled_back: true };
   const recovered = recoverBaselineClosureApply(root, proposalDir);
   if (!recovered.ok) return { ok: false, error: recovered.error, rolled_back: false };
-  const prepared = prepareInputs(root, proposalDir, inputs);
+  const expect = hook.expect;
+  const prepared = prepareInputs(root, proposalDir, inputs, expect);
+  if (prepared.driftChanged) {
+    return {
+      ok: false, rolled_back: true,
+      error: `目标与预期前态不符（写入前，零写入）：${prepared.driftChanged.join('、')}`,
+      drift_changed: { stage: 'before-write', changed_targets: prepared.driftChanged, rolled_back: [], unchanged_external: prepared.driftChanged, unconfirmed: [], rescued: [] },
+    };
+  }
   if (!prepared.writes) return { ok: false, error: prepared.error ?? 'apply preflight 失败', rolled_back: true };
 
   const td = txnDir(proposalDir);
@@ -401,9 +452,22 @@ export function applyBaselineClosureBatch(
       writeDurable(join(proposalDir, ...stagedRel.split('/')), w.payload);
       if (backupRel) {
         const backupAbs = join(proposalDir, ...backupRel.split('/'));
-        copyFileSync(w.targetAbs, backupAbs);
-        fsyncFile(backupAbs);
-        if (hashFile(backupAbs) !== w.oldSha256) throw new Error(`backup 哈希漂移：${w.targetPath}`);
+        expect?.beforeStage?.(w.targetPath);
+        let copied = true;
+        try { copyFileSync(w.targetAbs, backupAbs); } catch (e) { if (!expect) throw e; copied = false; }
+        if (copied) fsyncFile(backupAbs);
+        if (!copied || hashFile(backupAbs) !== w.oldSha256) {
+          // 评审 code-r1 F5：备份期间目标被删除或重新保存——预期前态模式返回同一结构化漂移结果（尚未写入任何目标）
+          if (expect) {
+            if (existsSync(td)) removeTree(td);
+            return {
+              ok: false, rolled_back: true,
+              error: `目标在准备备份时与预期前态不符（写入前，零写入）：${w.targetPath}`,
+              drift_changed: { stage: 'before-write', changed_targets: [w.targetPath], rolled_back: [], unchanged_external: [w.targetPath], unconfirmed: [], rescued: [] },
+            };
+          }
+          throw new Error(`backup 哈希漂移：${w.targetPath}`);
+        }
       }
       entries.push({
         target_path: w.targetPath, mode: w.mode, kind: w.kind,
@@ -425,11 +489,25 @@ export function applyBaselineClosureBatch(
     writeJournal(proposalDir, journal);
     for (const rel of createdDirs) mkdirSync(join(root, ...rel.split('/')));
 
+    let readonlyChecked = false;
     for (let i = 0; i < prepared.writes.length; i++) {
       const w = prepared.writes[i];
+      if (expect && !readonlyChecked && w.targetPath.endsWith('/SPEC_MERGED')) {
+        readonlyChecked = true;
+        const changed = readonlyMismatches(root, expect);
+        if (changed.length > 0) return partialRollback(root, proposalDir, journal, changed);
+      }
       // preflight 与 rename 之间再次按 old hash/不存在事实对账，拒绝 TOCTOU 覆盖。
       const current = existingHash(w.targetAbs);
-      if (current !== w.oldSha256) throw new Error(`${w.mode} 目标在提交前发生漂移：${w.targetPath}`);
+      if (current !== w.oldSha256) {
+        if (expect) return partialRollback(root, proposalDir, journal, [w.targetPath]);
+        throw new Error(`${w.mode} 目标在提交前发生漂移：${w.targetPath}`);
+      }
+      if (expect && w.oldSha256 === w.newSha256) {
+        // 预期前态模式：旧新字节相同即空操作，不改写目标、不计入已写目标（§2.123.6）
+        hook.afterWrite?.(w.targetPath, i);
+        continue;
+      }
       const stagedAbs = join(proposalDir, ...journal.entries[i].staged_path.split('/'));
       renameWithRetry(stagedAbs, w.targetAbs);
       fsyncFile(w.targetAbs);
@@ -440,6 +518,10 @@ export function applyBaselineClosureBatch(
       journal.entries[i].applied = true;
       writeJournal(proposalDir, journal);
       hook.afterWrite?.(w.targetPath, i);
+    }
+    if (expect && !readonlyChecked) {
+      const changed = readonlyMismatches(root, expect);
+      if (changed.length > 0) return partialRollback(root, proposalDir, journal, changed);
     }
     hook.validateCommitted?.();
     journal.phase = 'committed';
@@ -455,4 +537,81 @@ export function applyBaselineClosureBatch(
       rolled_back: rollback.ok && rollback.recovered === 'rolled_back',
     };
   }
+}
+
+function readonlyMismatches(root: string, expect: ApplyExpectations): string[] {
+  expect.beforeReadonly?.();
+  const changed: string[] = [];
+  for (const item of expect.readonly) {
+    const target = canonicalRootTarget(root, item.targetPath);
+    let current: string | null = null;
+    try { current = target ? existingHash(target.abs) : null; } catch { current = null; }
+    if (current !== item.sha256) changed.push(item.targetPath);
+  }
+  return changed.sort();
+}
+
+/**
+ * 预期前态不符时的恢复（§2.123.6 第 2、3 条）：不触碰变化的目标；对已写目标逐个判定——
+ * 当前仍等于本次写入字节则按备份回滚（CREATE 删除），已等于写入前字节视为已回到写入前，
+ * 其余（既非写入前也非本次写入）不动并列为无法确认；单个目标恢复失败不中止其余回滚。
+ * 结束后清理 journal 与私有材料，使下次调用不会因外部字节态被恢复函数永久拒绝。
+ */
+function partialRollback(
+  root: string, proposalDir: string, journal: ApplyJournal, changed: string[],
+): BaselineClosureApplyFailure {
+  const rolledBack: string[] = [];
+  const unconfirmed: string[] = [];
+  const written = journal.entries.filter(e => e.applied);
+  for (const e of [...written].reverse()) {
+    const targetAbs = join(root, ...e.target_path.split('/'));
+    try {
+      const current = existingHash(targetAbs);
+      if (current === e.old_sha256) { rolledBack.push(e.target_path); continue; }
+      if (current !== e.new_sha256) { unconfirmed.push(e.target_path); continue; }
+      if (e.old_sha256 === null) unlinkSync(targetAbs);
+      else restoreBackup(targetAbs, join(proposalDir, ...e.backup_path!.split('/')));
+      if (existingHash(targetAbs) === e.old_sha256) rolledBack.push(e.target_path);
+      else unconfirmed.push(e.target_path);
+    } catch {
+      unconfirmed.push(e.target_path);
+    }
+  }
+  for (const rel of [...journal.created_dirs].reverse()) {
+    const abs = join(root, ...rel.split('/'));
+    if (existsSync(abs)) { try { rmdirSync(abs); } catch { /* 非空则保留 */ } }
+  }
+  // 评审 code-r1 F2：无法确认回滚的已写目标，其写入前字节只剩私有备份一份——清理事务之前另存到提案目录并报告位置
+  const rescued: Array<{ target: string; path: string }> = [];
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  for (const e of journal.entries) {
+    if (!e.applied || !unconfirmed.includes(e.target_path) || !e.backup_path) continue;
+    const rel = `reviews/drift/rescued/${stamp}/${e.target_path}`;
+    const dest = join(proposalDir, ...rel.split('/'));
+    try {
+      mkdirSync(dirname(dest), { recursive: true });
+      copyFileSync(join(proposalDir, ...e.backup_path.split('/')), dest);
+      fsyncFile(dest);
+      rescued.push({ target: e.target_path, path: relative(root, dest).replace(/\\/g, '/') });
+    } catch { /* 另存失败：保留私有事务材料，不清理 */ }
+  }
+  const allRescued = journal.entries.every(e => !e.applied || !unconfirmed.includes(e.target_path) || !e.backup_path
+    || rescued.some(r => r.target === e.target_path));
+  if (allRescued) {
+    try { removePrivateArtifacts(proposalDir); } catch { /* 清理失败不改变已报告的目标状态 */ }
+  }
+  const stage = written.length > 0 ? 'partial-commit' : 'before-write';
+  return {
+    ok: false,
+    rolled_back: unconfirmed.length === 0,
+    error: `目标在提交前与预期前态不符：${changed.join('、')}（${stage === 'partial-commit' ? '已写入部分目标' : '尚未写入任何目标'}）`,
+    drift_changed: {
+      stage,
+      changed_targets: [...changed].sort(),
+      rolled_back: rolledBack.sort(),
+      unchanged_external: [...changed].sort(),
+      unconfirmed: unconfirmed.sort(),
+      rescued: rescued.sort((a, b) => (a.target < b.target ? -1 : a.target > b.target ? 1 : 0)),
+    },
+  };
 }

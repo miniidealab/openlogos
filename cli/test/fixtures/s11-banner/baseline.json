@@ -1,6 +1,6 @@
 {
   "_note": "改动前基线（make-phase-banner-informational）：guard-check 与 CLI 均未被本变更修改，易变字段具名剔除：timestamp, version, managed_assets.expected_hash。禁止手改。",
-  "guard_check_sha256": "50a5c43617e76dd3d5a8959580d2e15d29b4638eabc6ec35e85e981db939ba10",
+  "guard_check_sha256": "7b997e31035034c28772aac210a6b9dfd9e8a9080c4418f202178ef7e5a41382",
   "states": {
     "delta-writing": {
       "status": {
@@ -470,7 +470,9 @@
                   "current_delta_digest": "sha256:989946c5b82fcd43d060a21a2e7e5f788ed13298435524c731d1ebc18a8d24bc",
                   "pending": null,
                   "blocked_reason": "baseline-missing",
-                  "amend_count": 0
+                  "amend_count": 0,
+                  "drift_adoptable": [],
+                  "drift_blocked": []
                 }
               },
               "suggestion": "按已合并规格实现代码，完成后勾选 [code] section 所有任务",

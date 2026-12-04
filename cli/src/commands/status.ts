@@ -1449,6 +1449,7 @@ export function status(format: OutputFormat = 'text', moduleId?: string) {
           console.log(`       tasks: ${ac.tasks_checked}/${ac.tasks_total}  deltas: ${ac.delta_count}`);
           console.log(`       deployment: ${ac.deployment_progress.status} ${ac.deployment_progress.label} (${ac.deployment_progress.percent}%)`);
           console.log(`       document: ${ac.deployment_document.name} → ${ac.deployment_document.path}${ac.deployment_document.exists ? '' : ' (missing)'}`);
+          for (const line of specAmendDriftLines(ac.spec_amend, ac.slug, locale)) console.log(`       ${line}`);
           if (ac.deployment_warnings) {
             for (const warning of ac.deployment_warnings) {
               console.log(`       ⚠ ${warning}`);
@@ -1544,4 +1545,25 @@ export function status(format: OutputFormat = 'text', moduleId?: string) {
       console.log(`   → ${data.suggestion}\n`);
     }
   }
+}
+
+/**
+ * 合并目标漂移提示行（merged-target-protection，功能规格 §2.123.7）：有漂移时点名目标与处理办法；
+ * 无漂移或无 spec_amend 时不输出。只展示，不参与任何流程判断。
+ */
+export function specAmendDriftLines(specAmend: SpecAmendProjection | undefined, slug: string, locale: string): string[] {
+  if (!specAmend) return [];
+  const lines: string[] = [];
+  const en = locale === 'en';
+  if (specAmend.drift_adoptable.length > 0) {
+    lines.push(en
+      ? `⚠ Merged targets edited directly, identical to the new delta merge result (a plain \`openlogos merge ${slug}\` adopts them): ${specAmend.drift_adoptable.join(', ')}`
+      : `⚠ 合并目标被直接修改，与新 delta 的合并结果相同（普通 \`openlogos merge ${slug}\` 会自动采用）：${specAmend.drift_adoptable.join('、')}`);
+  }
+  if (specAmend.drift_blocked.length > 0) {
+    lines.push(en
+      ? `⚠ Merged targets edited directly outside the delta: ${specAmend.drift_blocked.join(', ')} — move the change into the matching deltas/ file and restore the main document, or run \`openlogos merge ${slug} --restore-drift\` to save a patch and rewrite from the delta`
+      : `⚠ 合并目标被直接修改，含 delta 之外的改动：${specAmend.drift_blocked.join('、')}——请把改动搬进对应的 deltas/ 文件并还原主文档，或执行 \`openlogos merge ${slug} --restore-drift\` 先存补丁再按 delta 写回`);
+  }
+  return lines;
 }

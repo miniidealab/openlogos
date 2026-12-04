@@ -104,6 +104,7 @@ Commands:
                        --module <id>               Assign proposal to a specific module
   change-lint [--slug <slug>]   检查活跃提案的计划产物（proposal/tasks/deltas）是否交付合格（只读）
   merge <slug>       Merge spec deltas into the baseline in one call (atomic, all-or-nothing)
+                     --restore-drift: after merge, save direct edits of merged targets as patches and rewrite from the delta
   lint-specs         Read-only structural check of test specs (duplicate IDs / table columns / ID format)
   archive <slug>     Archive a completed change proposal
   detect             Show CLI version and project detection info
@@ -404,7 +405,9 @@ async function main() {
     case 'merge': {
       // 一次调用完成合并（功能规格 §2.69）：无 slot / seal / apply 子命令，无中间相位。
       const { merge } = await import('./commands/merge.js');
-      merge(args[1], format);
+      // merged-target-protection（§2.123.3）：--restore-drift 只对已合并提案的漂移生效
+      const restoreDrift = args.includes('--restore-drift');
+      merge(args.slice(1).find(a => a !== '--restore-drift'), format, { restoreDrift });
       break;
     }
     case 'lint-specs': {

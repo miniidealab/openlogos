@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.43] - 2026-12-04
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- 合并记录为每个合并目标存合并后内容（`after.git_blob`）。
+- `openlogos merge <slug> --restore-drift`：把 delta 之外的直接改动存为提案目录 `reviews/drift/` 下的补丁，再按 delta 写回，结果为 `drift-restored`；写回时目标再被保存则返回 `MERGE_AMEND_DRIFT_CHANGED`（#26）。
+- Claude Code、ZCode、Qoder、WorkBuddy 的 guard 在提案合并后、归档前拒绝直接写合并目标，原因给出按 delta 类别映射的 delta 文件路径；Bash 写入与 Cursor 编辑事后报告（#26）。
+
+### Changed
+
+- 已合并提案的 delta 修改后，若主文档被直接改成与新 delta 合并结果逐字相同的内容，`openlogos merge` 自动采用、不再以 `MERGE_AMEND_DRIFT` 拒绝；`status` 的 `spec_amend` 同判，新增 `drift_adoptable` / `drift_blocked`（#26）。
+- 生成指令与 change-writer、merge-executor、code-implementor 技能写明：合并之后改规格只改 delta，由增量合并落盘（#26）。
+
+### 接入提示
+
+- 使用前在项目执行一次 `openlogos sync` 更新 guard、生成指令与技能副本。升级前已合并的提案没有 `after.git_blob`，需要还原时按功能规格 §2.123.5 的顺序取合并后内容。
+
 ## [0.16.42] - 2026-12-04
 
 本机全局发布（未发布到 npm）。

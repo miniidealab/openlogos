@@ -1435,6 +1435,109 @@ function pendingEditReportNotice(root) {
 }
 
 /** afterFileEdit 的范围判定：git 判据生效且无活跃提案时走受保护判定（与 Claude 保护对象一致），否则走既有路径判定。 */
+// ── 合并目标判定（merged-target-protection，spec/pretooluse-guard.md「合并目标判定」，功能规格 §2.123.8）──
+// 活跃提案存在 SPEC_MERGED 且未归档时，merge_baseline.targets[].path 列出的合并目标只能经增量合并改动。
+// delta 路径按 delta 类别表（cli/src/lib/delta-classify.ts DELTA_TO_RESOURCE）反向映射：最长资源根前缀换成
+// logos/changes/<slug>/deltas/<类别>。本段在 guard-check 与各 JS 宿主运行时同口径（共用测试向量）。
+const MT_DELTA_CATEGORIES = [
+  ['prd', 'logos/resources/prd'], ['api', 'logos/resources/api'], ['database', 'logos/resources/database'],
+  ['scenario', 'logos/resources/scenario'], ['test', 'logos/resources/test'], ['decisions', 'logos/resources/decisions'],
+  ['knowledge', 'logos/resources/knowledge'], ['spec', 'spec'], ['skills', 'skills'],
+];
+function mtFold(p) {
+  return process.platform === 'darwin' || process.platform === 'win32' ? String(p).toLowerCase() : String(p);
+}
+function mtLocaleEn(root) {
+  try { return JSON.parse(fs.readFileSync(path.join(root, 'logos', 'logos.config.json'), 'utf8')).locale === 'en'; } catch { return false; }
+}
+/** 合并目标清单；SPEC_MERGED 缺失、不可解析或没有 merge_baseline.targets 数组时为 null（本规则不生效）。 */
+function mtTargets(root, slug) {
+  if (typeof slug !== 'string' || !slug) return null;
+  let record;
+  try { record = JSON.parse(fs.readFileSync(path.join(root, 'logos', 'changes', slug, 'SPEC_MERGED'), 'utf8')); } catch { return null; }
+  const targets = record && typeof record === 'object' && record.merge_baseline && record.merge_baseline.targets;
+  if (!Array.isArray(targets)) return null;
+  return targets.filter(t => t && typeof t.path === 'string' && typeof t.after_sha256 === 'string');
+}
+/** 项目根相对路径（按 path.resolve 消解 . 与 ..）；越出项目根返回 null。 */
+function mtRelative(root, raw) {
+  if (typeof raw !== 'string' || raw.trim() === '' || raw.includes('\0')) return null;
+  const rel = path.relative(path.resolve(root), path.resolve(root, raw));
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+  return rel.split(path.sep).join('/');
+}
+/**
+ * 解析符号链接后的项目根相对路径（评审 code-r1 F4）：最深已存在祖先取 realpath，其后的段原样拼回；
+ * 越出项目根或无法解析时返回 null（越界写入仍由各宿主既有规则处理）。
+ */
+function mtRealRelative(root, raw) {
+  if (typeof raw !== 'string' || raw.trim() === '' || raw.includes('\0')) return null;
+  try {
+    let ancestor = path.resolve(root, raw);
+    const tail = [];
+    while (!fs.existsSync(ancestor)) {
+      const parent = path.dirname(ancestor);
+      if (parent === ancestor) return null;
+      tail.unshift(path.basename(ancestor));
+      ancestor = parent;
+    }
+    const realRoot = fs.realpathSync(root);
+    const rel = path.relative(realRoot, path.join(fs.realpathSync(ancestor), ...tail));
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+    return rel.split(path.sep).join('/');
+  } catch {
+    return null;
+  }
+}
+/** 写入目标对应的合并目标：词法路径或解析符号链接后的路径与清单成员（同样解析后）相同即命中。 */
+function mtFindTarget(root, targets, raw) {
+  const candidates = [mtRelative(root, raw), mtRealRelative(root, raw)].filter(Boolean).map(mtFold);
+  if (candidates.length === 0) return null;
+  return targets.find((t) => {
+    const forms = [t.path, mtRealRelative(root, t.path)].filter(Boolean).map(mtFold);
+    return forms.some(f => candidates.includes(f));
+  }) || null;
+}
+function mtDeltaPath(slug, target, en) {
+  let best = null;
+  for (const [category, resource] of MT_DELTA_CATEGORIES) {
+    if (target.startsWith(`${resource}/`) && (!best || resource.length > best[1].length)) best = [category, resource];
+  }
+  if (!best) return en ? `the matching delta under logos/changes/${slug}/deltas/` : `logos/changes/${slug}/deltas/ 下对应的 delta`;
+  return `logos/changes/${slug}/deltas/${best[0]}/${target.slice(best[1].length + 1)}`;
+}
+/** 写入目标命中合并目标时返回拒绝原因（zh / en 按项目 locale），否则 null。 */
+function mtDenyReason(root, slug, rawPath) {
+  const targets = mtTargets(root, slug);
+  if (!targets) return null;
+  const hit = mtFindTarget(root, targets, rawPath);
+  if (!hit) return null;
+  const en = mtLocaleEn(root);
+  const delta = mtDeltaPath(slug, hit.path, en);
+  return en
+    ? `This file is a merged spec target of the current proposal: ${hit.path}. After merge, edit ${delta} and let the incremental merge (openlogos merge ${slug}) write it; do not edit the main document directly.`
+    : `该文件是本提案已合并的规格目标：${hit.path}。合并之后请改 ${delta}，由增量合并（openlogos merge ${slug}）落盘；不要直接修改主文档。`;
+}
+/** 当前字节与 after_sha256 不符的合并目标（升序）；规则不生效时为 []。 */
+function mtDrifted(root, slug, only) {
+  const targets = mtTargets(root, slug);
+  if (!targets) return [];
+  const out = [];
+  for (const t of targets) {
+    if (only && mtFold(t.path) !== mtFold(only)) continue;
+    let sha = null;
+    try { sha = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(root, ...t.path.split('/')))).digest('hex'); } catch { sha = null; }
+    if (sha !== t.after_sha256) out.push({ path: t.path, sha });
+  }
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+function mtDriftReport(root, slug, paths) {
+  return mtLocaleEn(root)
+    ? `Merged spec targets were edited directly: ${paths.join(', ')}. Move the change into the matching deltas/ file and restore the main document, or run openlogos merge ${slug} --restore-drift to save a patch and rewrite from the delta.`
+    : `合并目标已被直接修改：${paths.join('、')}。请把改动搬进对应的 deltas/ 文件并还原主文档，或在增量合并时用 openlogos merge ${slug} --restore-drift 先存补丁再按 delta 写回。`;
+}
+// ── 合并目标判定结束 ──
+
 function editScope(root, state, filePath) {
   if (!state.slug) {
     const guardMode = detectGuardMode(root);
@@ -1457,6 +1560,18 @@ function decideEdit(root, filePath) {
   }
   if (!isLaunched(root)) return null;
   const state = readSessionState(root);
+  // merged-target-protection：编辑命中已合并提案的合并目标且字节已偏离合并结果时事后报告（Cursor 无 preToolUse）
+  const mergedHit = state.slug ? mtFindTarget(root, mtTargets(root, state.slug) || [], filePath) : null;
+  const drifted = mergedHit ? mtDrifted(root, state.slug, mergedHit.path) : [];
+  if (drifted.length > 0) {
+    const report = [
+      '⚠ OpenLogos guard: merged spec target edited directly (post-check).',
+      mtDriftReport(root, state.slug, drifted.map(d => d.path)),
+      EDIT_NOT_BLOCKED_LINE,
+    ].join('\n');
+    appendEditReport(root, report);
+    return report;
+  }
   const scoped = editScope(root, state, filePath);
   if (scoped.decision === 'allow') return null;
   const report = [
