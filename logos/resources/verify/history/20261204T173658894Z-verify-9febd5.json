@@ -1,0 +1,53 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261204T173658894Z-verify-9febd5",
+  "kind": "verify",
+  "started_at": "2026-12-04T17:36:58.895Z",
+  "finished_at": "2026-12-04T17:37:25.306Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "bundle-assets-and-decision-sync",
+    "run_dir": "verify-runs/20261204T173658894Z-verify-9febd5"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 51,
+    "executed": 51,
+    "passed": 50,
+    "failed": 0,
+    "skipped": 1,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [
+    "UT-S08-107"
+  ],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 51,
+    "inside_result_count": 51,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": false,
+  "result_source": "executed",
+  "commit": {
+    "head": "510622b737f82022313d272299ebc970277fb175",
+    "dirty": true
+  },
+  "cli_version": "0.16.47",
+  "raw_location": "proposal"
+}
