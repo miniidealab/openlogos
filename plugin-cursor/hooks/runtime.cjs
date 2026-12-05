@@ -882,13 +882,21 @@ function decideWindowsShell(root, trimmed) {
   return { decision: 'allow', reason: '写入目标均在允许范围内' };
 }
 
-/** 非 git 回落（及有活跃提案时）的既有 shell 判定：安全白名单先判、写入模式、路径判定、解析不出即阻断。 */
-function decideShellLegacy(root, trimmed, platform) {
+/**
+ * 非 git 回落（及有活跃提案时）的既有 shell 判定：安全白名单先判、写入模式、路径判定、解析不出即阻断。
+ * parser（cursor-heredoc-redirect-parse，功能规格 §2.128）：仅由 decideShell 的活跃提案分支、非 win32 时传入
+ * `{ cwd }`，启用解析器路径；引擎不可用或解析异常时 decideShellParsed 返回 null，按下方修复前的文本规则逐字判定（§2.128.6）。
+ */
+function decideShellLegacy(root, trimmed, platform, parser = null) {
   if (platform === 'win32') return decideWindowsShell(root, trimmed);
   if (SHELL_SAFE_PATTERNS.some(pattern => pattern.test(trimmed))) {
     return { decision: 'allow', reason: '安全白名单命令' };
   }
   if (!isLaunched(root)) return { decision: 'allow', reason: 'initial 生命周期不启用变更硬门禁' };
+  if (parser) {
+    const parsed = decideShellParsed(root, trimmed, parser.cwd);
+    if (parsed) return parsed;
+  }
   if (!SHELL_WRITE_PATTERNS.some(pattern => pattern.test(trimmed))) {
     return { decision: 'allow', reason: '未命中写入模式，按既有 guard 语义放行' };
   }
@@ -913,6 +921,316 @@ function decideShellLegacy(root, trimmed, platform) {
     return { decision: 'deny', reason: denyFacts(state, trimmed.slice(0, 120)) };
   }
   return { decision: 'allow', reason: '当前 OpenLogos 阶段允许此操作' };
+}
+
+// ── 活跃提案下的 shell 重定向识别（cursor-heredoc-redirect-parse，Team #33；功能规格 §2.128；
+//    spec/pretooluse-guard.md「Cursor hooks 部分强度门禁适配合同 > 事件字段归一化」）──────────────────
+// 输出重定向与目标取共享引擎 parseShell / writeTargets（只调用、不修改）；heredoc 正文能否按字面忽略由 crScanHeredocs
+// 逐个判定（接收方与可疑文本绑定同一份正文）；其余写入模式照旧按整条命令文本匹配。引擎不可用或解析异常时返回 null，
+// 由调用方按修复前的文本规则逐字判定（§2.128.6）。
+const CR_STAGE_DENY = new Set(['writing', 'ready-to-delta', 'delta-writing', 'ready-to-merge']);
+const CR_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'eval', 'source', '.']);
+const CR_WRAPPERS = new Set(['env', 'sudo', 'doas', 'exec', 'command', 'builtin', 'nohup', 'time', 'timeout', 'nice', 'xargs']);
+const CR_TEXT_REDIRECT = [/ > /, / >> /];
+const CR_OTHER_WRITE = SHELL_WRITE_PATTERNS.filter(p => !CR_TEXT_REDIRECT.some(r => r.source === p.source));
+
+/**
+ * 按 Bash 规则扫描命令中的 heredoc（§2.128.3 (b)）：返回顶层段（{ words, sep, heredocs }，sep 为该段之前的分隔符）
+ * 与全部 heredoc（{ delim, quoted, strip, body, nested, seg }）。正文按 heredoc 跳过规则界定：同一行多个 heredoc 按出现
+ * 顺序排队，从该行之后逐行读到与定界符相同的行（<<- 先去掉行首制表符）。命令替换、反引号与子 shell 内的 heredoc 标为 nested。
+ * 定界符的 quoted 与 parseShell 同口径：只有单引号或双引号算带引号（<<\EOF 不算）。
+ */
+function crScanHeredocs(s) {
+  const segs = [];
+  const heredocs = [];
+  const queue = [];
+  let seg = { words: [], sep: null, heredocs: [] };
+  let word = null;
+  let pending = null; // { kind: 'heredoc', strip } | { kind: 'skip' }（重定向目标词、here-string 词）
+  const ctx = []; // 'sub' | 'bt' | 'paren' | 'dq'
+  const saved = [];
+  const depth = () => ctx.filter(c => c !== 'dq').length;
+  const n = s.length;
+  let i = 0;
+  const ensure = () => (word = word || { text: '', dynamic: false, glob: false, quoted: false });
+  const flush = () => {
+    if (!word) return;
+    const w = word;
+    word = null;
+    if (pending && pending.kind === 'heredoc') {
+      const h = { delim: w.text, quoted: w.quoted, strip: pending.strip, body: '', nested: depth() > 0, seg: depth() > 0 ? null : seg };
+      heredocs.push(h);
+      queue.push(h);
+      if (depth() === 0) seg.heredocs.push(h);
+      pending = null;
+      return;
+    }
+    if (pending) { pending = null; return; }
+    if (depth() === 0) seg.words.push(w);
+  };
+  const endSeg = sep => { flush(); segs.push(seg); seg = { words: [], sep, heredocs: [] }; };
+  const readBodies = () => {
+    while (queue.length) {
+      const h = queue.shift();
+      while (i < n) {
+        let e = s.indexOf('\n', i);
+        if (e < 0) e = n;
+        const line = s.slice(i, e);
+        i = e + 1;
+        if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) break;
+        h.body += `${line}\n`;
+      }
+    }
+  };
+  const open = type => {
+    if (word) word.dynamic = true;
+    saved.push(word);
+    word = null;
+    ctx.push(type);
+  };
+  // 算术展开 $((…))：与共享解析器 parseShell 同口径，按括号深度整体跳过，内部的 << 是左移运算符而非 heredoc（code-r1 F2）
+  const arithEnd = j => {
+    let depthParen = 0;
+    let k = j + 1;
+    for (; k < n; k += 1) {
+      if (s[k] === '(') depthParen += 1;
+      else if (s[k] === ')') { depthParen -= 1; if (depthParen === 0) break; }
+    }
+    return Math.min(k + 1, n);
+  };
+  // 参数展开 ${…}（含子串偏移中的算术，如 ${word:1<<2}）：按花括号深度整体跳过，内部的 << 不是 heredoc（code-r2 F2）
+  const braceEnd = j => {
+    let depthBrace = 0;
+    let k = j + 1;
+    for (; k < n; k += 1) {
+      if (s[k] === '{') depthBrace += 1;
+      else if (s[k] === '}') { depthBrace -= 1; if (depthBrace === 0) break; }
+    }
+    return Math.min(k + 1, n);
+  };
+  const close = () => {
+    flush();
+    ctx.pop();
+    word = saved.pop() || null;
+    if (word) word.dynamic = true;
+  };
+  while (i < n) {
+    const c = s[i];
+    const d = s[i + 1];
+    const top = ctx[ctx.length - 1];
+    if (top === 'dq') {
+      if (c === '\\') { ensure().text += d || ''; i += 2; continue; }
+      if (c === '"') { ctx.pop(); i += 1; continue; }
+      if (c === '$' && d === '(' && s[i + 2] === '(') { const e = arithEnd(i); const w = ensure(); w.dynamic = true; w.text += s.slice(i, e); i = e; continue; }
+      if (c === '$' && d === '{') { const e = braceEnd(i); const w = ensure(); w.dynamic = true; w.text += s.slice(i, e); i = e; continue; }
+      if (c === '$' && d === '(') { open('sub'); i += 2; continue; }
+      if (c === '`') { open('bt'); i += 1; continue; }
+      if (c === '$') ensure().dynamic = true;
+      ensure().text += c;
+      i += 1;
+      continue;
+    }
+    if ((top === 'sub' || top === 'paren') && c === ')') { close(); i += 1; continue; }
+    if (top === 'bt' && c === '`') { close(); i += 1; continue; }
+    if (c === ' ' || c === '\t' || c === '\r') { flush(); i += 1; continue; }
+    if (c === '\n') {
+      if (depth() === 0) endSeg('\n'); else flush();
+      i += 1;
+      readBodies();
+      continue;
+    }
+    if (c === '#' && !word) { const e = s.indexOf('\n', i); i = e < 0 ? n : e; continue; }
+    if (c === "'") {
+      const w = ensure();
+      w.quoted = true;
+      const e = s.indexOf("'", i + 1);
+      const end = e < 0 ? n : e;
+      w.text += s.slice(i + 1, end);
+      i = end + 1;
+      continue;
+    }
+    if (c === '"') { ensure().quoted = true; ctx.push('dq'); i += 1; continue; }
+    if (c === '\\') {
+      if (d === '\n') { i += 2; continue; }
+      ensure().text += d || '';
+      i += 2;
+      continue;
+    }
+    if (c === '$' && d === '(' && s[i + 2] === '(') { const e = arithEnd(i); const w = ensure(); w.dynamic = true; w.text += s.slice(i, e); i = e; continue; }
+    if (c === '$' && d === '{') { const e = braceEnd(i); const w = ensure(); w.dynamic = true; w.text += s.slice(i, e); i = e; continue; }
+    if (c === '$' && d === '(') { open('sub'); i += 2; continue; }
+    if (c === '`') { open('bt'); i += 1; continue; }
+    if (c === '(' && !word) { open('paren'); i += 1; continue; }
+    if (c === ';') { if (depth() === 0) endSeg(';'); else flush(); i += 1; continue; }
+    if (c === '|') {
+      const sep = d === '|' ? '||' : '|';
+      if (depth() === 0) endSeg(sep); else flush();
+      i += (d === '|' || d === '&') ? 2 : 1;
+      continue;
+    }
+    if (c === '&') {
+      if (d === '>') { flush(); pending = { kind: 'skip' }; i += s[i + 2] === '>' ? 3 : 2; continue; }
+      const sep = d === '&' ? '&&' : '&';
+      if (depth() === 0) endSeg(sep); else flush();
+      i += d === '&' ? 2 : 1;
+      continue;
+    }
+    if (c === '<' && d === '<') {
+      if (word && !word.quoted && /^\d+$/.test(word.text)) word = null;
+      flush();
+      if (s[i + 2] === '<') { pending = { kind: 'skip' }; i += 3; continue; }
+      if (s[i + 2] === '-') { pending = { kind: 'heredoc', strip: true }; i += 3; continue; }
+      pending = { kind: 'heredoc', strip: false };
+      i += 2;
+      continue;
+    }
+    if (c === '<' || c === '>') {
+      if (word && !word.quoted && /^\d+$/.test(word.text)) word = null;
+      flush();
+      let j = i + 1;
+      if (s[j] === '>' || s[j] === '|' || (c === '<' && s[j] === '>')) j += 1;
+      if (s[j] === '&') j += 1;
+      pending = { kind: 'skip' };
+      i = j;
+      continue;
+    }
+    const w = ensure();
+    // 变量赋值词按「名称 + 等号」的位置识别：等号之前全为未加引号的名称字符（追加赋值另带一个 +）即为赋值，
+    // 值中的引号不影响（code-r1 F1、code-r2 F1）
+    if (c === '=' && !w.quoted && !w.dynamic && !w.assign && /^[A-Za-z_][A-Za-z0-9_]*\+?$/.test(w.text)) w.assign = true;
+    if (c === '$') w.dynamic = true;
+    if (c === '*' || c === '?' || c === '[') w.glob = true;
+    if (c === '~' && w.text === '') w.dynamic = true;
+    w.text += c;
+    i += 1;
+  }
+  while (ctx.length) { if (ctx[ctx.length - 1] === 'dq') ctx.pop(); else close(); }
+  endSeg(null);
+  return { segs, heredocs };
+}
+
+/** 段的命令词（跳过开头的变量赋值）；无法确定返回 null。 */
+function crCommandName(seg) {
+  let k = 0;
+  while (k < seg.words.length && seg.words[k].assign) k += 1;
+  const first = seg.words[k];
+  if (!first || first.dynamic || first.glob || first.text === '') return null;
+  return path.posix.basename(first.text);
+}
+
+/** heredoc 正文可能由 shell 执行：接收方（带它的段及其后以 | 相连的同一管道）含 shell 命令词，或接收方无法确定。 */
+function crShellMaybe(scan, h) {
+  if (h.nested || !h.seg) return true;
+  const start = scan.segs.indexOf(h.seg);
+  if (start < 0) return true;
+  for (let k = start; k < scan.segs.length; k += 1) {
+    if (k > start && scan.segs[k].sep !== '|') break;
+    const name = crCommandName(scan.segs[k]);
+    if (name === null || CR_SHELLS.has(name) || CR_WRAPPERS.has(name)) return true;
+  }
+  return false;
+}
+
+/**
+ * §2.128.3 (b)：任一 heredoc 的正文不能按字面忽略。两项条件都只看该 heredoc 自己的正文。
+ * 哪些位置开始读取正文以共享解析器为准（code-r1 F2、code-r2 F2）：parseShell 没有 heredoc 重定向时直接不成立；
+ * 本扫描得到的 heredoc 个数与 parseShell 不一致时，正文边界无法确定，按 (b) 成立（走既有阶段规则）。
+ */
+function crHeredocSignal(trimmed, parsed) {
+  const parserCount = parsed.segments.reduce((sum, seg) => sum + seg.redirects.filter(r => r.op === '<<' || r.op === '<<-').length, 0);
+  // 共享解析器没有 heredoc 时，正文判定直接结束（code-r2 F2）
+  if (parserCount === 0) return false;
+  if (!trimmed.includes('<<')) return true;
+  const scan = crScanHeredocs(trimmed);
+  if (scan.heredocs.length !== parserCount) return true;
+  return scan.heredocs.some(h => (!h.quoted && /\$\(|`/.test(h.body))
+    || (crShellMaybe(scan, h) && CR_TEXT_REDIRECT.some(re => re.test(h.body))));
+}
+
+/** 目标归类（§2.128.4）：与项目根同按 realpath 比较；返回 { kind: 'inside', rel } | { kind: 'outside' } | { kind: 'unknown' }。 */
+function crClassifyTarget(root, absolute) {
+  try {
+    let ancestor = absolute;
+    const tail = [];
+    while (!fs.existsSync(ancestor)) {
+      const parent = path.dirname(ancestor);
+      if (parent === ancestor) break;
+      tail.unshift(path.basename(ancestor));
+      ancestor = parent;
+    }
+    const resolved = path.join(fs.realpathSync(ancestor), ...tail);
+    const relative = path.relative(fs.realpathSync(root), resolved);
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return { kind: 'outside' };
+    if (relative === '') return { kind: 'unknown' };
+    return { kind: 'inside', rel: relative.split(path.sep).join('/') };
+  } catch {
+    return { kind: 'unknown' };
+  }
+}
+
+/** 只读命令判定（快照优化）；引擎解析异常时按非只读处理（照常拍快照）。 */
+function crReadOnlyCall(engine, trimmed) {
+  try { return engine.readOnlyCall(trimmed); } catch { return false; }
+}
+
+/** 事后检查引擎（共享 Bash 解析器）；找不到、加载失败或缺少所需函数时返回 null。 */
+function crLoadEngine(root) {
+  const enginePath = findEnginePath(root);
+  if (!enginePath) return null;
+  try {
+    const engine = require(enginePath);
+    return engine && typeof engine.parseShell === 'function' && typeof engine.writeTargets === 'function' ? engine : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 解析器路径（§2.128.5 ②～⑥）。cwd 为 hook 输入的执行目录（缺失为 null：相对目标无法确定）。
+ * 引擎不可用或 parseShell / writeTargets / 正文扫描抛出异常时返回 null（兼容回退）。
+ */
+function decideShellParsed(root, trimmed, cwd) {
+  const engine = crLoadEngine(root);
+  if (!engine) return null;
+  let outCount;
+  let determinable;
+  let heredocHit;
+  try {
+    const parsed = engine.parseShell(trimmed);
+    outCount = parsed.segments.reduce((sum, seg) => sum + seg.redirects.filter(r => r.out && r.target).length, 0);
+    const base = typeof cwd === 'string' && cwd !== '' && path.isAbsolute(cwd) ? cwd : null;
+    determinable = engine.writeTargets(trimmed, base).filter(t => t.op === 'redirect').map(t => t.path);
+    heredocHit = crHeredocSignal(trimmed, parsed);
+  } catch {
+    return null;
+  }
+  const state = readSessionState(root);
+  let unknown = outCount > determinable.length;
+  const inside = [];
+  for (const absolute of determinable) {
+    const kind = crClassifyTarget(root, absolute);
+    if (kind.kind === 'inside') inside.push(kind.rel);
+    else if (kind.kind === 'unknown') unknown = true;
+  }
+  for (const relative of inside) {
+    let scoped;
+    try {
+      scoped = decidePathScope(root, state, relative);
+    } catch {
+      return { decision: 'deny', reason: denyFacts(state, relative) };
+    }
+    if (scoped.decision !== 'allow') return { decision: 'deny', reason: denyFacts(state, relative) };
+  }
+  const stage = () => {
+    if (!state.slug || CR_STAGE_DENY.has(state.proposalStep)) {
+      return { decision: 'deny', reason: denyFacts(state, trimmed.slice(0, 120)) };
+    }
+    return { decision: 'allow', reason: '当前 OpenLogos 阶段允许此操作' };
+  };
+  if (unknown || heredocHit) return stage();
+  if (inside.length > 0) return { decision: 'allow', reason: '重定向目标均在允许范围内' };
+  if (CR_OTHER_WRITE.some(pattern => pattern.test(trimmed))) return stage();
+  return { decision: 'allow', reason: '未命中写入模式，按既有 guard 语义放行' };
 }
 
 // ── 保护范围变更受限命令（spec/pretooluse-guard.md「保护范围变更的宿主原生审批（C14）」）──────────────
@@ -1580,13 +1898,19 @@ function decideShellGit(root, trimmed, platform, guardMode, state, event) {
 }
 
 /** guard 自有状态的可确定写入目标（任何 lifecycle 与提案状态都 deny）；命中返回目标路径。 */
-function runtimeShellHit(root, trimmed, platform, guardMode) {
+function runtimeShellHit(root, trimmed, platform, guardMode, flags = {}) {
   if (!trimmed.includes('logos')) return null;
   if (platform !== 'win32' && guardMode.engine) {
-    const hits = guardMode.engine.runtimeHits(root, guardMode.engine.writeTargets(trimmed, root));
-    return hits.length ? hits[0] : null;
+    try {
+      const hits = guardMode.engine.runtimeHits(root, guardMode.engine.writeTargets(trimmed, root));
+      return hits.length ? hits[0] : null;
+    } catch {
+      // 引擎解析异常按引擎不可用处理（cursor-heredoc-redirect-parse code-r1 F3）：落到下方文本识别，保留运行时自有状态保护；
+      // 并记下本事件已发生解析异常，后续判定不再启用解析器路径（code-r2 F3）
+      flags.engineError = true;
+    }
   }
-  // PowerShell 或引擎不可用：按文本保守识别（只会多拦）
+  // PowerShell、引擎不可用或引擎解析异常：按文本保守识别（只会多拦）
   if (trimmed.includes('.openlogos-runtime')
     && /(^|[;&|(`\s])(rm|mv|cp|touch|mkdir|chmod|chown|tee|sed|remove-item|set-content|add-content|out-file|new-item|copy-item|move-item|ri|del|erase|sc|ac|ni)(\s|$)|>/i.test(trimmed)) {
     return `${RUNTIME_REL}/`;
@@ -1612,7 +1936,8 @@ function decideShell(root, command, platform = process.platform, opts = {}) {
   if (gated) return gated;
   const launched = isLaunched(root);
   const guardMode = launched || trimmed.includes('.openlogos-runtime') ? detectGuardMode(root) : { git: false, why: 'initial' };
-  const runtimeHit = runtimeShellHit(root, trimmed, platform, guardMode);
+  const shellFlags = { engineError: false };
+  const runtimeHit = runtimeShellHit(root, trimmed, platform, guardMode, shellFlags);
   if (runtimeHit) {
     const state = readSessionState(root);
     return {
@@ -1623,8 +1948,11 @@ function decideShell(root, command, platform = process.platform, opts = {}) {
   if (!launched) return decideShellLegacy(root, trimmed, platform);
   const state = readSessionState(root);
   if (state.slug) {
-    const legacy = decideShellLegacy(root, trimmed, platform);
-    if (legacy.decision === 'allow' && guardMode.git && (platform === 'win32' || !guardMode.engine.readOnlyCall(trimmed))) {
+    // 活跃提案、非 win32：启用解析器路径（cursor-heredoc-redirect-parse，§2.128）；执行目录只取 hook 输入的 cwd
+    const cwd = opts.event && typeof opts.event.cwd === 'string' && opts.event.cwd !== '' ? opts.event.cwd : null;
+    // 本事件前置检查已发生引擎解析异常时按引擎不可用处理，不启用解析器路径（§2.128.6；code-r2 F3）
+    const legacy = decideShellLegacy(root, trimmed, platform, platform === 'win32' || shellFlags.engineError ? null : { cwd });
+    if (legacy.decision === 'allow' && guardMode.git && (platform === 'win32' || !crReadOnlyCall(guardMode.engine, trimmed))) {
       runEngine(guardMode, ['snapshot'], engineShellInput('PreToolUse', trimmed, platform, opts.event));
     }
     return legacy;

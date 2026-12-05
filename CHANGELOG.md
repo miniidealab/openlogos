@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.48] - 2026-12-05
+
+本机全局发布（未发布到 npm）。
+
+### Fixed
+
+- Cursor 在有活跃提案时，把 heredoc 交给解释器的脚本正文里的比较符（如 `print(len(label) > 0)`）当作 shell 重定向，在 plan / delta 阶段误拒只读脚本，拒绝原因中的「目标路径」是 `0)` 这样的伪路径。现在输出重定向由共享 Bash 解析器识别：heredoc 正文与引号内的 `>` 不再被当作重定向（#33）。
+
+### Changed
+
+- Cursor 在有活跃提案时（非 Windows、未命中安全白名单）：
+  - 命令中的全部输出重定向逐个按提案范围判定，不再只判第一个；
+  - 不带空格的重定向（`>file`）也会识别；
+  - 相对目标以 hook 输入的 `cwd` 为基准，并随命令中的 `cd` 推进；没有 `cwd` 时相对目标视为无法确定；
+  - 写向项目根之外的重定向（含 `/dev/null`）不再判定，与根规范「管辖边界」一致；
+  - 可能被 shell 执行或展开的 heredoc 正文仍按写入处理：未加引号的定界符且正文含 `$(` 或反引号；正文经管道或直接交给 shell，且正文含 ` > `。
+
+  不变的部分：安全白名单优先；同一命令中重定向与其他写入模式并存时的处理；无活跃提案与 Windows 下的判定。事后检查引擎不可用时，判定与拒绝原因与 0.16.47 相同。
+
+### 接入提示
+
+- 升级后在使用 Cursor 的项目执行 `openlogos sync`，更新 `.cursor/hooks/openlogos-runtime.cjs`。
+
 ## [0.16.47] - 2026-12-04
 
 本机全局发布（未发布到 npm）。
