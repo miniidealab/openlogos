@@ -99,6 +99,7 @@ Step 5 分批执行提示词（可直接复用）：
 - **硬红线（任何模式、含 `--auto` 都不放行）**：目标环境要求审批而该版本未获审批，或晋级检查未通过（`DEPLOY_APPROVAL_REQUIRED` / `DEPLOY_PROMOTION_UNVERIFIED`）——部署停在「等待审批」或「晋级未满足」，由人审批后重新驱动即可继续。AI 不得自行执行 `openlogos approve`、不得加 `--force-promote` 越过晋级、不得换环境或版本、不得改用手工部署或 `deploy-done`，也不得修改已配置门禁的 `logos/environments.yaml` 来关闭门禁。
 - **硬红线（任何模式、含 `--auto` 都不放行）**：目标环境要求发布级验收（`require_release_pass: true`）而该提交在本机平台上没有发布级 PASS（`DEPLOY_RELEASE_UNVERIFIED`）——部署停在「发布级验收未满足」，没有越过参数，`--force-promote` 也不越过它。AI 不得修改 `logos/environments.yaml` 的 `require_release_pass` 来关闭门禁、不得换环境或版本、不得改用手工部署或 `deploy-done`，也不得伪造或编辑发布级运行记录。满足它只能靠该提交上真实通过的 `openlogos verify --release`（按 verify 的授权规则执行），通过后宿主重新驱动即可继续。
 - **硬红线（任何模式、含 `--auto` 都不放行）**：冒烟阶段「等待人工验收」且仍有未记录的人工用例（smoke `gate.result=PENDING` / `manual_acceptance_pending`，驻留态 `awaiting-manual-acceptance`）——人工验收结果只能由人记录。AI 不得执行 `openlogos accept`（任何参数形态），不得修改 `logos/environments.yaml` 的 `manual_acceptance` 来关闭人工验收，也不得为人工用例伪造 smoke 结果；人在终端或 RunLogos 界面记录后，宿主重新驱动 `openlogos smoke` 即可继续。
+- **硬红线（任何模式、含 `--auto` 都不放行）**：外部环境定义只能由派发部署任务的执行机（如 RunLogos Team 的执行机）提供——它覆盖的环境不再执行仓库登记表上的门禁。AI 不得设置或修改环境变量 `OPENLOGOS_EXTERNAL_ENVIRONMENTS`，不得生成、修改或替换外部环境定义文件，也不得借此改变部署目标或绕过审批、晋级、发布级验收与人工验收；需要按外部定义部署时，由执行机在派发时提供，AI 只按已提供的定义执行。
 
 ### 行为约束
 - **发现 bug/问题时**：只输出分析和修复方案，**禁止直接修改代码**，等待用户决定是否创建变更提案

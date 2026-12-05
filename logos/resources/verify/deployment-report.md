@@ -2755,3 +2755,40 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
 - 本仓 sync：部署后以全局 `openlogos sync`（v0.16.49）执行。`logos/skills/change-writer/SKILL.md` 与根 `skills/change-writer/SKILL.md` 逐字节一致；受版本控制的 `logos/spec/cli-json-output.md` 随之更新为与根 `spec/cli-json-output.md` 逐字节一致，随本部署记录一起提交；其余受版本控制的托管文件无变化。
 - 部署后自查：以 `scripts/smoke-delta-heading-depth.js` 的分派函数对全局安装态试跑（不写 smoke 结果），SMOKE-core-462、SMOKE-core-463 均通过。正式结论以 `openlogos smoke --env test` 为准。
 - 未执行：`npm publish`、dist-tag、`git tag`、`git push`、`openlogos smoke`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
+
+## 部署记录 2026-12-05T15:26:54.567Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: eb322447-3f2f-470e-997f-7dc7f110ca17
+- ref_requested: 9874d2886156111cb7582500a5482c35c15c7019（HEAD）
+- ref: 9874d2886156111cb7582500a5482c35c15c7019
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 32108 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/eb322447-3f2f-470e-997f-7dc7f110ca17.log
+- previous_ref: 3c75da296f90a3bd5199b7ba394c96781206e604
+
+### 部署记录补充（external-env-definition，0.16.50）
+
+- 外部环境定义检查：部署前以 `test -z "${OPENLOGOS_EXTERNAL_ENVIRONMENTS+x}"` 做存在性检查，退出码 0，该变量未设置；本次部署不使用外部环境定义，test 环境的定义、门禁与回滚只按仓库登记表执行。部署账本本次记录不带 `environment_source` / `external_sha256` / `external_target_sha256`。
+- 版本：升版前检查 `cli/package.json` = `0.16.49`、`npm view @miniidealab/openlogos@0.16.50 version` 返回 E404，随后以 `node cli/scripts/bump-version.mjs 0.16.50` 升版；源码候选 `LOCAL_RELEASE_CANDIDATE_VERSION` = `0.16.50`、回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.49`。部署后全局 `openlogos --version` = `0.16.50`，等于回执 `candidate_version`、源码候选版本与本次批准的目标版本。
+- 制品身份：
+  - 入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，与回执 `entry_realpath` 一致；入口 SHA-256 `6e7cf622…`，等于回执 `candidate_entry_sha256`（入口文件与前一版相同，版本差异由候选 tarball 区分）。
+  - 候选 tarball `logos/.openlogos-runtime/local-install/candidates/eb322447-3f2f-470e-997f-7dc7f110ca17.tgz`，SHA-256 `c3589fc5…`。
+  - 回滚制品 `logos/.openlogos-runtime/local-install/rollback/eb322447-3f2f-470e-997f-7dc7f110ca17.tgz`，SHA-256 `ba7e52d7…`（等于 0.16.49 部署的候选 tarball）。
+  - 部署回执 `ref` 与部署账本 `ref_requested` 均为 `9874d288…`；全局包内 `spec/environments.md` 与该提交的同名文件逐字节一致，且含「## 17. 外部环境定义（external-env-definition）」。
+- 回滚身份（三项各按事实来源）：
+  - 源码回滚常量：`0.16.49`，与规划值一致。
+  - 脚本失败回装：回执 `previous_version` = `0.16.49`、`previous_entry_sha256` = `6e7cf622…`（本次部署成功，未触发回装）。
+  - 显式回退目标：部署前 `openlogos env show test` 的 `current_ref` = `3c75da29…`、`previous_ref` = `9bceeaa8…`；部署后 `current_ref` = `9874d288…`、`previous_ref` = `3c75da29…`（0.16.49），与规划值一致。本提案只部署了一次，期间没有其他部署。
+- 部署前检查（按部署方案，不裸跑全量 `npm test`）：`npm run lint` 0 error、`npx tsc --noEmit` 通过、`npm run build` 通过且之后工作区无派生文件变化；`openlogos env check` 未发现问题，`openlogos deploy --env test --channel proposal --dry-run` 通过。提案测试由分层验收承担：切片 checkpoint 与 final 提案级 PASS（`VERIFY_PASS`，final 在 code-r2 修复之后）。发布级全量回归（`openlogos verify --release`）本次未执行，test 环境未配置 `require_release_pass`。
+- 请求提交：部署前补齐三个提交：
+  - `3e84d98a`：按 `SPEC_MERGED` 的 `commit_paths` 以 `git add -f` 提交合并规格 12 份（含根 `spec/environments.md`、`spec/agents-md.md`、`spec/cli-json-output.md`、`spec/change-management.md`）。
+  - `dff9de96`：外部环境定义实现、生成指令硬红线、测试、升版、CHANGELOG 与 smoke runner。
+  - `9874d288`：验收报告与五条验收历史。
+
+  部署请求 HEAD 即 `9874d288`，deploy_id `eb322447`。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.50）执行。根 `CLAUDE.md`、`AGENTS.md` 的两档授权语义硬红线列表末尾各多出一行外部环境定义硬红线，其余内容不变；受版本控制的 `logos/spec/cli-json-output.md` 更新为与根 `spec/cli-json-output.md` 逐字节一致；`logos/spec/environments.md`、`agents-md.md`、`change-management.md` 与根 `spec/` 逐字节一致；`.claude/settings.json` 与 `logos/logos.config.json` 未因 sync 改变。以上变化随本部署记录一起提交，不 push。
+- 部署后自查：以 `scripts/smoke-external-env-definition.js` 的分派函数对全局安装态试跑（不写 smoke 结果），SMOKE-core-464、SMOKE-core-465 均通过。正式结论以 `openlogos smoke --env test` 为准。
+- 未执行：`npm publish`、dist-tag、`git tag`、`git push`、`openlogos smoke`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
