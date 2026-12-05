@@ -7,8 +7,9 @@
  * 本模块只读：加载并校验 `logos/environments.yaml`（含 environment-deploy 的 `deploy` 字段，§11.2）、解析 `--env`、
  * 顺序流式读取 `logos/.openlogos-runtime/deployments.jsonl` 并投影环境视图。账本写入由 deploy-done / smoke / deploy 负责。
  */
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument } from 'yaml';
 import { TEST_ID_ANCHORED_RE } from './test-id.js';
 
@@ -200,6 +201,18 @@ export interface EnvironmentDef {
    * （含 false）时才出现，未写时既有结构不变。
    */
   releaseGate?: { require_release_pass: boolean };
+  /**
+   * 外部环境定义（external-env-definition，spec/environments.md §17）：环境来自外部定义（external）或由外部定义覆盖
+   * 仓库同名条目（merged）时才出现；来源为仓库时不出现，既有结构与输出不变。
+   */
+  source?: 'external' | 'merged';
+  /** 目标指纹（§17.5）：仅 source 存在时出现。 */
+  targetSha256?: string;
+  /**
+   * 部署脱敏集合的密钥名（§17.4 ⑦）：仅 source 存在时出现，为仓库条目与外部条目 secrets 名称的并集；
+   * secrets 本身是执行机必备变量清单（取外部）。
+   */
+  maskSecretNames?: string[];
 }
 
 /** 晋级或审批门禁（spec/environments.md §12.1）：配置了 promote_from，或 require_approval 为 true。 */
@@ -222,11 +235,20 @@ export function isGatedEnvironment(env: EnvironmentDef): boolean {
 
 /** 登记表校验问题：code 为稳定错误码，params 供文案插值，environment / field / value 供机器定位。 */
 export interface RegistryIssue {
-  code: 'ENV_REGISTRY_INVALID' | 'ENV_FIELD_INVALID' | 'ENV_DUPLICATE_ID_OR_ALIAS' | 'ENV_UNKNOWN_FIELD';
+  code: 'ENV_REGISTRY_INVALID' | 'ENV_EXTERNAL_INVALID' | 'ENV_FIELD_INVALID' | 'ENV_DUPLICATE_ID_OR_ALIAS' | 'ENV_UNKNOWN_FIELD';
   reason: string;
   environment?: string;
   field?: string;
   value?: string;
+  /** 问题来源（§17.6）：只在提供了外部定义时出现，未提供时既有输出不变。 */
+  source?: 'repo' | 'external';
+}
+
+/** 外部环境定义的元数据（§17.7）：data 顶层 `external` 的取值。 */
+export interface ExternalDefinitionMeta {
+  path: string;
+  sha256: string;
+  source: string;
 }
 
 export type RegistryLoad =
@@ -238,6 +260,8 @@ export type RegistryLoad =
     state: 'loaded'; environments: EnvironmentDef[]; errors: RegistryIssue[]; warnings: RegistryIssue[];
     /** 顶层 proposal_default_env（§13）：未配置或非法时为 null；非法时 errors 中另有一条 ENV_FIELD_INVALID。 */
     proposalDefaultEnv: string | null;
+    /** 外部环境定义（§17）：提供了合法可加载的外部定义时出现。 */
+    external?: ExternalDefinitionMeta;
   };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -274,8 +298,212 @@ function entryKeySources(text: string): Array<Map<string, string>> {
 /** 门禁字段的键节点原文含字段名字面量（普通键或不含转义的引号键）。 */
 const writtenPlainly = (keySources: Map<string, string>, field: string): boolean => (keySources.get(field) ?? '').includes(field);
 
-/** 加载并校验登记表（spec/environments.md §2）。文件不存在返回 absent。 */
-export function loadEnvironmentRegistry(root: string): RegistryLoad {
+/** 外部环境定义的环境变量（spec/environments.md §17.2）。 */
+export const EXTERNAL_ENVIRONMENTS_VAR = 'OPENLOGOS_EXTERNAL_ENVIRONMENTS';
+export const EXTERNAL_ENVIRONMENTS_SCHEMA = 'openlogos/external-environments@1';
+const EXTERNAL_TOP_FIELDS = new Set(['schema', 'source', 'environments']);
+const EXTERNAL_ENV_FIELDS = new Set(['id', 'name', 'tier', 'aliases', 'description', 'health', 'version', 'secrets']);
+
+/** 合并结果 → 仓库登记表中的合法条目（模块归属先按仓库解析，§17.4 ⑥）。只有经外部定义合并的数组才有记录。 */
+const REPO_ENVIRONMENTS_OF = new WeakMap<EnvironmentDef[], EnvironmentDef[]>();
+
+/** 合并结果对应的仓库合法条目；未提供外部定义（数组不是合并结果）时返回 null。 */
+export function repoEnvironmentsOf(environments: EnvironmentDef[]): EnvironmentDef[] | null {
+  return REPO_ENVIRONMENTS_OF.get(environments) ?? null;
+}
+
+/**
+ * 目标指纹（spec/environments.md §17.5）：按键序 tier、health、version、secrets（去重并按字典序排序）序列化为
+ * 无空白 JSON 后的 SHA-256。name、aliases、description 不参与。
+ */
+export function environmentTargetSha256(env: Pick<EnvironmentDef, 'tier' | 'health' | 'version' | 'secrets'>): string {
+  const canonical = JSON.stringify({
+    tier: env.tier,
+    health: env.health ?? null,
+    version: env.version ?? null,
+    secrets: [...new Set(env.secrets)].sort(),
+  });
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+/**
+ * 加载并校验登记表（spec/environments.md §2），并叠加外部环境定义（§17）。
+ * 未设置 OPENLOGOS_EXTERNAL_ENVIRONMENTS（或为空字符串）时与只读仓库登记表逐字一致；仓库文件不存在且无外部定义时返回 absent。
+ */
+export function loadEnvironmentRegistry(root: string, env: NodeJS.ProcessEnv = process.env): RegistryLoad {
+  const repo = loadRepoEnvironmentRegistry(root);
+  const externalPath = env[EXTERNAL_ENVIRONMENTS_VAR];
+  if (externalPath === undefined || externalPath === '') return repo;
+  // 仓库登记表非法时照旧非法，外部定义不能修补它（§17.6）
+  if (repo.state === 'unloadable') return repo;
+  const external = loadExternalDefinition(externalPath);
+  if (external.state === 'unloadable') return external;
+  return mergeExternalDefinition(repo, external);
+}
+
+type ExternalLoad =
+  | { state: 'unloadable'; error: RegistryIssue }
+  | { state: 'loaded'; meta: ExternalDefinitionMeta; environments: EnvironmentDef[]; errors: RegistryIssue[] };
+
+/** 读取并校验外部定义（§17.2、§17.3）：无法加载 → ENV_EXTERNAL_INVALID；可加载但字段非法 → errors（source=external）。 */
+function loadExternalDefinition(path: string): ExternalLoad {
+  const where = `${EXTERNAL_ENVIRONMENTS_VAR}=${path}`;
+  const unloadable = (reason: string): ExternalLoad => ({ state: 'unloadable', error: { code: 'ENV_EXTERNAL_INVALID', reason: `${where}: ${reason}` } });
+  if (!isAbsolute(path)) return unloadable('path must be absolute');
+  let bytes: Buffer;
+  try { bytes = readFileSync(path); } catch (e) { return unloadable(`cannot read file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`); }
+  let doc: unknown;
+  try { doc = JSON.parse(bytes.toString('utf-8')); } catch (e) { return unloadable(`invalid JSON: ${(e as Error).message.split('\n')[0]}`); }
+  if (!isRecord(doc)) return unloadable('top-level must be an object');
+  if (doc.schema !== EXTERNAL_ENVIRONMENTS_SCHEMA) return unloadable(`schema must be ${EXTERNAL_ENVIRONMENTS_SCHEMA}`);
+  if (!Array.isArray(doc.environments)) return unloadable('environments must be an array');
+
+  const errors: RegistryIssue[] = [];
+  const top = (field: string, reason: string) => errors.push({ code: 'ENV_FIELD_INVALID', field, reason, source: 'external' });
+  for (const key of Object.keys(doc)) {
+    if (!EXTERNAL_TOP_FIELDS.has(key)) top(key, `field "${key}" is not allowed in an external environment definition`);
+  }
+  if (typeof doc.source !== 'string' || doc.source.trim() === '') top('source', 'source must be a non-empty string');
+
+  const environments: EnvironmentDef[] = [];
+  doc.environments.forEach((raw, index) => {
+    const label = isRecord(raw) && typeof raw.id === 'string' && raw.id !== '' ? raw.id : `#${index}`;
+    const bad = (field: string, reason: string) => errors.push({ code: 'ENV_FIELD_INVALID', environment: label, field, reason, source: 'external' });
+    if (!isRecord(raw)) { bad('(item)', 'environment entry must be an object'); return; }
+    const before = errors.length;
+    for (const key of Object.keys(raw)) {
+      if (!EXTERNAL_ENV_FIELDS.has(key)) bad(key, `field "${key}" is not allowed in an external environment definition (deploy configuration and gates come from the repository registry or the dispatcher)`);
+    }
+    if (typeof raw.id !== 'string' || !ID_RE.test(raw.id)) bad('id', 'id must match ^[a-z0-9][a-z0-9-]*$');
+    if (typeof raw.name !== 'string' || raw.name.trim() === '') bad('name', 'name is required');
+    if (typeof raw.tier !== 'string' || !(ENV_TIERS as readonly string[]).includes(raw.tier)) bad('tier', `tier must be one of ${ENV_TIERS.join(' | ')}`);
+    const aliases = raw.aliases ?? [];
+    if (!Array.isArray(aliases) || aliases.some(a => typeof a !== 'string' || a.trim() === '')) bad('aliases', 'aliases must be an array of non-empty strings');
+    if (raw.description !== undefined && raw.description !== null && typeof raw.description !== 'string') bad('description', 'description must be a string');
+    for (const field of ['health', 'version'] as const) {
+      if (raw[field] !== undefined && raw[field] !== null && !isHttpUrl(raw[field])) bad(field, `${field} must be an http(s) URL`);
+    }
+    const secrets = raw.secrets ?? [];
+    if (!Array.isArray(secrets) || secrets.some(v => typeof v !== 'string' || !SECRET_RE.test(v))) bad('secrets', 'secrets must be environment variable names (^[A-Za-z_][A-Za-z0-9_]*$)');
+    if (errors.length !== before) return;
+    environments.push({
+      id: raw.id as string,
+      name: raw.name as string,
+      tier: raw.tier as EnvTier,
+      aliases: aliases as string[],
+      description: typeof raw.description === 'string' ? raw.description : null,
+      health: typeof raw.health === 'string' ? raw.health : null,
+      version: typeof raw.version === 'string' ? raw.version : null,
+      secrets: secrets as string[],
+    });
+  });
+  // 外部定义内部 id 与 alias 不区分大小写全局唯一（§17.3，code-r1 F2）：在合并之前、对完整外部条目集合判定，
+  // 避免同 id 的后项在合并时覆盖前项而被静默接受
+  const seenExternal = new Map<string, string>();
+  for (const env of environments) {
+    for (const [field, value] of [['id', env.id] as const, ...env.aliases.map(a => ['aliases', a] as const)]) {
+      const key = value.toLowerCase();
+      const owner = seenExternal.get(key);
+      if (owner !== undefined) {
+        errors.push({ code: 'ENV_DUPLICATE_ID_OR_ALIAS', environment: env.id, field, value, source: 'external', reason: `"${value}" conflicts with ${owner} in the external environment definition` });
+      } else {
+        seenExternal.set(key, `${env.id}.${field}`);
+      }
+    }
+  }
+  const meta: ExternalDefinitionMeta = {
+    path,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    source: typeof doc.source === 'string' ? doc.source : '',
+  };
+  return { state: 'loaded', meta, environments, errors };
+}
+
+/**
+ * 合并（§17.4）：按 id；两边都有 → merged（治理字段取外部、deploy 取仓库、仓库门禁字段不生效）；只在外部 → external；
+ * 只在仓库 → 原样。合并后 id / alias 不区分大小写全局唯一（只涉及仓库条目之间的冲突已由仓库校验报出，不重复报）。
+ */
+function mergeExternalDefinition(
+  repo: RegistryLoad, external: Extract<ExternalLoad, { state: 'loaded' }>,
+): RegistryLoad {
+  const repoEnvironments = repo.state === 'loaded' ? repo.environments : [];
+  const repoErrors = repo.state === 'loaded' ? repo.errors.map(e => ({ ...e, source: 'repo' as const })) : [];
+  const warnings = repo.state === 'loaded' ? repo.warnings : [];
+  const errors: RegistryIssue[] = [...repoErrors, ...external.errors];
+
+  const externalById = new Map(external.environments.map(e => [e.id, e]));
+  const merged: EnvironmentDef[] = [];
+  for (const env of repoEnvironments) {
+    const ext = externalById.get(env.id);
+    if (!ext) { merged.push(env); continue; }
+    merged.push({
+      ...ext,
+      ...(env.deploy ? { deploy: env.deploy } : {}),
+      source: 'merged',
+      targetSha256: environmentTargetSha256(ext),
+      maskSecretNames: [...new Set([...env.secrets, ...ext.secrets])],
+    });
+  }
+  const repoIds = new Set(repoEnvironments.map(e => e.id));
+  for (const ext of external.environments) {
+    if (repoIds.has(ext.id)) continue;
+    merged.push({ ...ext, source: 'external', targetSha256: environmentTargetSha256(ext), maskSecretNames: [...ext.secrets] });
+  }
+
+  const seen = new Map<string, EnvironmentDef>();
+  for (const env of merged) {
+    for (const [field, value] of [['id', env.id] as const, ...env.aliases.map(a => ['aliases', a] as const)]) {
+      const key = value.toLowerCase();
+      const owner = seen.get(key);
+      if (owner === undefined) { seen.set(key, env); continue; }
+      if (owner === env && field === 'aliases' && value.toLowerCase() === env.id.toLowerCase()) continue;
+      if (owner.source === undefined && env.source === undefined) continue; // 仓库内部冲突，仓库校验已报
+      errors.push({
+        code: 'ENV_DUPLICATE_ID_OR_ALIAS', environment: env.id, field, value, source: 'external',
+        reason: `"${value}" conflicts with ${owner.id} after merging the external environment definition`,
+      });
+    }
+  }
+  REPO_ENVIRONMENTS_OF.set(merged, repoEnvironments);
+  return {
+    state: 'loaded',
+    environments: merged,
+    errors,
+    warnings,
+    proposalDefaultEnv: repo.state === 'loaded' ? repo.proposalDefaultEnv : null,
+    external: external.meta,
+  };
+}
+
+/** 外部定义环境变量的展示形式（错误消息中的「路径」）：`OPENLOGOS_EXTERNAL_ENVIRONMENTS（<路径>）`。 */
+function externalLabel(path: string): string {
+  return `${EXTERNAL_ENVIRONMENTS_VAR}（${path}）`;
+}
+
+/**
+ * 命令侧的登记表失败归类（§17.6）：返回应报的错误码、消息中的路径与原因；可用时返回 null。
+ * 外部定义无法加载 → ENV_EXTERNAL_INVALID；其余（仓库无法加载、任一来源字段非法或合并冲突）→ ENV_REGISTRY_INVALID。
+ */
+export function registryFailure(
+  reg: RegistryLoad, formatIssue: (e: RegistryIssue) => string = e => `${e.environment ?? ''}.${e.field ?? ''}: ${e.reason}`,
+  env: NodeJS.ProcessEnv = process.env,
+): { code: 'ENV_EXTERNAL_INVALID' | 'ENV_REGISTRY_INVALID'; path: string; reason: string } | null {
+  if (reg.state === 'absent') return null;
+  const externalPath = env[EXTERNAL_ENVIRONMENTS_VAR];
+  if (reg.state === 'unloadable') {
+    if (reg.error.code === 'ENV_EXTERNAL_INVALID') {
+      return { code: 'ENV_EXTERNAL_INVALID', path: externalLabel(externalPath ?? ''), reason: reg.error.reason };
+    }
+    return { code: 'ENV_REGISTRY_INVALID', path: ENV_REGISTRY_REL, reason: reg.error.reason };
+  }
+  if (reg.errors.length === 0) return null;
+  const fromExternal = reg.errors.some(e => e.source === 'external');
+  const path = fromExternal && reg.external ? `${ENV_REGISTRY_REL} + ${externalLabel(reg.external.path)}` : ENV_REGISTRY_REL;
+  return { code: 'ENV_REGISTRY_INVALID', path, reason: reg.errors.map(formatIssue).join('; ') };
+}
+
+/** 只读仓库登记表（spec/environments.md §2）。文件不存在返回 absent。 */
+function loadRepoEnvironmentRegistry(root: string): RegistryLoad {
   const file = join(root, ENV_REGISTRY_REL);
   if (!existsSync(file)) return { state: 'absent' };
   let doc: unknown;
@@ -505,6 +733,21 @@ function validateGateReferences(environments: EnvironmentDef[], errors: Registry
 
 export type EnvResolution = { ok: true; id: string } | { ok: false; available: string[] };
 
+/**
+ * 模块声明 deployment_gates.<module>.environments 中一项的解析（spec/environments.md §17.4 ⑥）：提供了外部定义时，先只按仓库
+ * 登记表解析（别名在仓库内解析）为仓库规范 id；仓库解析不到再按外部环境的规范 id 精确匹配（不接受外部别名）。
+ * 未提供外部定义时等同 resolveEnvironment。
+ */
+export function resolveModuleReference(environments: EnvironmentDef[], value: string): EnvResolution {
+  const repo = repoEnvironmentsOf(environments);
+  if (repo === null) return resolveEnvironment(environments, value);
+  const fromRepo = resolveEnvironment(repo, value);
+  if (fromRepo.ok && environments.some(e => e.id === fromRepo.id)) return fromRepo;
+  const exact = environments.find(e => e.source === 'external' && e.id === value.trim());
+  if (exact) return { ok: true, id: exact.id };
+  return { ok: false, available: environments.map(e => e.id) };
+}
+
 /** --env 解析（spec/environments.md §3）：先按 id、再按 alias，均不区分大小写。 */
 export function resolveEnvironment(environments: EnvironmentDef[], input: string): EnvResolution {
   const needle = input.trim().toLowerCase();
@@ -559,6 +802,10 @@ export interface DeployLedgerRecord {
   promotion_override_reason?: string | null;
   /** 要求发布级验收的环境的 deploy 记录另含（release-gate-and-shared-coverage，§16.4）；其他环境的记录不含。 */
   release_run_id?: string | null;
+  /** 目标环境来自外部环境定义时另含（external-env-definition，§17.7）；来源为仓库时不含。 */
+  environment_source?: 'external';
+  external_sha256?: string;
+  external_target_sha256?: string;
 }
 
 export interface SmokeLedgerRecord {
@@ -737,7 +984,17 @@ export interface EnvLedgerState {
 export interface LedgerSnapshot {
   path: string;
   corruptLines: number;
+  /**
+   * 来源为仓库的记录按环境 id 聚合（§17.8）；未使用外部定义的账本即全部记录。
+   * 依赖历史的判定（晋级、审批消耗、当前版本与回滚）对仓库定义的环境只读这里。
+   */
   byEnvironment: Map<string, EnvLedgerState>;
+  /** 来源为外部定义的记录按「环境 id + 目标指纹」聚合（§17.8）；键见 externalLedgerKey。 */
+  byExternalTarget?: Map<string, EnvLedgerState>;
+  /** 每个环境的全部记录（含两种来源），新到旧，最多 ENV_HISTORY_LIMIT 条（env show 历史，§17.8）。 */
+  historyByEnvironment?: Map<string, LedgerRecord[]>;
+  /** deploy_id → 该部署最后一条 deploy 记录（任意来源；用于核对提案标记所指部署的来源，§17.8）。 */
+  deployById?: Map<string, DeployLedgerRecord>;
   /** 账本中存在 openlogos deploy 写出的记录（带 channel 字段）——「部署执行已启用」的判据之一（§1）。 */
   hasDeployExecutionRecords: boolean;
   /** 账本路径存在但无法读取（如被目录占据、权限不足）时的原因；此时按空账本投影，读取不崩溃（§5.4）。 */
@@ -788,7 +1045,12 @@ function forEachLine(file: string, onLine: (line: string) => void): void {
  * 最近 smoke 与最近 ENV_HISTORY_LIMIT 条历史；「最近」以追加顺序（行序）为准。
  */
 export function readDeploymentLedger(root: string): LedgerSnapshot {
-  const snapshot: LedgerSnapshot = { path: DEPLOY_LEDGER_REL, corruptLines: 0, byEnvironment: new Map(), hasDeployExecutionRecords: false };
+  const snapshot: LedgerSnapshot = {
+    path: DEPLOY_LEDGER_REL, corruptLines: 0, byEnvironment: new Map(), byExternalTarget: new Map(), historyByEnvironment: new Map(),
+    deployById: new Map(), hasDeployExecutionRecords: false,
+  };
+  /** deploy_id → 该部署记录所属的聚合（§17.8 ④：smoke 与 manual 按 deploy_id 继承来源）。 */
+  const deployBucket = new Map<string, { map: Map<string, EnvLedgerState>; key: string }>();
   const file = join(root, DEPLOY_LEDGER_REL);
   if (!existsSync(file)) return snapshot;
   let seq = 0;
@@ -801,15 +1063,30 @@ export function readDeploymentLedger(root: string): LedgerSnapshot {
     const record = validateLedgerRecord(parsed);
     if (!record) { snapshot.corruptLines += 1; return; }
     seq += 1;
-    let state = snapshot.byEnvironment.get(record.environment);
+    // 聚合归属（§17.8）：外部来源的 deploy 记录按目标指纹分开；smoke / manual 跟随所属部署；approval 与其余为仓库来源
+    let bucket: { map: Map<string, EnvLedgerState>; key: string } = { map: snapshot.byEnvironment, key: record.environment };
+    if (record.kind === 'deploy' && record.environment_source === 'external') {
+      bucket = { map: snapshot.byExternalTarget!, key: externalLedgerKey(record.environment, record.external_target_sha256 ?? '') };
+    } else if ((record.kind === 'smoke' || record.kind === 'manual') && record.deploy_id !== null) {
+      bucket = deployBucket.get(record.deploy_id) ?? bucket;
+    }
+    if (record.kind === 'deploy') {
+      deployBucket.set(record.deploy_id, bucket);
+      snapshot.deployById!.set(record.deploy_id, record);
+    }
+    let state = bucket.map.get(bucket.key);
     if (!state) {
       state = {
         lastDeploy: null, lastSmoke: null, history: [], currentRef: null, hasDone: false, priorRef1: null, priorRef2: null,
         openApprovals: [], verifiedRefs: new Set(), candidateRef: null,
         passRecords: [], manualByDeploy: new Map(), lastSmokeByDeploy: new Map(),
       };
-      snapshot.byEnvironment.set(record.environment, state);
+      bucket.map.set(bucket.key, state);
     }
+    const all = snapshot.historyByEnvironment!.get(record.environment) ?? [];
+    all.unshift(record);
+    if (all.length > ENV_HISTORY_LIMIT) all.length = ENV_HISTORY_LIMIT;
+    snapshot.historyByEnvironment!.set(record.environment, all);
     if (record.kind === 'deploy') {
       // 同一 deploy_id 的多条记录按行序以最后一条为准：last_deploy 恒为最后一行；只有 done 推进当前 / 上一版本
       state.lastDeploy = record;
@@ -841,12 +1118,48 @@ export function readDeploymentLedger(root: string): LedgerSnapshot {
     // 读取不崩溃：无法读取的账本按空账本投影（写入方遇到同一路径时照常按写入失败处理）
     const e = error as NodeJS.ErrnoException;
     return {
-      path: DEPLOY_LEDGER_REL, corruptLines: 0, byEnvironment: new Map(), hasDeployExecutionRecords: false,
-      readError: `${e.code ?? 'EIO'}: ${e.message}`,
+      path: DEPLOY_LEDGER_REL, corruptLines: 0, byEnvironment: new Map(), byExternalTarget: new Map(), historyByEnvironment: new Map(),
+      hasDeployExecutionRecords: false, readError: `${e.code ?? 'EIO'}: ${e.message}`,
     };
   }
   for (const state of snapshot.byEnvironment.values()) finalizeManualState(state);
+  for (const state of snapshot.byExternalTarget!.values()) finalizeManualState(state);
   return snapshot;
+}
+
+/** 外部来源聚合的键：环境 id + 目标指纹（§17.8）。 */
+export function externalLedgerKey(environment: string, targetSha256: string): string {
+  return `${environment}\u0000${targetSha256}`;
+}
+
+/**
+ * 与当前环境定义相容的账本聚合（spec/environments.md §17.8）：环境来自外部定义时取「来源 external 且目标指纹相同」的记录，
+ * 否则取来源为仓库的记录。未使用外部定义时等同 ledger.byEnvironment.get(env.id)。
+ */
+export function ledgerStateOf(ledger: LedgerSnapshot, env: Pick<EnvironmentDef, 'id' | 'source' | 'targetSha256'>): EnvLedgerState | undefined {
+  if (env.source !== undefined && env.targetSha256 !== undefined) return ledger.byExternalTarget?.get(externalLedgerKey(env.id, env.targetSha256));
+  return ledger.byEnvironment.get(env.id);
+}
+
+/** 按环境 id 取相容聚合：在给定环境列表中找到定义后同 ledgerStateOf；找不到定义（如无登记表的自由标签）时取仓库聚合。 */
+export function ledgerStateForId(ledger: LedgerSnapshot, environments: EnvironmentDef[] | null, id: string): EnvLedgerState | undefined {
+  const env = environments?.find(e => e.id === id);
+  return env ? ledgerStateOf(ledger, env) : ledger.byEnvironment.get(id);
+}
+
+/**
+ * 部署记录与当前环境定义是否相容（§17.8）：来源相同；来源为 external 时目标指纹也相同。
+ * 记录缺失（如旧形态标记或无登记表时的标签）时，只有当前定义来自仓库才视为相容。
+ */
+export function deployCompatibleWith(record: DeployLedgerRecord | undefined, env: Pick<EnvironmentDef, 'source' | 'targetSha256'>): boolean {
+  if (!record) return env.source === undefined;
+  if (record.environment_source !== 'external') return env.source === undefined;
+  return env.source !== undefined && record.external_target_sha256 === env.targetSha256;
+}
+
+/** 环境的全部记录（含两种来源），新到旧（env show 历史，§17.8）。 */
+export function historyOf(ledger: LedgerSnapshot, envId: string): LedgerRecord[] {
+  return ledger.historyByEnvironment?.get(envId) ?? ledger.byEnvironment.get(envId)?.history ?? [];
 }
 
 /** 该部署在 seq 之后是否出现过 manual 记录（通过记录过期判据，§15.3）。 */
@@ -987,6 +1300,10 @@ export interface EnvView {
   require_release_pass?: boolean;
   /** 只在该环境登记表条目写有 manual_acceptance 时输出（smoke-manual-acceptance，§15.7）。 */
   manual_acceptance?: { enabled: boolean; regression: string[]; waiting: { deploy_id: string; remaining: string[] } | null };
+  /** 只在提供了外部环境定义时输出（external-env-definition，§17.7）。 */
+  source?: 'repo' | 'external' | 'merged';
+  /** 只在来源为 external / merged 时输出：目标指纹（§17.5）。 */
+  target_sha256?: string;
 }
 
 /** 未使用审批的视图项（spec/environments.md §7.1）。 */
@@ -1010,6 +1327,8 @@ export interface ApprovalRecordView extends ApprovalView {
 export interface EnvViewOptions {
   deployEnabled: boolean;
   root?: string;
+  /** 提供了外部环境定义（§17.7）：视图带 source 与 target_sha256；未提供时视图逐字不变。 */
+  external?: boolean;
 }
 
 export function projectDeployRecord(r: DeployLedgerRecord, deployEnabled = false): DeployRecordView {
@@ -1017,9 +1336,14 @@ export function projectDeployRecord(r: DeployLedgerRecord, deployEnabled = false
     deploy_id: r.deploy_id, slug: r.slug, ref: r.ref, ref_source: r.ref_source,
     observed_head: r.observed_head, observed_dirty: r.observed_dirty, recorded_at: r.recorded_at,
   };
-  if (!deployEnabled) return base;
+  // external-env-definition（§17.7）：来源为外部定义的记录在视图中带三个来源字段；仓库来源的记录视图逐字不变
+  const source = r.environment_source === 'external'
+    ? { environment_source: r.environment_source, external_sha256: r.external_sha256, external_target_sha256: r.external_target_sha256 }
+    : {};
+  if (!deployEnabled) return { ...base, ...source };
   return {
     ...base,
+    ...source,
     // deploy-done 写出的旧形态记录按提案通道、mode 为 null 读取（spec/environments.md §5.2）
     result: r.result, channel: r.channel ?? 'proposal', mode: r.mode ?? null,
     ref_requested: r.ref_requested ?? null, failure_reason: r.failure_reason ?? null,
@@ -1139,12 +1463,13 @@ export function readDeployInProgress(root: string, envId: string): DeployInProgr
  * 部署执行已启用时另输出 previous_ref、deploy_mode、deploy_in_progress 与 last_deploy 扩展字段。
  */
 export function buildEnvView(env: EnvironmentDef, ledger: LedgerSnapshot, options: EnvViewOptions = { deployEnabled: false }): EnvView {
-  const state = ledger.byEnvironment.get(env.id);
+  const state = ledgerStateOf(ledger, env);
   const lastDeploy = state?.lastDeploy ?? null;
   const base = {
     id: env.id,
     name: env.name,
     tier: env.tier,
+    ...(options.external ? { source: (env.source ?? 'repo') as 'repo' | 'external' | 'merged', ...(env.targetSha256 ? { target_sha256: env.targetSha256 } : {}) } : {}),
     current_ref: state?.hasDone ? state.currentRef : null,
   };
   const tail = {
@@ -1194,7 +1519,7 @@ function gateViewFields(env: EnvironmentDef, ledger: LedgerSnapshot): Pick<EnvVi
 export interface StatusEnvironmentFields {
   environments: EnvView[];
   environment_ledger: { path: string; corrupt_lines: number };
-  environment_registry_error?: { code: 'ENV_REGISTRY_INVALID'; message: string };
+  environment_registry_error?: { code: 'ENV_REGISTRY_INVALID' | 'ENV_EXTERNAL_INVALID'; message: string };
 }
 
 export function collectStatusEnvironmentFields(root: string): StatusEnvironmentFields | null {
@@ -1202,19 +1527,19 @@ export function collectStatusEnvironmentFields(root: string): StatusEnvironmentF
   if (reg.state === 'absent') return null;
   const ledger = readDeploymentLedger(root);
   const environment_ledger = { path: ledger.path, corrupt_lines: ledger.corruptLines };
-  if (reg.state === 'unloadable' || reg.errors.length > 0) {
-    const reasons = reg.state === 'unloadable'
-      ? [reg.error.reason]
-      : reg.errors.map(e => `${e.environment ?? ''}.${e.field ?? ''}: ${e.reason}`);
+  const failure = registryFailure(reg);
+  if (failure || reg.state !== 'loaded') {
+    if (!failure) throw new Error('unreachable: unloadable registry without failure');
     return {
       environments: [],
       environment_ledger,
       environment_registry_error: {
-        code: 'ENV_REGISTRY_INVALID',
-        message: `Environment registry ${ENV_REGISTRY_REL} is invalid: ${reasons.join('; ')}. Run \`openlogos env check\` for details.`,
+        code: failure.code,
+        message: `Environment registry ${failure.path} is invalid: ${failure.reason}. Run \`openlogos env check\` for details.`,
       },
     };
   }
   const deployEnabled = isDeployExecutionEnabled(reg.environments, ledger);
-  return { environments: reg.environments.map(env => buildEnvView(env, ledger, { deployEnabled, root })), environment_ledger };
+  const external = reg.external !== undefined;
+  return { environments: reg.environments.map(env => buildEnvView(env, ledger, { deployEnabled, root, external })), environment_ledger };
 }

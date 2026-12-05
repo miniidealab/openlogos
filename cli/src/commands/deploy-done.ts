@@ -15,7 +15,7 @@ import {
   type ModuleInfo,
 } from './status.js';
 import { VERIFY_PASS_MARKER } from '../lib/proposal-markers.js';
-import { DEPLOY_LEDGER_REL, ENV_REGISTRY_REL, isGatedEnvironment, loadEnvironmentRegistry, resolveEnvironment } from '../lib/environments.js';
+import { DEPLOY_LEDGER_REL, isGatedEnvironment, loadEnvironmentRegistry, registryFailure, resolveEnvironment } from '../lib/environments.js';
 import type { RegistryLoad } from '../lib/environments.js';
 import {
   activeProposalModule, gateReferenceDetails, gateReferenceMessage, isModuleScopeEnabled, moduleMismatchDetails, moduleMismatchMessage,
@@ -130,6 +130,8 @@ interface ResolvedDeployTarget {
   environment: string | null;
   ref: string | null;
   refSource: 'explicit' | 'unknown';
+  /** 目标环境来自外部环境定义时的来源身份（spec/environments.md §17.7）：按该次解析结果写入账本记录。 */
+  source?: { environment_source: 'external'; external_sha256: string; external_target_sha256: string };
 }
 
 function git(root: string, args: string[]): { ok: boolean; stdout: string } {
@@ -149,11 +151,11 @@ function resolveDeployTarget(
   const reg: RegistryLoad = undeclaredModule ? { state: 'absent' } : loadEnvironmentRegistry(root);
   let resolvedEnv: string | null = environment ?? null;
   if (reg.state !== 'absent') {
-    if (reg.state === 'unloadable' || reg.errors.length > 0) {
-      const reason = reg.state === 'unloadable'
-        ? reg.error.reason
-        : reg.errors.map(e => `${e.environment ?? ''}.${e.field ?? ''}: ${e.reason}`).join('; ');
-      fail(format, locale, 'ENV_REGISTRY_INVALID', 'deployDone.error.registryInvalid', { path: ENV_REGISTRY_REL, reason });
+    // 外部定义无法加载报 ENV_EXTERNAL_INVALID，其余非法报 ENV_REGISTRY_INVALID（spec/environments.md §17.6）
+    const regFailure = registryFailure(reg);
+    if (regFailure || reg.state === 'unloadable') {
+      const failure = regFailure!;
+      fail(format, locale, failure.code, 'deployDone.error.registryInvalid', { path: failure.path, reason: failure.reason });
     }
     const available = reg.environments.map(e => e.id).join(', ');
     if (environment === undefined || environment.trim() === '') {
@@ -170,9 +172,14 @@ function resolveDeployTarget(
       fail(format, locale, 'DEPLOY_DONE_GATED_ENV', 'deployDone.error.gatedEnv', { environment: resolved.id });
     }
   }
+  // external-env-definition（§17.7）：直接登记外部定义的环境时按该次解析结果写入来源身份
+  const targetEnv = reg.state === 'loaded' && resolvedEnv !== null ? reg.environments.find(e => e.id === resolvedEnv) : undefined;
+  const source = reg.state === 'loaded' && reg.external && targetEnv?.source !== undefined && targetEnv.targetSha256 !== undefined
+    ? { source: { environment_source: 'external' as const, external_sha256: reg.external.sha256, external_target_sha256: targetEnv.targetSha256 } }
+    : {};
 
   if (refInput === undefined) {
-    return { registryPresent: reg.state !== 'absent', environment: resolvedEnv, ref: null, refSource: 'unknown' };
+    return { registryPresent: reg.state !== 'absent', environment: resolvedEnv, ref: null, refSource: 'unknown', ...source };
   }
   // 拒绝空值与以 - 开头的值（不让 --ref 的值被 git 当作选项解析）
   const parsed = refInput.trim() === '' || refInput.startsWith('-')
@@ -181,7 +188,7 @@ function resolveDeployTarget(
   if (!parsed.ok || !/^[0-9a-f]{40}$/.test(parsed.stdout)) {
     fail(format, locale, 'ENV_REF_UNRESOLVED', 'deployDone.error.refUnresolved', { ref: refInput });
   }
-  return { registryPresent: reg.state !== 'absent', environment: resolvedEnv, ref: parsed.stdout, refSource: 'explicit' };
+  return { registryPresent: reg.state !== 'absent', environment: resolvedEnv, ref: parsed.stdout, refSource: 'explicit', ...source };
 }
 
 /**
@@ -650,6 +657,7 @@ export async function deployDone(format: OutputFormat = 'text', environment?: st
       ref: marker.ref,
       ref_source: marker.ref_source,
       result: 'done',
+      ...target.source,
     };
     ledgerLine = `${JSON.stringify(record)}\n`;
   }
@@ -715,6 +723,8 @@ export async function deployDone(format: OutputFormat = 'text', environment?: st
       ref_source: marker.ref_source,
       observed_head: observed.head,
       ledger_written: ledgerWritten,
+      // external-env-definition（§17.7，code-r1 F5）：与写入账本的来源字段相同；来源为仓库时不出现
+      ...target.source,
     };
   }
 

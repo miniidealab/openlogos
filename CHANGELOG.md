@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.50] - 2026-12-05
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- 外部环境定义（#34 第 1 项）：环境变量 `OPENLOGOS_EXTERNAL_ENVIRONMENTS` 指向一份 JSON 文件（`schema: openlogos/external-environments@1`），提供环境的身份、tier、health 与版本地址、密钥变量名。CLI 与仓库登记表按环境 id 合并：治理字段取外部、部署配置取仓库，仓库独有的环境原样保留；env、deploy、deploy-done、smoke 等全部命令按合并结果工作，不改写工作区文件。
+  - 外部定义不带门禁，覆盖的环境不执行仓库登记表上的审批、晋级、发布级验收与人工验收（由派发方把关）；外部定义里写了部署配置或门禁字段即判非法。
+  - 外部定义无法加载时报 `ENV_EXTERNAL_INVALID`，字段非法或与仓库冲突时报 `ENV_REGISTRY_INVALID`，都拒绝执行、不回落为只用仓库定义。
+  - `env list` / `env show` 标出每个环境的来源、目标指纹与外部文件摘要；按外部定义部署的账本记录与部署报告写明来源、文件摘要与目标指纹（首次受理时确定，跨进程补记沿用）。
+  - 晋级、审批消耗、当前版本与回滚只采信来源相容的记录；部署日志脱敏取仓库与外部两份密钥名的并集；模块归属先按仓库登记表解析。
+  - 未设置该变量时，全部命令的行为与输出不变。
+
+### Changed
+
+- 生成的 AI 指令（AGENTS.md / CLAUDE.md）在两档授权语义的硬红线末尾新增一条：AI 在任何模式下都不得设置或提供外部环境定义。
+
+### 接入提示
+
+- 升级后在各项目执行 `openlogos sync`，更新 AGENTS.md / CLAUDE.md 中的硬红线。
+
 ## [0.16.49] - 2026-12-05
 
 本机全局发布（未发布到 npm）。

@@ -14,7 +14,7 @@ import { readLocale, t, type Locale } from '../i18n.js';
 import { makeEnvelope, makeErrorEnvelope, type OutputFormat } from '../lib/json-output.js';
 import {
   ENV_REGISTRY_REL, currentDeploymentOf, isExpiredPass, loadEnvironmentRegistry, manualResultsOf, readDeploymentLedger,
-  resolveEnvironment, type EnvLedgerState, type EnvironmentDef, type ManualLedgerRecord,
+  resolveEnvironment, type EnvLedgerState, type EnvironmentDef, type ManualLedgerRecord, registryFailure, ledgerStateOf,
 } from '../lib/environments.js';
 import { appendLedgerLineLocked, removeOwnLedgerLine, withLedgerLock } from '../lib/deployment-ledger.js';
 import { computeManualAcceptanceScope } from '../lib/manual-acceptance.js';
@@ -126,11 +126,11 @@ function runAccept(root: string, locale: Locale, opts: AcceptCliOptions, hooks: 
   if (!existsSync(join(root, 'logos', 'logos.config.json'))) fail('PROJECT_NOT_INITIALIZED', t(locale, 'approve.error.projectNotInitialized'));
   const reg = loadEnvironmentRegistry(root);
   if (reg.state === 'absent') fail('ENV_REGISTRY_NOT_FOUND', t(locale, 'env.error.registryNotFound', { path: ENV_REGISTRY_REL }));
-  if (reg.state === 'unloadable' || reg.errors.length > 0) {
-    const reason = reg.state === 'unloadable'
-      ? reg.error.reason
-      : reg.errors.map(e => `${e.environment ?? ''}.${e.field ?? ''}: ${e.reason}`).join('; ');
-    fail('ENV_REGISTRY_INVALID', t(locale, 'deploy.error.registryInvalid', { path: ENV_REGISTRY_REL, reason }));
+  // 外部定义无法加载报 ENV_EXTERNAL_INVALID，其余非法报 ENV_REGISTRY_INVALID（spec/environments.md §17.6）
+  const regFailure = registryFailure(reg);
+  if (regFailure || reg.state === 'unloadable') {
+    const failure = regFailure!;
+    fail(failure.code, t(locale, 'deploy.error.registryInvalid', { path: failure.path, reason: failure.reason }));
   }
   const available = reg.environments.map(e => e.id).join(', ');
   if (opts.env === undefined || opts.env.trim() === '') fail('ENV_REQUIRED', t(locale, 'deploy.error.envRequired', { available }));
@@ -149,7 +149,7 @@ function runAccept(root: string, locale: Locale, opts: AcceptCliOptions, hooks: 
   const deployId = opts.deploy.trim();
 
   // 锁外预检（只用于提前报错）
-  const pre = judge(root, locale, env, readDeploymentLedger(root).byEnvironment.get(env.id), deployId, cases, null);
+  const pre = judge(root, locale, env, ledgerStateOf(readDeploymentLedger(root), env), deployId, cases, null);
 
   const evidence = opts.evidence ?? [];
   const warnings: AcceptData['warnings'] = evidence
@@ -166,7 +166,7 @@ function runAccept(root: string, locale: Locale, opts: AcceptCliOptions, hooks: 
   try {
     withLedgerLock(root, () => {
       // 锁内复核（同一顺序）：确认 D 仍是当前部署且已确认、用例仍在清单中，之后追加
-      const state = readDeploymentLedger(root).byEnvironment.get(env.id);
+      const state = ledgerStateOf(readDeploymentLedger(root), env);
       ref = judge(root, locale, env, state, deployId, cases, pre.pending).ref;
       expiredPass = (state?.passRecords ?? []).some(entry => entry.record.deploy_id === deployId
         && entry.record.manual_passed === true && !isExpiredPass(state!, entry));
@@ -207,7 +207,7 @@ function runAccept(root: string, locale: Locale, opts: AcceptCliOptions, hooks: 
     }
   }
 
-  const after = manualResultsOf(readDeploymentLedger(root).byEnvironment.get(env.id), deployId);
+  const after = manualResultsOf(ledgerStateOf(readDeploymentLedger(root), env), deployId);
   return {
     environment: env.id,
     deploy_id: deployId,

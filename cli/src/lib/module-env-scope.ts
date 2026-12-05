@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readProjectYaml } from './project-yaml.js';
-import { resolveEnvironment } from './environments.js';
+import { resolveModuleReference } from './environments.js';
 import type { EnvironmentDef } from './environments.js';
 import { resolveProposalModuleContext } from './change-lint.js';
 import { t } from '../i18n.js';
@@ -72,7 +72,8 @@ export function resolveModuleEnvironments(root: string, environments: Environmen
     const resolved: string[] = [];
     const invalid: string[] = [];
     for (const value of raw) {
-      const r = resolveEnvironment(environments ?? [], value);
+      // 先按仓库登记表解析，外部别名改不动仓库模块的归属（spec/environments.md §17.4 ⑥）
+      const r = resolveModuleReference(environments ?? [], value);
       if (r.ok) {
         if (!resolved.includes(r.id)) resolved.push(r.id);
       } else {

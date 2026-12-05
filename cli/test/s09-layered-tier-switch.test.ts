@@ -6,7 +6,8 @@
  * 命令用例在一次性目录的夹具 LP 中执行构建后的 cli/dist/index.js（夹具建立后已执行一次 sync）；
  * 生成指令用例执行真实的 init / sync，逐字比对以 spec/agents-md.md 中的文案为基准。
  * UT-S09-541 的基准是用 0.16.36 的 CLI 在同样的 launched / zh 项目中生成的 AGENTS.md 与 CLAUDE.md（test/golden/）；
- * 比较前另去掉 0.16.43 新增的「合并之后改规格」一条（flow-marker-timestamps C07，基准不改）。
+ * 比较前另去掉 0.16.43 新增的「合并之后改规格」一条（flow-marker-timestamps C07，基准不改）与 0.16.50 新增的
+ * 「外部环境定义」硬红线一条（external-env-definition，基准不改）。
  * 结果由全局 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl（scenario_id=S09）。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -301,6 +302,19 @@ function withOldStep5(text: string, where: string): string {
   return text.replace(STEP5_ADDITION_ZH, '');
 }
 
+/**
+ * 0.16.50（external-env-definition）在「两档授权语义」硬红线列表末尾新增的「外部环境定义」一条（spec/agents-md.md
+ * 「两档授权语义的『外部环境定义』硬红线条目」）。基准不改，比较前去掉恰好一条。
+ */
+const EXTERNAL_ENV_RED_LINE = /\n- \*\*硬红线（任何模式、含 `--auto` 都不放行）\*\*：外部环境定义只能由派发部署任务的执行机[^\n]*/g;
+
+/** 去掉恰好一条「外部环境定义」硬红线（连同其前的换行）；不在场或重复时让比较失败而不是静默通过。 */
+function withoutExternalEnvRedLine(text: string, where: string): string {
+  const hits = text.match(EXTERNAL_ENV_RED_LINE) ?? [];
+  expect(hits.length, `${where} 恰含一条「外部环境定义」硬红线`).toBe(1);
+  return text.replace(EXTERNAL_ENV_RED_LINE, '');
+}
+
 /** 去掉恰好一条「合并之后改规格」规则行（连同其前的换行）；不在场或重复时让比较失败而不是静默通过。 */
 function withoutMergedRule(text: string, locale: Locale, where: string): string {
   const hits = text.match(MERGED_RULE_LINE[locale]) ?? [];
@@ -379,7 +393,7 @@ describe('S09 分层验收开关的档位参数 — 生成指令', () => {
       expect(golden, file).toContain(basePara('zh'));
       expect(golden, file).not.toContain('--lite');
       expect(golden.match(MERGED_RULE_LINE.zh), `${file} 基准不含新规则`).toBeNull();
-      expect(withOldStep5(withoutMergedRule(once[file], 'zh', file), file).replace(`\n\n${lite}`, ''), file).toBe(golden);
+      expect(withOldStep5(withoutMergedRule(withoutExternalEnvRedLine(once[file], file), 'zh', file), file).replace(`\n\n${lite}`, ''), file).toBe(golden);
       expect(once[file], file).toContain(basePara('zh'));
     }
     // ② 重复 sync 零变化

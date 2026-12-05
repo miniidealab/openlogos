@@ -18,9 +18,10 @@ import { FlowError } from '../lib/flow.js';
 import {
   DEPLOY_LOCKS_REL, DEPLOY_PENDING_REL, ENV_REGISTRY_REL, hasPromotionOrApprovalGate, loadEnvironmentRegistry, requiresReleasePass, pidAlive, previousRefOf,
   readDeploymentLedger, resolveEnvironment,
-  type DeployConfig, type DeployLedgerRecord, type DeployMode, type EnvironmentDef,
+  type DeployConfig, type DeployLedgerRecord, type DeployMode, type EnvironmentDef, registryFailure, ledgerStateOf,
 } from '../lib/environments.js';
 import { appendLedgerLine } from '../lib/deployment-ledger.js';
+import type { ExternalDefinitionMeta } from '../lib/environments.js';
 import { currentPlatform, readAllRuns } from '../lib/verification-history.js';
 import { evaluateReleaseCheck } from './verify-release.js';
 import { runDeployScript, makeSecretMasker } from '../lib/deploy-runner.js';
@@ -387,20 +388,57 @@ function checkArgs(opts: DeployCliOptions, locale: Locale): void {
   }
 }
 
-function loadTarget(root: string, envInput: string | undefined, locale: Locale): { env: EnvironmentDef; all: EnvironmentDef[] } {
+function loadTarget(
+  root: string, envInput: string | undefined, locale: Locale,
+): { env: EnvironmentDef; all: EnvironmentDef[]; external?: ExternalDefinitionMeta } {
   const reg = loadEnvironmentRegistry(root);
   if (reg.state === 'absent') fail(locale, 'ENV_REGISTRY_NOT_FOUND', 'deploy.error.registryNotFound', { path: ENV_REGISTRY_REL });
-  if (reg.state === 'unloadable' || reg.errors.length > 0) {
-    const reason = reg.state === 'unloadable'
-      ? reg.error.reason
-      : reg.errors.map(e => `${e.environment ?? ''}.${e.field ?? ''}: ${e.reason}`).join('; ');
-    fail(locale, 'ENV_REGISTRY_INVALID', 'deploy.error.registryInvalid', { path: ENV_REGISTRY_REL, reason });
+  // 外部定义无法加载报 ENV_EXTERNAL_INVALID，其余非法报 ENV_REGISTRY_INVALID（spec/environments.md §17.6）
+  const regFailure = registryFailure(reg);
+  if (regFailure || reg.state === 'unloadable') {
+    const failure = regFailure!;
+    fail(locale, failure.code, 'deploy.error.registryInvalid', { path: failure.path, reason: failure.reason });
   }
   const available = reg.environments.map(e => e.id).join(', ');
   if (envInput === undefined || envInput.trim() === '') fail(locale, 'ENV_REQUIRED', 'deploy.error.envRequired', { available });
   const resolved = resolveEnvironment(reg.environments, envInput);
   if (!resolved.ok) fail(locale, 'ENV_UNKNOWN', 'deploy.error.envUnknown', { input: envInput, available });
-  return { env: reg.environments.find(e => e.id === resolved.id)!, all: reg.environments };
+  return { env: reg.environments.find(e => e.id === resolved.id)!, all: reg.environments, ...(reg.external ? { external: reg.external } : {}) };
+}
+
+/**
+ * 未决记录操作的目标环境（§17.7，code-r1 F4 / code-r2 F4）：--env 为规范环境 id 且该环境有未决记录时优先定位该记录，
+ * 全程不读取外部定义文件——环境取自不叠加外部定义的仓库登记表，仓库也没有该环境时以最小定义承载；来源、遮盖名称与
+ * 部署配置取自未决记录，锁内仍按 deploy_id 复核占用。找不到未决记录（含给出别名）或仓库登记表本身非法时返回 null，
+ * 交由既有流程（loadTarget）处理与报错。
+ */
+function loadPendingTarget(root: string, envInput: string | undefined): EnvironmentDef | null {
+  const id = envInput?.trim() ?? '';
+  if (id === '' || !/^[a-z0-9][a-z0-9-]*$/.test(id) || readPending(root, id) === null) return null;
+  const repo = loadEnvironmentRegistry(root, {});
+  if (repo.state === 'loaded' && repo.errors.length === 0) {
+    const env = repo.environments.find(e => e.id === id);
+    if (env) return env;
+  } else if (repo.state === 'unloadable' || (repo.state === 'loaded' && repo.errors.length > 0)) {
+    return null; // 仓库登记表本身非法：照旧按 §2.2 拒绝
+  }
+  return { id, name: id, tier: 'test', aliases: [], description: null, health: null, version: null, secrets: [] };
+}
+
+/**
+ * 目标环境来自外部环境定义时的来源身份（spec/environments.md §17.7）：首次受理时与 deploy_id 一起确定，写入未决记录；
+ * --complete / --reconcile / --abandon 与部署报告沿用未决记录中的值，不重读外部文件。来源为仓库时为 undefined。
+ */
+interface SourceFields {
+  environment_source: 'external';
+  external_sha256: string;
+  external_target_sha256: string;
+}
+
+/** 本次部署的来源身份（§17.7）：环境来自外部定义（external / merged）时返回，否则 undefined。 */
+function sourceFieldsOf(env: EnvironmentDef, external: ExternalDefinitionMeta | undefined): SourceFields | undefined {
+  if (env.source === undefined || env.targetSha256 === undefined || external === undefined) return undefined;
+  return { environment_source: 'external', external_sha256: external.sha256, external_target_sha256: env.targetSha256 };
 }
 
 /**
@@ -608,6 +646,8 @@ interface DeployIdentity {
   gate?: GateFields;
   /** 发布级验收门禁字段（§16.4）；未要求的环境为 undefined（记录与输出不含该字段）。 */
   release?: ReleaseFields;
+  /** 外部环境定义的来源身份（§17.7）；来源为仓库时为 undefined（记录与输出不含这三个字段）。 */
+  source?: SourceFields;
 }
 
 interface FinishContext {
@@ -656,6 +696,12 @@ interface PendingRecord {
   promotion_override_reason?: string | null;
   /** 要求发布级验收的环境（release-gate-and-shared-coverage，§16.3）：--complete 写出的记录携带该字段。 */
   release_run_id?: string | null;
+  /** 外部环境定义的来源身份（§17.7）：只在目标环境来自外部定义时写入。 */
+  environment_source?: 'external';
+  external_sha256?: string;
+  external_target_sha256?: string;
+  /** 补记时的遮盖集合（§17.7）：仓库与外部 secrets 名称的并集，只存名称、不存值。 */
+  mask_secret_names?: string[];
 }
 
 const pendingFile = (root: string, envId: string) => join(root, DEPLOY_PENDING_REL, `${envId}.json`);
@@ -696,7 +742,33 @@ function readPending(root: string, envId: string): PendingRecord | null {
     executed: str(o.executed) ?? '-', previous_ref: str(o.previous_ref),
     ...(GATE_KEYS.some(k => k in o) ? Object.fromEntries(GATE_KEYS.map(k => [k, str(o[k])])) : {}),
     ...('release_run_id' in o ? { release_run_id: str(o.release_run_id) } : {}),
+    ...pendingSourceRaw(o),
   };
+}
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const SECRET_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** 未决记录中的来源身份与遮盖名称（§17.7）：形态不合法的字段不读入。 */
+function pendingSourceRaw(o: Record<string, unknown>): Partial<PendingRecord> {
+  const out: Partial<PendingRecord> = {};
+  if (o.environment_source === 'external' && typeof o.external_sha256 === 'string' && SHA256_RE.test(o.external_sha256)
+    && typeof o.external_target_sha256 === 'string' && SHA256_RE.test(o.external_target_sha256)) {
+    out.environment_source = 'external';
+    out.external_sha256 = o.external_sha256;
+    out.external_target_sha256 = o.external_target_sha256;
+  }
+  if (Array.isArray(o.mask_secret_names)) {
+    out.mask_secret_names = o.mask_secret_names.filter((n): n is string => typeof n === 'string' && SECRET_NAME_RE.test(n));
+  }
+  return out;
+}
+
+/** 未决记录携带的来源身份（§17.7）。 */
+function pendingSource(p: PendingRecord): SourceFields | undefined {
+  return p.environment_source === 'external' && p.external_sha256 !== undefined && p.external_target_sha256 !== undefined
+    ? { environment_source: 'external', external_sha256: p.external_sha256, external_target_sha256: p.external_target_sha256 }
+    : undefined;
 }
 
 const GATE_KEYS = ['approval_id', 'promoted_from', 'promotion_override_reason'] as const;
@@ -746,7 +818,19 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
     fail(locale, 'PROJECT_NOT_INITIALIZED', 'deploy.error.projectNotInitialized');
   }
   checkArgs(opts, locale);
-  const { env } = loadTarget(root, opts.env, locale);
+  // 未决记录操作（--complete / --abandon / --reconcile）先于外部定义读取分流（spec/environments.md §17.7，code-r1 F4）：
+  // 按规范环境 id 找到占用，身份与来源取自未决记录；外部定义文件在受理后被清理或损坏也不阻断收尾
+  if (opts.complete !== undefined || opts.abandon !== undefined || opts.reconcile) {
+    const pendingEnv = loadPendingTarget(root, opts.env);
+    if (pendingEnv) {
+      await runPendingOperation(root, locale, format, opts, pendingEnv, hooks);
+      return;
+    }
+  }
+  const { env, external } = loadTarget(root, opts.env, locale);
+  // 外部环境定义的来源身份与遮盖名称（spec/environments.md §17.4 ⑦、§17.7）：首次受理时确定
+  const source = sourceFieldsOf(env, external);
+  const pendingSourceFields: Partial<PendingRecord> = source ? { ...source, mask_secret_names: env.maskSecretNames ?? env.secrets } : {};
   // module-scoped-env-smoke：目标模块引用失效在任何部署动作之前拒绝（§14.2）
   const moduleScope = checkDeployModuleScope(root, env.id, locale);
   // 显式 --channel proposal 而环境不属于提案模块（含提案模块未声明环境）：ENV_MODULE_MISMATCH，零执行零写入（§14.4）
@@ -787,7 +871,8 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
   }
 
   const ledger = readDeploymentLedger(root);
-  const state = ledger.byEnvironment.get(env.id);
+  // 当前版本与回滚目标只按相容记录计算（spec/environments.md §17.8）
+  const state = ledgerStateOf(ledger, env);
   const currentRef = state?.hasDone ? state.currentRef : null;
   let refInput: string;
   let requested: string;
@@ -905,12 +990,13 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
         executed: executedText(config, null), previous_ref: currentRef,
         ...gate,
         ...release,
+        ...pendingSourceFields,
       });
     } finally {
       releaseLock(lockPath);
     }
     const data = baseData(env.id, deployId, channel, 'agent', refInput, requested, opts.rollback === true, rollbackFrom);
-    Object.assign(data, { status: 'awaiting-agent', plan: agentPlan(root, config), ...gate, ...release });
+    Object.assign(data, { status: 'awaiting-agent', plan: agentPlan(root, config), ...gate, ...release, ...source });
     output(format, locale, data);
     return;
   }
@@ -924,7 +1010,7 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
   const identity: DeployIdentity = {
     envId: env.id, deployId, channel, mode: config.mode, slug: channel === 'proposal' ? active!.slug : null,
     refInput, requested, rollback: opts.rollback === true, rollbackFrom, logRel,
-    executed: executedText(config, dispatchRef), previousRef: currentRef, observed, gate, release,
+    executed: executedText(config, dispatchRef), previousRef: currentRef, observed, gate, release, source,
   };
   // 本地锁覆盖执行与记录全程（§11.8），结论写完后释放；ci 结果未知时由未决记录继续占用
   try {
@@ -946,6 +1032,7 @@ async function runDeploy(root: string, locale: Locale, format: OutputFormat, opt
         executed: identity.executed, previous_ref: currentRef,
         ...gate,
         ...release,
+        ...pendingSourceFields,
       };
       // ci 执行阶段（触发、轮询、观察超时）为运行期异步区间（S16 EX-2.8）；内层 runDeployScript 嵌套其中
       outcome = await withAsyncStdio(() => executeCi(exec, pending, dispatchRef));
@@ -1006,6 +1093,7 @@ function buildRecord(id: DeployIdentity, o: Outcome, reconciled: boolean): Deplo
     reconciled,
     ...id.gate,
     ...id.release,
+    ...id.source,
   };
 }
 
@@ -1033,7 +1121,7 @@ function finish(ctx: FinishContext, id: DeployIdentity, o: Outcome): void {
   const data = baseData(id.envId, id.deployId, id.channel, id.mode, id.refInput, id.requested, id.rollback, id.rollbackFrom);
   Object.assign(data, {
     status: ctx.successStatus, ref: o.ref, ref_source: o.refSource, duration_ms: o.durationMs, log_path: id.logRel,
-    output_tail: o.outputTail, ci: o.ci, warnings, ...id.gate, ...id.release,
+    output_tail: o.outputTail, ci: o.ci, warnings, ...id.gate, ...id.release, ...id.source,
   });
 
   const active = id.channel === 'proposal' ? ctx.active : null;
@@ -1190,7 +1278,13 @@ function deployEnv(env: EnvironmentDef, requested: string, deployId: string, cha
   };
 }
 
-const secretValuesOf = (env: EnvironmentDef) => env.secrets.map(n => process.env[n]).filter((v): v is string => typeof v === 'string');
+/**
+ * 遮盖集合（§11.7，扩展 §17.4 ⑦、§17.7）：目标环境的脱敏密钥名（外部定义覆盖时为仓库与外部 secrets 名称的并集）
+ * 并上 extraNames（补记时为未决记录的 mask_secret_names）中当前进程有值的变量。未使用外部定义时等同 env.secrets。
+ */
+const secretValuesOf = (env: EnvironmentDef, extraNames: string[] = []) =>
+  [...new Set([...(env.maskSecretNames ?? env.secrets), ...extraNames])]
+    .map(n => process.env[n]).filter((v): v is string => typeof v === 'string');
 
 /**
  * 在请求 commit 的隔离工作树中执行 fn，结束后移除工作树（失败只警告，§11.3）。
@@ -1425,7 +1519,7 @@ async function runPendingOperationLocked(
     envId: env.id, deployId: pending.deploy_id, channel: pending.channel, mode: pending.mode, slug: pending.slug,
     refInput: pending.ref_input, requested: pending.ref_requested, rollback: pending.rollback, rollbackFrom: pending.rollback_from,
     logRel: pending.log_path, executed: pending.executed, previousRef: pending.previous_ref, observed: observeWorkspace(root),
-    gate: pendingGate(pending), release: pendingRelease(pending),
+    gate: pendingGate(pending), release: pendingRelease(pending), source: pendingSource(pending),
   };
   const ci = (conclusion: string | null): CiInfo | null => (pending.mode === 'ci'
     ? { provider: pending.provider ?? 'github-actions', run_id: pending.run_id, run_url: pending.run_url, conclusion, reported_ref: null }
@@ -1453,7 +1547,7 @@ async function runPendingOperationLocked(
     }
     removePending(pendingPath, pending.deploy_id);
     const data = baseData(env.id, pending.deploy_id, pending.channel, pending.mode, pending.ref_input, pending.ref_requested, pending.rollback, pending.rollback_from);
-    Object.assign(data, { status: 'abandoned', log_path: pending.log_path, ledger_written: true, ci: ci(null), ...identity.gate, ...identity.release });
+    Object.assign(data, { status: 'abandoned', log_path: pending.log_path, ledger_written: true, ci: ci(null), ...identity.gate, ...identity.release, ...identity.source });
     output(format, locale, data);
     return;
   }
@@ -1473,7 +1567,8 @@ async function runPendingOperationLocked(
   const repoRoot = gitTop(root, locale);
   const runId = pending.run_id;
   const logPath = join(root, pending.log_path ?? `${DEPLOY_LOGS_REL}/${pending.deploy_id}.log`);
-  const secretValues = secretValuesOf(env);
+  // 补记时并上首次受理时保存的遮盖名称（§17.7）：补记进程未设外部定义也照样遮盖
+  const secretValues = secretValuesOf(env, pending.mask_secret_names ?? []);
   const warnings: Warning[] = [];
 
   const settle = async (driver: CiDriver): Promise<Outcome | null> => {
@@ -1505,7 +1600,7 @@ async function runPendingOperationLocked(
   if (outcome === null) {
     // 远程仍在运行：保持占用，账本无新增
     const data = baseData(env.id, pending.deploy_id, pending.channel, pending.mode, pending.ref_input, pending.ref_requested, pending.rollback, pending.rollback_from);
-    Object.assign(data, { status: 'still-running', log_path: pending.log_path, ci: ci(null), warnings });
+    Object.assign(data, { status: 'still-running', log_path: pending.log_path, ci: ci(null), warnings, ...identity.source });
     output(format, locale, data);
     return;
   }
@@ -1612,6 +1707,8 @@ function reportLines(locale: Locale, r: DeployLedgerRecord, id: DeployIdentity, 
     `- ${t(locale, 'deploy.report.result')}: ${result}`,
     `- log_path: ${r.log_path ?? none}`,
     `- previous_ref: ${id.previousRef ?? none}`,
+    // external-env-definition（§17.7）：来源为外部定义时追加一行；来源为仓库时报告逐字不变
+    ...(id.source ? [`- ${t(locale, 'deploy.report.externalSource', { sha: id.source.external_sha256, target: id.source.external_target_sha256 })}`] : []),
   ];
 }
 

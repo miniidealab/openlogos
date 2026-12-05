@@ -14,9 +14,9 @@ import { readProjectYaml } from '../lib/project-yaml.js';
 import { ghUnavailableReason } from '../lib/deploy-ci.js';
 import {
   ENV_HISTORY_LIMIT, ENV_REGISTRY_REL, buildEnvView, isDeployExecutionEnabled, loadEnvironmentRegistry, projectHistoryRecord,
-  readDeploymentLedger, resolveEnvironment,
+  readDeploymentLedger, registryFailure, resolveEnvironment, resolveModuleReference, historyOf,
 } from '../lib/environments.js';
-import type { EnvView, EnvironmentDef, LedgerSnapshot, RegistryIssue } from '../lib/environments.js';
+import type { EnvView, EnvironmentDef, ExternalDefinitionMeta, LedgerSnapshot, RegistryIssue } from '../lib/environments.js';
 import { isModuleScopeEnabled, modulesOwning, resolveModuleEnvironments } from '../lib/module-env-scope.js';
 
 /**
@@ -36,6 +36,8 @@ const VERSION_EXCERPT_LIMIT = 200;
 interface IssueOut {
   code: string;
   message: string;
+  /** 问题来源（spec/environments.md §17.6）：只在提供了外部环境定义时出现。 */
+  source?: 'repo' | 'external';
   environment?: string;
   field?: string;
   value?: string;
@@ -70,6 +72,7 @@ function toIssueOut(locale: Locale, issue: RegistryIssue): IssueOut {
   if (issue.environment !== undefined) out.environment = issue.environment;
   if (issue.field !== undefined) out.field = issue.field;
   if (issue.value !== undefined) out.value = issue.value;
+  if (issue.source !== undefined) out.source = issue.source;
   return out;
 }
 
@@ -82,7 +85,11 @@ function fail(command: string, format: OutputFormat, code: string, message: stri
   process.exitCode = 1;
 }
 
-type Loaded = { environments: EnvironmentDef[]; warnings: RegistryIssue[]; proposalDefaultEnv: string | null };
+type Loaded = {
+  environments: EnvironmentDef[]; warnings: RegistryIssue[]; proposalDefaultEnv: string | null;
+  /** 外部环境定义（spec/environments.md §17.7）：提供了时出现。 */
+  external?: ExternalDefinitionMeta;
+};
 
 /**
  * 供 list / show 使用：登记表必须存在且合法。absent 时 list 返回 null 由调用方输出空视图；
@@ -97,16 +104,19 @@ function requireValidRegistry(
     fail(command, format, 'ENV_REGISTRY_NOT_FOUND', t(locale, 'env.error.registryNotFound', { path: ENV_REGISTRY_REL }));
     return undefined;
   }
-  if (reg.state === 'unloadable') {
-    fail(command, format, 'ENV_REGISTRY_INVALID', t(locale, 'env.error.registryInvalid', { path: ENV_REGISTRY_REL, reason: reg.error.reason }));
+  // 外部定义无法加载报 ENV_EXTERNAL_INVALID，其余非法报 ENV_REGISTRY_INVALID（spec/environments.md §17.6）
+  const failure = registryFailure(reg, e => issueMessage(locale, e));
+  if (failure || reg.state !== 'loaded') {
+    if (failure) {
+      const reason = reg.state === 'loaded' ? failure.reason.split('; ').join(' ') : failure.reason;
+      fail(command, format, failure.code, t(locale, 'env.error.registryInvalid', { path: failure.path, reason }));
+    }
     return undefined;
   }
-  if (reg.errors.length > 0) {
-    const reason = reg.errors.map(e => issueMessage(locale, e)).join(' ');
-    fail(command, format, 'ENV_REGISTRY_INVALID', t(locale, 'env.error.registryInvalid', { path: ENV_REGISTRY_REL, reason }));
-    return undefined;
-  }
-  return { environments: reg.environments, warnings: reg.warnings, proposalDefaultEnv: reg.proposalDefaultEnv };
+  return {
+    environments: reg.environments, warnings: reg.warnings, proposalDefaultEnv: reg.proposalDefaultEnv,
+    ...(reg.external ? { external: reg.external } : {}),
+  };
 }
 
 function ensureProject(root: string, command: string, format: OutputFormat, locale: Locale): boolean {
@@ -172,8 +182,9 @@ export function envList(format: OutputFormat = 'text', root: string = process.cw
   const ledger = readDeploymentLedger(root);
   const deployEnabled = isDeployExecutionEnabled(loaded?.environments ?? [], ledger);
   const owners = loaded ? moduleOwnership(root, loaded.environments) : null;
+  const external = loaded?.external !== undefined;
   const environments = (loaded?.environments ?? []).map(env => ({
-    ...buildEnvView(env, ledger, { deployEnabled, root }), aliases: env.aliases,
+    ...buildEnvView(env, ledger, { deployEnabled, root, external }), aliases: env.aliases,
     ...(owners ? { modules: owners(env.id) } : {}),
   }));
   const warnings = (loaded?.warnings ?? []).map(w => toIssueOut(locale, w));
@@ -181,7 +192,9 @@ export function envList(format: OutputFormat = 'text', root: string = process.cw
   if (format === 'json') {
     console.log(JSON.stringify(makeEnvelope('env list', {
       registry_path: ENV_REGISTRY_REL,
-      registry_present: loaded !== null,
+      // 提供了外部定义时只表示仓库登记表文件是否存在（spec/cli-json-output.md「外部环境定义」）；未提供时与引入前同义
+      registry_present: external ? existsSync(join(root, ENV_REGISTRY_REL)) : loaded !== null,
+      ...(loaded?.external ? { external: loaded.external } : {}),
       // 仅登记表配置了 proposal_default_env 时输出（spec/environments.md §13.3）；未配置时字段集逐字不变
       ...(loaded?.proposalDefaultEnv ? { proposal_default_env: loaded.proposalDefaultEnv } : {}),
       environments,
@@ -220,8 +233,10 @@ export function envShow(input: string | undefined, format: OutputFormat = 'text'
   const env = loaded.environments.find(e => e.id === resolved.id)!;
   const ledger = readDeploymentLedger(root);
   const deployEnabled = isDeployExecutionEnabled(loaded.environments, ledger);
-  const view = buildEnvView(env, ledger, { deployEnabled, root });
-  const history = (ledger.byEnvironment.get(env.id)?.history ?? []).map(r => projectHistoryRecord(r, deployEnabled));
+  const external = loaded.external !== undefined;
+  const view = buildEnvView(env, ledger, { deployEnabled, root, external });
+  // 历史展示该环境的全部记录（含两种来源，spec/environments.md §17.8）
+  const history = historyOf(ledger, env.id).map(r => projectHistoryRecord(r, deployEnabled));
   const warnings = loaded.warnings.map(w => toIssueOut(locale, w));
   const owners = moduleOwnership(root, loaded.environments);
   const modules = owners ? { modules: owners(env.id) } : {};
@@ -233,8 +248,11 @@ export function envShow(input: string | undefined, format: OutputFormat = 'text'
         health: env.health, version: env.version, secrets: env.secrets,
         // 配置了 deploy 时输出经 §11.2 校验的配置（实际部署引用，不含命令与密钥值，spec/environments.md §13.3）；未配置时不输出该键
         ...(env.deploy ? { deploy: env.deploy } : {}),
+        // external-env-definition（§17.7）：只在提供了外部定义时输出来源与目标指纹
+        ...(external ? { source: env.source ?? 'repo', ...(env.targetSha256 ? { target_sha256: env.targetSha256 } : {}) } : {}),
         ...modules,
       },
+      ...(loaded.external ? { external: loaded.external } : {}),
       current_ref: view.current_ref,
       ...(deployEnabled
         ? { previous_ref: view.previous_ref, deploy_mode: view.deploy_mode, deploy_in_progress: view.deploy_in_progress }
@@ -308,7 +326,9 @@ export async function envCheck(
     return;
   }
   if (reg.state === 'unloadable') {
-    fail('env check', format, 'ENV_REGISTRY_INVALID', t(locale, 'env.error.registryInvalid', { path: ENV_REGISTRY_REL, reason: reg.error.reason }));
+    // 仓库登记表无法加载 → ENV_REGISTRY_INVALID；外部定义无法加载 → ENV_EXTERNAL_INVALID（spec/environments.md §17.6）
+    const failure = registryFailure(reg)!;
+    fail('env check', format, failure.code, t(locale, 'env.error.registryInvalid', { path: failure.path, reason: failure.reason }));
     return;
   }
 
@@ -329,7 +349,8 @@ export async function envCheck(
   const gates = readProjectYaml(root).data?.deployment_gates ?? {};
   for (const [module, gate] of Object.entries(gates)) {
     for (const value of gate.environments ?? []) {
-      if (!resolveEnvironment(reg.environments, value).ok) {
+      // 模块引用先按仓库登记表解析（spec/environments.md §17.4 ⑥）；未提供外部定义时等同 resolveEnvironment
+      if (!resolveModuleReference(reg.environments, value).ok) {
         errors.push({
           code: 'ENV_GATE_REFERENCE_UNKNOWN', module, value,
           message: t(locale, 'env.issue.ENV_GATE_REFERENCE_UNKNOWN', { module, value }),

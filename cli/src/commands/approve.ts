@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { readLocale, t, type Locale } from '../i18n.js';
 import { makeEnvelope, makeErrorEnvelope, type OutputFormat } from '../lib/json-output.js';
 import {
-  ENV_REGISTRY_REL, loadEnvironmentRegistry, readDeploymentLedger, resolveEnvironment, type ApprovalLedgerRecord,
+  ENV_REGISTRY_REL, loadEnvironmentRegistry, readDeploymentLedger, resolveEnvironment, type ApprovalLedgerRecord, registryFailure,
 } from '../lib/environments.js';
 import { appendLedgerLineLocked, withLedgerLock } from '../lib/deployment-ledger.js';
 import { observeWorkspace, readActiveProposalGuard } from './deploy-done.js';
@@ -97,11 +97,11 @@ function runApprove(root: string, locale: Locale, opts: ApproveCliOptions, hooks
   if (!existsSync(join(root, 'logos', 'logos.config.json'))) fail(locale, 'PROJECT_NOT_INITIALIZED', 'approve.error.projectNotInitialized');
   const reg = loadEnvironmentRegistry(root);
   if (reg.state === 'absent') fail(locale, 'ENV_REGISTRY_NOT_FOUND', 'env.error.registryNotFound', { path: ENV_REGISTRY_REL });
-  if (reg.state === 'unloadable' || reg.errors.length > 0) {
-    const reason = reg.state === 'unloadable'
-      ? reg.error.reason
-      : reg.errors.map(e => `${e.environment ?? ''}.${e.field ?? ''}: ${e.reason}`).join('; ');
-    fail(locale, 'ENV_REGISTRY_INVALID', 'deploy.error.registryInvalid', { path: ENV_REGISTRY_REL, reason });
+  // 外部定义无法加载报 ENV_EXTERNAL_INVALID，其余非法报 ENV_REGISTRY_INVALID（spec/environments.md §17.6）
+  const regFailure = registryFailure(reg);
+  if (regFailure || reg.state === 'unloadable') {
+    const failure = regFailure!;
+    fail(locale, failure.code, 'deploy.error.registryInvalid', { path: failure.path, reason: failure.reason });
   }
   const available = reg.environments.map(e => e.id).join(', ');
   if (opts.env === undefined || opts.env.trim() === '') fail(locale, 'ENV_REQUIRED', 'deploy.error.envRequired', { available });

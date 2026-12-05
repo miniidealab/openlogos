@@ -18,7 +18,7 @@ import {
 import { evaluateSmokePrecondition, readDeployDoneMarker, readLifecycleFacts } from '../lib/lifecycle-gate.js';
 import type { LifecycleFacts } from '../lib/lifecycle-gate.js';
 import {
-  ENV_REGISTRY_REL, computeVerified, isDeployExecutionEnabled, loadEnvironmentRegistry, readDeploymentLedger, resolveEnvironment,
+  computeVerified, isDeployExecutionEnabled, loadEnvironmentRegistry, readDeploymentLedger, registryFailure, resolveEnvironment, ledgerStateForId, deployCompatibleWith,
 } from '../lib/environments.js';
 import { DEPLOY_LEDGER_REL } from '../lib/environments.js';
 import type { CurrentDeployment, DeployLedgerRecord, EnvEvidence, RegistryLoad, SmokeLedgerRecord } from '../lib/environments.js';
@@ -221,19 +221,29 @@ function smokeReject(format: OutputFormat, code: string, message: string, extra?
  * 在既有 fail-closed 前置之后、运行 smoke.command 之前执行；任一拒绝零副作用。
  * 无活跃提案（facts 为 null）时沿用既有行为：不读 marker、部署环境未确认。
  */
+/**
+ * 一次 smoke 运行只读取一次环境定义（spec/environments.md §17.2，code-r1 F3）：入口处加载并校验后缓存，模块解析、
+ * 部署身份核对与人工验收（含锁内复核）都使用同一份定义；锁内只重读会并发变化的部署账本。
+ */
+let SMOKE_REGISTRY: { root: string; reg: RegistryLoad } | null = null;
+function smokeRegistry(root: string): RegistryLoad {
+  if (SMOKE_REGISTRY === null || SMOKE_REGISTRY.root !== root) SMOKE_REGISTRY = { root, reg: loadEnvironmentRegistry(root) };
+  return SMOKE_REGISTRY.reg;
+}
+
 function resolveSmokeEnvironment(
   root: string, environment: string | undefined, facts: LifecycleFacts | null, format: OutputFormat, locale: Locale,
   scope: SmokeModuleScope = null, versionContext = false,
 ): SmokeEnvContext {
   // module-scoped-env-smoke（§14.4）：目标模块未声明环境时按「没有登记表」的原逻辑，--env 只作原始标签
-  const reg: RegistryLoad = scope?.kind === 'undeclared' ? { state: 'absent' } : loadEnvironmentRegistry(root);
+  const reg: RegistryLoad = scope?.kind === 'undeclared' ? { state: 'absent' } : smokeRegistry(root);
   let target: string | null = environment ?? null;
   if (reg.state !== 'absent') {
-    if (reg.state === 'unloadable' || reg.errors.length > 0) {
-      const reason = reg.state === 'unloadable'
-        ? reg.error.reason
-        : reg.errors.map(e => `${e.environment ?? ''}.${e.field ?? ''}: ${e.reason}`).join('; ');
-      smokeReject(format, 'ENV_REGISTRY_INVALID', t(locale, 'smoke.env.registryInvalid', { path: ENV_REGISTRY_REL, reason }));
+    // 外部定义无法加载报 ENV_EXTERNAL_INVALID，其余非法报 ENV_REGISTRY_INVALID（spec/environments.md §17.6）
+    const regFailure = registryFailure(reg);
+    if (regFailure || reg.state === 'unloadable') {
+      const failure = regFailure!;
+      smokeReject(format, failure.code, t(locale, 'smoke.env.registryInvalid', { path: failure.path, reason: failure.reason }));
     }
     const available = reg.environments.map(e => e.id).join(', ');
     if (environment === undefined || environment.trim() === '') {
@@ -255,13 +265,28 @@ function resolveSmokeEnvironment(
   };
   // 部署身份核对的依据：账本中该环境最近一条 deploy 记录（任意 result；同一 deploy_id 以最后一行为准）
   let latestDeploy: DeployLedgerRecord | null = null;
+  let markerDeploy: { known: boolean; compatible: boolean } = { known: false, compatible: true };
+  const targetDef = reg.state === 'loaded' && target !== null ? reg.environments.find(e => e.id === target) : undefined;
+  // 提案的 DEPLOY_DONE 只读取并分类一次（code-r2 F1）：来源判定、环境确认与证据构造使用同一个标记对象，
+  // 已确认冒烟证据的 deploy_id 必然是核对过来源的那个编号
+  const cls = facts ? readDeployDoneMarker(facts.proposalDir) : null;
   if (reg.state === 'loaded' && target !== null) {
     const ledger = readDeploymentLedger(root);
+    // 提案标记所指部署须与当前目标定义相容（§17.8，code-r1 F1）：在确认部署之前按部署编号核对来源与目标指纹
+    if (cls && targetDef) {
+      const marker = cls;
+      if (marker.kind === 'valid' && marker.marker.deploy_id && marker.marker.environment === target) {
+        const rec = ledger.deployById?.get(marker.marker.deploy_id);
+        markerDeploy = { known: rec !== undefined, compatible: deployCompatibleWith(rec, targetDef) };
+      }
+    }
     ctx.deployEnabled = isDeployExecutionEnabled(reg.environments, ledger);
-    latestDeploy = ledger.byEnvironment.get(target)?.lastDeploy ?? null;
-    ctx.startDeploy = currentDeploymentOf(ledger.byEnvironment.get(target));
+    // 与当前环境定义相容的账本聚合（spec/environments.md §17.8）；未使用外部定义时即该环境的全部记录
+    const targetState = ledgerStateForId(ledger, reg.environments, target);
+    latestDeploy = targetState?.lastDeploy ?? null;
+    ctx.startDeploy = currentDeploymentOf(targetState);
   }
-  if (!facts) {
+  if (!facts || !cls) {
     if (ctx.deployEnabled && latestDeploy) {
       // 无活跃提案（environment-deploy，决策 C15）：部署身份取自账本记录
       ctx.deployId = latestDeploy.deploy_id;
@@ -270,7 +295,6 @@ function resolveSmokeEnvironment(
     }
     return ctx;
   }
-  const cls = readDeployDoneMarker(facts.proposalDir);
   if (cls.kind === 'unreadable') {
     // 读取失败不能证明文件属于旧空格式：零副作用拒绝并保留 I/O 原因（code-r1 F1）
     smokeReject(format, 'SMOKE_DEPLOY_MARKER_INVALID', t(locale, 'smoke.env.markerUnreadable', { reason: cls.reason }),
@@ -281,6 +305,12 @@ function resolveSmokeEnvironment(
       { details: { problems: cls.problems } }); // spec/cli-json-output.md：error.details.problems 点名问题字段
   }
   if (cls.kind === 'valid') {
+    if (!markerDeploy.compatible) {
+      // 提案标记所指部署属于同名环境的另一目标定义（来源或目标指纹不同）：不得为它签发当前目标的冒烟证据，零副作用拒绝
+      smokeReject(format, 'SMOKE_DEPLOY_SUPERSEDED', t(locale, 'smoke.env.targetChanged', { marker: cls.marker.deploy_id, environment: target ?? '-' }), {
+        details: { marker: { deploy_id: cls.marker.deploy_id, ref: cls.marker.ref }, reason: 'environment-target-changed' },
+      });
+    }
     ctx.deployId = cls.marker.deploy_id;
     ctx.ref = cls.marker.ref;
     if (cls.marker.environment !== null && target !== null) {
@@ -316,7 +346,7 @@ function resolveSmokeModuleScope(
   root: string, environment: string | undefined, facts: LifecycleFacts | null, format: OutputFormat, locale: Locale,
 ): SmokeModulePlan | null {
   if (!isModuleScopeEnabled(root)) return null;
-  const reg = loadEnvironmentRegistry(root);
+  const reg = smokeRegistry(root);
   if (reg.state === 'unloadable' || (reg.state === 'loaded' && reg.errors.length > 0)) return null;
   const map = resolveModuleEnvironments(root, reg.state === 'loaded' ? reg.environments : null);
   const resolved = reg.state === 'loaded' && environment !== undefined && environment.trim() !== ''
@@ -786,6 +816,7 @@ function errorReason(error: unknown): string {
 
 export function smoke(format: OutputFormat = 'text', environment?: string, runOptions: SmokeRunOptions = {}) {
   const root = process.cwd();
+  SMOKE_REGISTRY = null; // 每次运行在入口重新读取一次环境定义（code-r1 F3）
   const configPath = join(root, 'logos', 'logos.config.json');
 
   if (!existsSync(configPath)) {
@@ -1017,10 +1048,10 @@ export function smoke(format: OutputFormat = 'text', environment?: string, runOp
   const applyManualAcceptance = (data: SmokeData): void => {
     manualCtx = null;
     if (envCtx.target === null) return;
-    const reg = loadEnvironmentRegistry(root);
+    const reg = smokeRegistry(root);
     const env = reg.state === 'loaded' ? reg.environments.find(e => e.id === envCtx.target) ?? null : null;
     const ledger = readDeploymentLedger(root);
-    const state = ledger.byEnvironment.get(envCtx.target);
+    const state = ledgerStateForId(ledger, reg.state === 'loaded' ? reg.environments : null, envCtx.target);
     // 评审 code-r1 F1：以本次运行开始时解析出的部署身份（envCtx.deployId）贯穿清单计算、锁内复核与证据写入
     const scope = computeManualAcceptanceScope(root, env, state, { expected: expectedDeploy });
     // 评审 code-r1 F5：关闭环境按部署提交与上一部署提交计算「未执行的人工用例」，不依赖调用者当前工作区；
@@ -1185,7 +1216,9 @@ export function smoke(format: OutputFormat = 'text', environment?: string, runOp
         runOptions.beforeLedgerLock?.();
         const before = data.gate.result;
         withLedgerLock(root, () => {
-          const state = readDeploymentLedger(root).byEnvironment.get(evidence.target);
+          // 锁内只重读部署账本；环境定义沿用本次运行入口读取的那一份（code-r1 F3）
+          const lockedReg = smokeRegistry(root);
+          const state = ledgerStateForId(readDeploymentLedger(root), lockedReg.state === 'loaded' ? lockedReg.environments : null, evidence.target);
           // 评审 code-r1 F1：锁内核对环境当前部署仍是本次运行的部署（ID、ref、确认状态）；已被更替时不得为旧部署签发人工通过
           const current = currentDeploymentOf(state);
           if (!current || current.deploy_id !== manualCtx!.deployId || !current.confirmed || current.ref !== evidence.ref) {

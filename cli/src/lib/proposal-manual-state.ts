@@ -8,7 +8,7 @@
  * 未开启人工验收、D 没有 manual 记录的提案：applicable=false，既有判据逐字不变。
  */
 import { join } from 'node:path';
-import { loadEnvironmentRegistry, readDeploymentLedger, waitingStateOf } from './environments.js';
+import { loadEnvironmentRegistry, readDeploymentLedger, waitingStateOf, ledgerStateOf } from './environments.js';
 import { readDeployDoneMarker } from './lifecycle-gate.js';
 
 export interface ProposalManualState {
@@ -31,7 +31,9 @@ export function readProposalManualState(root: string, slug: string): ProposalMan
   const reg = loadEnvironmentRegistry(root);
   const env = reg.state === 'loaded' ? reg.environments.find(e => e.id === environment) : undefined;
   const enabled = env?.manualAcceptance?.enabled === true;
-  const state = readDeploymentLedger(root).byEnvironment.get(environment);
+  const ledger = readDeploymentLedger(root);
+  // 与当前环境定义相容的账本聚合（spec/environments.md §17.8）
+  const state = env ? ledgerStateOf(ledger, env) : ledger.byEnvironment.get(environment);
   const manual = state?.manualByDeploy.get(deployId) ?? [];
   const last = state?.lastSmokeByDeploy.get(deployId);
   const manualAfter = (seq: number) => manual.filter(m => m.seq > seq);
