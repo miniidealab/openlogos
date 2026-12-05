@@ -1,0 +1,194 @@
+{
+  "type": "merge_complete",
+  "started_at": "2026-12-05T10:18:24.570Z",
+  "completed_at": "2026-12-05T10:18:25.537Z",
+  "test_change_set": {
+    "schema": "openlogos/test-change-set@1",
+    "change": "delta-heading-depth-guidance",
+    "module": "core",
+    "source": "semantic-before-after-diff",
+    "changed_test_ids": [
+      "SMOKE-core-462",
+      "SMOKE-core-463",
+      "ST-S35-41",
+      "ST-S35-42",
+      "UT-S35-251",
+      "UT-S35-252",
+      "UT-S35-253",
+      "UT-S35-254",
+      "UT-S35-255",
+      "UT-S35-256",
+      "UT-S35-257",
+      "UT-S35-258",
+      "UT-S35-259"
+    ],
+    "removed_test_ids": [],
+    "targets": [
+      {
+        "target_path": "logos/resources/test/core-S35-test-cases.md",
+        "before_sha256": "99f51b350f28ab27351fa3b108b6cfb2d87ffcdc558d28f3094729d549b33753",
+        "after_sha256": "09193885c95f0a24e0b9dbea973c5c8fd8f6cf9a4c80a5bd4f12de0a057bc5b4"
+      },
+      {
+        "target_path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "before_sha256": "b46cfed207664d8aab4de451dc71621d17e156f01446fdb30ca8d5804d0482b5",
+        "after_sha256": "940094bca5e3830684a23e7fb19dc7c458d009934003a6e80787ec389af99470"
+      }
+    ],
+    "sha256": "sha256:a0d9d43c574f71f98b8ec09a464cb7c5a31077b79ed24882c11a8fe387e7a673"
+  },
+  "merge_baseline": {
+    "schema": "openlogos/merge-baseline@1",
+    "delta_digest": "sha256:7cf7c8f1357352abbf6966d527dff92ccbfb9605e582a71fe3cf4ee71c568e94",
+    "targets": [
+      {
+        "path": "logos/resources/prd/1-product-requirements/core-01-requirements.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "4627b71fe01a54bd466572e8d5ad5db40445a49940c6228f78bd67c2ba7c9adb",
+          "git_blob": "62eade6a39b2a12acad7d886acbf1bf4f9ed8f37"
+        },
+        "after_sha256": "6415b09dd6866bec0c6aa9ed2979b3664f84682bef5f08d30b82b4c45234449d",
+        "after": {
+          "git_blob": "bbddf58b4171f654ceae1c7e44d59ef960013dba"
+        }
+      },
+      {
+        "path": "logos/resources/prd/2-product-design/1-feature-specs/core-01-feature-specs.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "875e090095fc66ae25c094b8306b52ce75c9a580cdfc6bab58c9bfe64575820b",
+          "git_blob": "e4ed25b42292bed7d5f69c43300ca426e834323e"
+        },
+        "after_sha256": "d5c5cc47be6966e29a30d1165cdde0d381cdbbe2f4463a2c5e89747024860da9",
+        "after": {
+          "git_blob": "9f20313ae5885a490533855b592cb8f31d8755ac"
+        }
+      },
+      {
+        "path": "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S35-change-lint.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "30e86f786f7bafba9a4c754512780cafe664e7d4af16b34b008c55446153d8eb",
+          "git_blob": "45cba43d587b94376f15d3c8630060924f16ac5a"
+        },
+        "after_sha256": "cd4c6cb300ff27c76c2cc3dac40a547d9aab136c81db831cec8df1745c617ff0",
+        "after": {
+          "git_blob": "0e88792d153f897979a88319a61b90e2b4710ec7"
+        }
+      },
+      {
+        "path": "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "db73e1cca76270daa85f17a276b6bd3683d3614dd86e9403661668702ca7f5d4",
+          "git_blob": "bfb87a2c5292dafa1157c8e9ec015c3782655ac8"
+        },
+        "after_sha256": "a512606459868688deaa31e61b2c9594e0698a86c4dce84a070f034e6ee584c7",
+        "after": {
+          "git_blob": "6472631bd3b87f98f1efeebf058cd4828fa17837"
+        }
+      },
+      {
+        "path": "logos/resources/test/core-S35-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "99f51b350f28ab27351fa3b108b6cfb2d87ffcdc558d28f3094729d549b33753",
+          "git_blob": "fb4ceb1f6b21baea8b9387da1abfca8b71025269"
+        },
+        "after_sha256": "09193885c95f0a24e0b9dbea973c5c8fd8f6cf9a4c80a5bd4f12de0a057bc5b4",
+        "after": {
+          "git_blob": "9b9b4483eb78dc237a7cea94f8ea10c86321101b"
+        },
+        "case_changes": {
+          "changed": [
+            "ST-S35-41",
+            "ST-S35-42",
+            "UT-S35-251",
+            "UT-S35-252",
+            "UT-S35-253",
+            "UT-S35-254",
+            "UT-S35-255",
+            "UT-S35-256",
+            "UT-S35-257",
+            "UT-S35-258",
+            "UT-S35-259"
+          ],
+          "removed": []
+        }
+      },
+      {
+        "path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "b46cfed207664d8aab4de451dc71621d17e156f01446fdb30ca8d5804d0482b5",
+          "git_blob": "54183816f02799172177204861517a395f7bdc08"
+        },
+        "after_sha256": "940094bca5e3830684a23e7fb19dc7c458d009934003a6e80787ec389af99470",
+        "after": {
+          "git_blob": "d80980281006f5708c65b8484e6dc89790517ea9"
+        }
+      },
+      {
+        "path": "skills/change-writer/SKILL.en.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "5087521049a9a5e26cd904e62e5583a01637c353ef45476ea935b7fd500b37ef",
+          "git_blob": "a4584f83716ca36c26bb7c7332d0536b10b3d6c5"
+        },
+        "after_sha256": "aa72170faefbd7d24c504e67de263df3061b4ce1f2cfd122df743a57fcb9de6b",
+        "after": {
+          "git_blob": "5fba5985483842e80e7ca3657774fef525c8cde3"
+        }
+      },
+      {
+        "path": "skills/change-writer/SKILL.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "966d6b3f6dbf7e87b2a6842b0e8a0df607c31559f242ab6ae69f1e333b614ccc",
+          "git_blob": "7eb0bb550d59937f2cde539211f17683b4b53daa"
+        },
+        "after_sha256": "dced66f74d54604c4770d32124448c7885e07a284d7b31befcf755a9a8cfc343",
+        "after": {
+          "git_blob": "1e361c5f5371485d6657f49c5e28ec8984f16d8c"
+        }
+      },
+      {
+        "path": "spec/cli-json-output.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "f179da931f1f71fde697d7e1d46e3a6efac3c7270ca293a6ac2a108509bd4d86",
+          "git_blob": "0e225c0b368ff166063c3243e3d1202d7c81fc7a"
+        },
+        "after_sha256": "7a3c899d667b4bf0b7b187e46c920da3e88bb5289b205b1a1e1084f3db2ce881",
+        "after": {
+          "git_blob": "e17ba6f378724846f3a4e9154182ee649f293322"
+        }
+      }
+    ],
+    "prototypes": []
+  },
+  "commit_paths": [
+    "logos/resources/prd/1-product-requirements/core-01-requirements.md",
+    "logos/resources/prd/2-product-design/1-feature-specs/core-01-feature-specs.md",
+    "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S35-change-lint.md",
+    "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+    "logos/resources/test/core-S35-test-cases.md",
+    "logos/resources/test/smoke/core-smoke-test-cases.md",
+    "skills/change-writer/SKILL.en.md",
+    "skills/change-writer/SKILL.md",
+    "spec/cli-json-output.md"
+  ],
+  "commit_digests": {
+    "logos/resources/prd/1-product-requirements/core-01-requirements.md": "6415b09dd6866bec0c6aa9ed2979b3664f84682bef5f08d30b82b4c45234449d",
+    "logos/resources/prd/2-product-design/1-feature-specs/core-01-feature-specs.md": "d5c5cc47be6966e29a30d1165cdde0d381cdbbe2f4463a2c5e89747024860da9",
+    "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S35-change-lint.md": "cd4c6cb300ff27c76c2cc3dac40a547d9aab136c81db831cec8df1745c617ff0",
+    "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md": "a512606459868688deaa31e61b2c9594e0698a86c4dce84a070f034e6ee584c7",
+    "logos/resources/test/core-S35-test-cases.md": "09193885c95f0a24e0b9dbea973c5c8fd8f6cf9a4c80a5bd4f12de0a057bc5b4",
+    "logos/resources/test/smoke/core-smoke-test-cases.md": "940094bca5e3830684a23e7fb19dc7c458d009934003a6e80787ec389af99470",
+    "skills/change-writer/SKILL.en.md": "aa72170faefbd7d24c504e67de263df3061b4ce1f2cfd122df743a57fcb9de6b",
+    "skills/change-writer/SKILL.md": "dced66f74d54604c4770d32124448c7885e07a284d7b31befcf755a9a8cfc343",
+    "spec/cli-json-output.md": "7a3c899d667b4bf0b7b187e46c920da3e88bb5289b205b1a1e1084f3db2ce881"
+  },
+  "amendments": []
+}

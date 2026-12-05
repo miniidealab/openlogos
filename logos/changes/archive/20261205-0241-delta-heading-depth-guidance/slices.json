@@ -1,0 +1,30 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-heading-depth-violation-and-skill",
+      "task_text": "切片1：正文标题重定位越界报违规（#35）与随包 change-writer 新写法（#36）——cli/src/lib/markdown-section-authority.ts 的 rebaseDeltaBodyHeadings 不再抛出，越界时按出现顺序返回第一个越界标题的文本、原级别与重定位后级别；composeSections 把它作为带区分字段、op 与锚的结构化合成失败返回（合成在第一个失败处停止）；composeOpenLogosMarkdown 照旧抛出且消息保持「Delta 正文标题重定位超出 H1-H6：<标题文本>」前缀（merge-direct 照旧报 MERGE_DELTA_INVALID）；verifyAgentMaterialOutcome 对 MODIFIED 正文的重定位改读同一结构化结果、结论不变；evaluateAddedAnchorUniqueness 不认领越界失败。cli/src/lib/change-lint.ts 在 CHANGE_LINT_VIOLATION_CODES 的 L4 组登记 delta_heading_too_deep，在 ADDED 锚唯一性前移点的同一进入条件下（章节通道 .md delta、逐目标前态未冻结且可读——未合并取磁盘、待应用修正取合并基线、摘要相同或基线不可读时冻结，RENAMED 形态合法；不另设无 SPEC_MERGED 条件）对 ADDED 与 MODIFIED 段判定，每份 delta 至多一条，message 含 op、锚、标题、原级别与重定位后级别，fix_hint 按功能规格 §2.129.4（层级跨度上限、保留最浅标题只上提过深小节、整体上提无效、H6 段标题改普通段落或加粗、整文件封装）；越界时不再报 delta_section_anchor_unresolvable，§2.85 test 后态不纳入集合，其余检查照常；merge 准入按既有 change-lint 未通过路径拒绝。合并已更新根 skills/change-writer/SKILL.md 与 SKILL.en.md，执行 cd cli && npm run build 由随包资产生成步骤同步插件技能副本与 cli/asset-manifest.json。新增 S35 测试文件（夹具 HD：一次性 launched 项目、H2～H6 各一节、提案 hd-demo 为 change-lint 可通过的最小形态并先自检 exit 0、pass=true；CLI 用例执行本仓构建后的 cli/dist/index.js），UT/ST + reporter（scenario_id=S35）。删后续自检：不依赖切片2（升版与安装态 smoke）；只做本片时 #35 原例经 change-lint 报 delta_heading_too_deep 而不崩溃、merge 拒绝且不写规格与 SPEC_MERGED、整文件封装受理、随包技能含新写法且按两种写法新建的场景文档经 lint 与 merge 受理，均经真实 CLI 端到端可观察，可独立过本片 checkpoint（覆盖 UT-S35-251、UT-S35-252、UT-S35-253、UT-S35-254、UT-S35-255、UT-S35-256、UT-S35-257、UT-S35-258、UT-S35-259、ST-S35-41、ST-S35-42）",
+      "owned_test_ids": [
+        "UT-S35-251", "UT-S35-252", "UT-S35-253", "UT-S35-254", "UT-S35-255", "UT-S35-256", "UT-S35-257", "UT-S35-258", "UT-S35-259", "ST-S35-41", "ST-S35-42"
+      ],
+      "runner_selectors": [
+        "UT-S35-251", "UT-S35-252", "UT-S35-253", "UT-S35-254", "UT-S35-255", "UT-S35-256", "UT-S35-257", "UT-S35-258", "UT-S35-259", "ST-S35-41", "ST-S35-42"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S35-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-02-release-0-16-49-smoke",
+      "task_text": "切片2：0.16.49 升版与安装态 smoke 闭环——先确认 cli/package.json 为 0.16.48、npm view @miniidealab/openlogos@0.16.49 返回 E404，再以 node cli/scripts/bump-version.mjs 0.16.49 升版（禁止手改）并新增 CHANGELOG ## [0.16.49]（本机全局发布、未发布到 npm；Fixed：#35 change-lint / merge 不再崩溃、报 delta_heading_too_deep；Changed：#36 change-writer 标题层级规则与新建整篇文档两种写法、S39 模板不再重复 ADDED 标题；接入提示：各项目执行 openlogos sync）；升版后改动随包文件执行 cd cli && npm run build；按部署方案只做 lint、tsc、build 与分层 eligible 测试，不裸跑全量 npm test。新增 runner scripts/smoke-delta-heading-depth.js（沿用 0.16.48 runner scripts/smoke-cursor-heredoc-redirect.js 的入口探测与部署身份核验〔回执 ref 与账本 ref_requested 一致〕、子进程限时、严格判定与失败证据口径，环境变量前缀 OPENLOGOS_DHD_，APPROVED_VERSION = '0.16.49'），由 scripts/run-smoke.js 发现并显式分派 SMOKE-core-462～463，写 smoke-results.jsonl reporter：462 核对版本身份、随包清单、包内 skills/change-writer/SKILL.md 与 SKILL.en.md 与部署 ref 同名文件逐字节一致、新小节在场、canonical 输出模板围栏首个标题为 ## 场景目标且无 H1；463 在一次性项目以全局 openlogos init、置 launched、初始提交、openlogos change dhd-demo 后把 proposal.md 与 tasks.md 写成可通过的最小形态并先自检 change-lint exit 0、pass=true，再写入 #35 原例 delta：change-lint exit 2 含 delta_heading_too_deep 且无未捕获异常堆栈，merge exit 1 含 MERGE_ADMISSION_REJECTED、目标文件不存在且无 SPEC_MERGED，改为整文件封装后 change-lint exit 0、pass=true、violations 为空；完成后跑 smoke 覆盖预检。删后续自检：本片为最后一片，SMOKE-core-463 依赖切片1的 CLI 行为、462 依赖切片1同步的随包技能（均已在前）；做完可观察到安装态新行为，可独立过本片 checkpoint（覆盖 SMOKE-core-462、SMOKE-core-463）",
+      "owned_test_ids": [
+        "SMOKE-core-462", "SMOKE-core-463"
+      ],
+      "runner_selectors": [
+        "SMOKE-core-462", "SMOKE-core-463"
+      ],
+      "spec_targets": [
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    }
+  ]
+}
