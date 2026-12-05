@@ -618,8 +618,9 @@ describe('S37 — 契约、同源与零漂移', () => {
     // 55 → 58：§2.103.11（knowledge-direct-intake）L10 标签判据 / 词表丢失 / 未完成录入事务 3 码。
     // 58 → 59：§2.106.8（verify-self-sufficient-cases）L11 acceptance_criteria_invalid。
     // 59 → 60：§2.109.4（layered-verification）L12 affected_scenarios_invalid。
-    expect(CHANGE_LINT_VIOLATION_CODES).toHaveLength(60);
-    expect(new Set(CHANGE_LINT_VIOLATION_CODES).size).toBe(60);
+    // 60 → 61：§2.129.4（delta-heading-depth-guidance）L4 delta_heading_too_deep。
+    expect(CHANGE_LINT_VIOLATION_CODES).toHaveLength(61);
+    expect(new Set(CHANGE_LINT_VIOLATION_CODES).size).toBe(61);
     // 合法形态全过：纯 ADDED / 全量 MODIFIED / 整节 REMOVED / 成对部分删除
     const legalDeltas = [
       delta('ADDED', '新章节', table('SMOKE-core-99')),

@@ -73,7 +73,7 @@ import { type PlanPackageEvaluation, type ChangeTypeLevel, resolveProposalChange
 import {
   buildRenameMaps,
   composeOpenLogosMarkdown,
-  evaluateAddedAnchorUniqueness,
+  evaluateSectionDeltaL4,
   mapAnchorText,
   parseDeltaBlocks,
   parseMarkdownHeadings,
@@ -91,6 +91,17 @@ import { KNOWLEDGE_TXN_DIR, incompleteMessage, withKnowledgeReadLock } from './k
 // 单一事实源转发：分类器与类别映射归 delta-classify.ts；既有消费方（merge/tests）从本模块继续可见。
 export { DELTA_TO_RESOURCE, classifyProposalDeltas, DeltaScanUnreadableError };
 export type { DeltaEntryClassification, MergeDisposition, LintValidity };
+
+/**
+ * `delta_heading_too_deep` 的修复提示（功能规格 §2.129.4）：说明重定位规则与层级跨度上限，并给出照着改就能通过的改法。
+ * 「整体上提」无效必须点明——上提多少级，最浅标题就被补回多少级，跨度不变。
+ */
+export const DELTA_HEADING_TOO_DEEP_FIX_HINT =
+  '正文最浅标题不深于段标题下一级时，正文标题整体下沉到段标题下一级（顶层 ADDED 段为 H3），其余保持相对层级，最深 H6；'
+  + '因此正文从最浅到最深的标题最多相差「6 − 段标题级别 − 1」级，顶层 ADDED 段最多相差 3 级。'
+  + '改法：保留最浅标题的级别，只把过深的小节上提，缩小层级跨度（整体上提无效，最浅标题会被补回同样的级数）；'
+  + '或把过深的标题改成加粗段落标题；段标题已是 H6 时，正文标题改为普通段落或加粗文字（H6 章节下也不能新增子章节）；'
+  + '新建整篇文档可改用 Markdown 整文件封装（首行 `## ADDED — <目标路径>（新文件，整文件）`），正文标题原样落盘。';
 
 // ── violation code 闭合注册表（55 码，spec/cli-json-output.md §3.15 为契约唯一枚举源）──
 
@@ -176,6 +187,9 @@ export const CHANGE_LINT_VIOLATION_CODES = [
   // L12 proposal「受影响场景」段结构（layered-verification，功能规格 §2.109.4）：段在场时才检查；
   // 缺段走 warning `affected_scenarios_missing`，不进本枚举。
   'affected_scenarios_invalid',
+  // §2.129.4（delta-heading-depth-guidance）：L4 族——章节 delta 正文标题按重定位规则合成后超过 H6。
+  // 层归属由 pushViolation 当场登记为 L4；追加在末尾只为保持既有码的顺序（零漂移锚按序比对）。
+  'delta_heading_too_deep',
 ] as const;
 
 export type ChangeLintViolationCode = typeof CHANGE_LINT_VIOLATION_CODES[number];
@@ -1964,9 +1978,22 @@ function runChangeLintChecks(root: string, proposalDir: string, slug: string): C
         const exists = entryPrior.mode === 'MODIFY';
         const beforeContent = entryPrior.content ?? '';
         const readable = entryPrior.readable;
-        const added = readable
-          ? evaluateAddedAnchorUniqueness(beforeContent, deltaText, exists ? 'MODIFY' : 'CREATE')
-          : { ok: true };
+        // §2.129.4：正文标题重定位越界——同一进入条件、同一合成路径；ADDED 与 MODIFIED 段均参与，
+        // 每份 delta 至多一条。越界时 ADDED 锚唯一性不认领（evaluateSectionDeltaL4 中由越界判据独占认领），不双报。
+        // 两个判据消费同一次章节合成（code-r1 F4）。
+        const l4 = readable ? evaluateSectionDeltaL4(beforeContent, deltaText, exists ? 'MODIFY' : 'CREATE') : null;
+        const depth = l4 ? l4.depth : { ok: true as const };
+        if (!depth.ok) {
+          const o = depth.overflow;
+          pushViolation(acc, 4, {
+            code: 'delta_heading_too_deep',
+            path: relPath,
+            message: `${depth.op} 段「${depth.anchor}」的正文标题「${o.text}」原为 H${o.originalLevel}，`
+              + `按重定位规则合成后为 H${o.rebasedLevel}，超出 H6`,
+            fix_hint: DELTA_HEADING_TOO_DEEP_FIX_HINT,
+          });
+        }
+        const added = l4 ? l4.added : { ok: true };
         if (!added.ok) {
           pushViolation(acc, 4, {
             code: 'delta_section_anchor_unresolvable',

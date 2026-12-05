@@ -213,27 +213,53 @@ function bodyOf(block: DeltaBlock): string {
   return lines.join('\n');
 }
 
+/** 正文标题重定位越界的事实（功能规格 §2.129.3）：按出现顺序第一个越界的标题。 */
+export interface HeadingOverflow {
+  /** 越界标题的文本：作者写下的原文（`rawText`，保留行内代码），不是锚定位用的规范化视图（code-r1 F1）。 */
+  text: string;
+  /** delta 正文中写下的级别。 */
+  originalLevel: number;
+  /** 按重定位规则算出的级别（> 6）。 */
+  rebasedLevel: number;
+}
+
+type RebaseResult = { ok: true; body: string } | { ok: false; overflow: HeadingOverflow };
+
+/** 越界失败的对外消息——`composeOpenLogosMarkdown` 抛出与 merge-direct 报 MERGE_DELTA_INVALID 沿用此前缀。 */
+function headingOverflowMessage(overflow: HeadingOverflow): string {
+  return `Delta 正文标题重定位超出 H1-H6：${overflow.text}`;
+}
+
 /**
  * Delta 块内标题既可能已经按最终目标写成相对子标题，也可能沿用控制块
  * 下的 H3 起始层级。当最浅正文标题不深于真实目标时，整体下沉到目标
  * 下一层；已经更深的标题保持原级别。围栏内伪标题不参与重定位。
+ *
+ * 越界（算出的级别超过 H6）时**不抛出**，返回按出现顺序第一个越界标题的结构化事实
+ * （delta-heading-depth-guidance §2.129.3）：调用方按 `composeSections` 的结构化失败通道上报，
+ * change-lint 据此报 `delta_heading_too_deep`，不再以未捕获异常退出。
  */
-function rebaseDeltaBodyHeadings(body: string, targetLevel: number): string {
-  const headings = parseMarkdownHeadings(body).sort((left, right) => right.start - left.start);
-  if (headings.length === 0) return body;
+function rebaseDeltaBodyHeadings(body: string, targetLevel: number): RebaseResult {
+  const headings = parseMarkdownHeadings(body);
+  if (headings.length === 0) return { ok: true, body };
   const shallowest = Math.min(...headings.map(heading => heading.level));
   const shift = Math.max(0, targetLevel + 1 - shallowest);
-  if (shift === 0) return body;
+  if (shift === 0) return { ok: true, body };
+  const overflowing = [...headings]
+    .sort((left, right) => left.start - right.start)
+    .find(heading => heading.level + shift > 6);
+  if (overflowing) {
+    return {
+      ok: false,
+      overflow: { text: overflowing.rawText, originalLevel: overflowing.level, rebasedLevel: overflowing.level + shift },
+    };
+  }
   let output = body;
-  for (const heading of headings) {
-    const level = heading.level + shift;
-    if (level < 1 || level > 6) {
-      throw new Error(`Delta 正文标题重定位超出 H1-H6：${heading.text}`);
-    }
-    const replacement = heading.rawHeading.replace(/^#{1,6}/, '#'.repeat(level));
+  for (const heading of [...headings].sort((left, right) => right.start - left.start)) {
+    const replacement = heading.rawHeading.replace(/^#{1,6}/, '#'.repeat(heading.level + shift));
     output = `${output.slice(0, heading.start)}${replacement}${output.slice(heading.headingEnd)}`;
   }
-  return output;
+  return { ok: true, body: output };
 }
 
 function sameIdentity(a: ResolvedSectionAnchor, b: ResolvedSectionAnchor): boolean {
@@ -459,12 +485,10 @@ export function verifyAgentMaterialOutcome(
       || !sameIdentityAfterRenames(before.hit!, final.hit!, renames)) {
       return { ok: false, identities, error: `MODIFIED 章节身份不守恒：${block.anchor}` };
     }
-    let expectedBody: string;
-    try {
-      expectedBody = rebaseDeltaBodyHeadings(bodyOf(block), before.hit!.level).trim();
-    } catch (error) {
-      return { ok: false, identities, error: error instanceof Error ? error.message : String(error) };
-    }
+    // 读取与合成同一份结构化结果（§2.129.3），不再依赖 try/catch；结论与消息不变。
+    const rebased = rebaseDeltaBodyHeadings(bodyOf(block), before.hit!.level);
+    if (!rebased.ok) return { ok: false, identities, error: headingOverflowMessage(rebased.overflow) };
+    const expectedBody = rebased.body.trim();
     if (expectedBody) {
       const actualSection = finalContent.slice(final.hit!.headingEnd, final.hit!.end).trim();
       if (!actualSection.includes(expectedBody)) {
@@ -479,8 +503,17 @@ function spliceSection(source: string, hit: ResolvedSectionAnchor, replacement: 
   return `${source.slice(0, hit.start)}${replacement}${source.slice(hit.end)}`;
 }
 
-/** 合成失败的结构化归因：失败发生在哪个 op 的哪个锚上——供消费方按 op 认领，避免解析消息文本。 */
-interface ComposeFailure { op: DeltaBlockOp | null; anchor: string | null; error: string }
+/**
+ * 合成失败的结构化归因：失败发生在哪个 op 的哪个锚上——供消费方按 op 认领，避免解析消息文本。
+ * `kind: 'heading_too_deep'` 标出正文标题重定位越界（§2.129.3），与其余合成失败分开，并带上标题事实。
+ */
+interface ComposeFailure {
+  op: DeltaBlockOp | null;
+  anchor: string | null;
+  error: string;
+  kind?: 'heading_too_deep';
+  overflow?: HeadingOverflow;
+}
 type ComposeResult = { ok: true; output: string } | { ok: false; failure: ComposeFailure };
 
 /**
@@ -497,6 +530,8 @@ function composeSections(
 ): ComposeResult {
   const fail = (op: DeltaBlockOp | null, anchor: string | null, error: string): ComposeResult =>
     ({ ok: false, failure: { op, anchor, error } });
+  const overflowFail = (op: DeltaBlockOp, anchor: string, overflow: HeadingOverflow): ComposeResult =>
+    ({ ok: false, failure: { op, anchor, error: headingOverflowMessage(overflow), kind: 'heading_too_deep', overflow } });
   const blocks = parseDeltaBlocks(deltaContent).filter(block => block.op !== 'REMOVED-ITEMS');
   if (blocks.length === 0) return fail(null, null, 'Markdown Delta 缺少物质控制段');
   let output = mode === 'CREATE' ? '' : beforeContent;
@@ -520,7 +555,9 @@ function composeSections(
         level = Math.min(parent.hit!.level + 1, 6);
         insertion = parent.hit!.end;
       }
-      const body = rebaseDeltaBodyHeadings(rawBody, level);
+      const rebased = rebaseDeltaBodyHeadings(rawBody, level);
+      if (!rebased.ok) return overflowFail('ADDED', block.anchor, rebased.overflow);
+      const body = rebased.body;
       const prefix = insertion > 0 && !output.slice(0, insertion).endsWith('\n\n') ? '\n' : '';
       const suffix = insertion < output.length && !output.slice(insertion).startsWith('\n') ? '\n' : '';
       const section = `${'#'.repeat(level)} ${title}${body ? `\n\n${body}` : ''}\n`;
@@ -541,7 +578,9 @@ function composeSections(
       output = `${output.slice(0, hit.start)}${heading}${output.slice(hit.headingEnd)}`;
       continue;
     }
-    const body = rebaseDeltaBodyHeadings(rawBody, resolution.hit!.level);
+    const rebased = rebaseDeltaBodyHeadings(rawBody, resolution.hit!.level);
+    if (!rebased.ok) return overflowFail(block.op, block.anchor, rebased.overflow);
+    const body = rebased.body;
     const nextStartsHeading = resolution.hit!.end < output.length;
     const replacement = `${resolution.hit!.rawHeading}${body ? `\n\n${body}` : ''}${nextStartsHeading ? '\n\n' : '\n'}`;
     output = spliceSection(output, resolution.hit!, replacement);
@@ -585,15 +624,23 @@ export function evaluateAddedAnchorUniqueness(
   deltaContent: string,
   mode: 'CREATE' | 'MODIFY',
 ): AddedAnchorUniquenessResult {
-  const blocks = parseDeltaBlocks(deltaContent).filter(block => block.op !== 'REMOVED-ITEMS');
-  const addedBlocks = blocks.filter(block => block.op === 'ADDED' && block.anchor);
+  return evaluateSectionDeltaL4(beforeContent, deltaContent, mode).added;
+}
+
+/** ADDED 锚唯一性：消费一次已求得的合成结果（`composed` 为 null 表示无需合成即可判定）。 */
+function addedUniquenessOf(
+  beforeContent: string,
+  mode: 'CREATE' | 'MODIFY',
+  addedBlocks: DeltaBlock[],
+  maps: ReturnType<typeof buildRenameMaps>,
+  composed: ComposeResult | null,
+): AddedAnchorUniquenessResult {
   if (addedBlocks.length === 0) return { ok: true };
-  const maps = buildRenameMaps(blocks);
   // RENAMED 块形态畸形：L4 既有判据已报，映射表不可信，本处不重复报派生症状。
-  if (maps.error) return { ok: true };
-  const composed = composeSections(beforeContent, deltaContent, mode);
+  if (maps.error || composed === null) return { ok: true };
   if (!composed.ok) {
-    if (composed.failure.op !== 'ADDED') return { ok: true };
+    // 正文标题越界归 `delta_heading_too_deep`，本判据不认领、不双报（§2.129.4）。
+    if (composed.failure.op !== 'ADDED' || composed.failure.kind === 'heading_too_deep') return { ok: true };
     return { ok: false, error: composed.failure.error, anchor: composed.failure.anchor ?? undefined };
   }
   const beforeHeadings = parseMarkdownHeadings(mode === 'CREATE' ? '' : beforeContent);
@@ -607,4 +654,55 @@ export function evaluateAddedAnchorUniqueness(
     if (!outcome.ok) return { ok: false, error: outcome.error, anchor: block.anchor };
   }
   return { ok: true };
+}
+
+export type DeltaHeadingDepthResult =
+  | { ok: true }
+  | { ok: false; op: DeltaBlockOp; anchor: string; overflow: HeadingOverflow };
+
+/**
+ * **正文标题重定位越界的 lint 判据**（delta-heading-depth-guidance，功能规格 §2.129.4）：对一份**章节**
+ * delta 经与 merge 同一条 `composeSections` 合成，`ADDED` 与 `MODIFIED` 段均参与；合成在第一个失败处
+ * 停止，故每份 delta 至多给出一个越界点（第一个越界的段、其中按出现顺序第一个越界的标题）。
+ *
+ * **只认领越界本身**：合成因其它原因失败（锚不可解析等）归各自判据，本处返回通过。
+ * 调用方须先确认该 delta 的分流结果为 `section`，进入条件与 `evaluateAddedAnchorUniqueness` 相同。
+ */
+export function evaluateDeltaHeadingDepth(
+  beforeContent: string,
+  deltaContent: string,
+  mode: 'CREATE' | 'MODIFY',
+): DeltaHeadingDepthResult {
+  return evaluateSectionDeltaL4(beforeContent, deltaContent, mode).depth;
+}
+
+function headingDepthOf(composed: ComposeResult): DeltaHeadingDepthResult {
+  if (composed.ok || composed.failure.kind !== 'heading_too_deep' || !composed.failure.overflow) return { ok: true };
+  return {
+    ok: false,
+    op: composed.failure.op as DeltaBlockOp,
+    anchor: composed.failure.anchor ?? '',
+    overflow: composed.failure.overflow,
+  };
+}
+
+/**
+ * **L4 章节合成类判据的单次合成入口**（code-r1 F4）：同一份章节 delta 只经 `composeSections` 合成一次，
+ * 结构化结果分给两个判据——正文标题越界（`delta_heading_too_deep`，§2.129.4）与 ADDED 锚合成后唯一性
+ * （`delta_section_anchor_unresolvable`）。越界时只由前者认领，不双报。
+ * 只含 `MODIFIED` 的 delta 同样合成（越界判据需要）；ADDED 判据在无 ADDED 块时直接通过。
+ */
+export function evaluateSectionDeltaL4(
+  beforeContent: string,
+  deltaContent: string,
+  mode: 'CREATE' | 'MODIFY',
+): { depth: DeltaHeadingDepthResult; added: AddedAnchorUniquenessResult } {
+  const blocks = parseDeltaBlocks(deltaContent).filter(block => block.op !== 'REMOVED-ITEMS');
+  const addedBlocks = blocks.filter(block => block.op === 'ADDED' && block.anchor);
+  const maps = buildRenameMaps(blocks);
+  const composed = composeSections(beforeContent, deltaContent, mode);
+  return {
+    depth: headingDepthOf(composed),
+    added: addedUniquenessOf(beforeContent, mode, addedBlocks, maps, composed),
+  };
 }

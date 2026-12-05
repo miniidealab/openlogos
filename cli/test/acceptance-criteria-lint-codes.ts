@@ -8,6 +8,7 @@
  */
 import type { ChangeLintWarning } from '../src/lib/change-lint.js';
 import { AFFECTED_MISSING_WARNING, AFFECTED_NONE_SECTION, LAYERED_VIOLATION_CODES } from './layered-lint-codes.js';
+import { HEADING_DEPTH_VIOLATION_CODES } from './heading-depth-lint-codes.js';
 
 /** 追加在注册表末尾（注册表中紧跟 `knowledge_apply_incomplete`；按序比对的测试中基线末项即该锚）。 */
 export const ACCEPTANCE_CRITERIA_CODES = ['acceptance_criteria_invalid'] as const;
@@ -17,7 +18,8 @@ export function withAcceptanceCriteriaCodes(codes: readonly string[]): string[] 
     throw new Error('golden 违规码基线缺少锚 knowledge_apply_incomplete（应先经 withKnowledgeCodes 并入 L10 码）');
   }
   // layered-verification：注册表末尾继续追加 L12 的 affected_scenarios_invalid（见 layered-lint-codes.ts）
-  return [...codes, ...ACCEPTANCE_CRITERIA_CODES, ...LAYERED_VIOLATION_CODES];
+  // delta-heading-depth-guidance：再追加 L4 的 delta_heading_too_deep（见 heading-depth-lint-codes.ts）
+  return [...codes, ...ACCEPTANCE_CRITERIA_CODES, ...LAYERED_VIOLATION_CODES, ...HEADING_DEPTH_VIOLATION_CODES];
 }
 
 export const ACCEPTANCE_MISSING_WARNING = 'acceptance_criteria_missing';

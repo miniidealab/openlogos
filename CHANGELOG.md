@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.49] - 2026-12-05
+
+本机全局发布（未发布到 npm）。
+
+### Fixed
+
+- delta 正文标题按重定位规则下沉后超过 H6 时（例如新建文档的 `## ADDED — <标题>` 段正文同时写了 `#` 与 `#####`），`openlogos change-lint` 与 `openlogos merge` 以未捕获异常退出（exit 1、没有 JSON 信封）。现在 change-lint 报 L4 违规 `delta_heading_too_deep`（exit 2），写明越界的段、标题、原级别与合成后的级别，并给出改法；其余检查照常进行。merge 按「change-lint 未通过」拒绝，不写规格与 `SPEC_MERGED`。只含 `MODIFIED` 的越界 delta 也在 lint 阶段报出，不再「lint 通过、merge 才拒绝」（#35）。
+
+### Changed
+
+- change-writer 技能写明正文标题的重定位规则：正文最浅标题浅于段标题下一级时整体下沉，顶层 `ADDED` 段的正文标题最多相差 3 级，整体上提不能修复越界；H6 章节下不能新增子章节。
+- change-writer 写明新建整篇 Markdown 文档的两种写法：整文件封装（首行 `## ADDED — <目标路径>（新文件，整文件）`，标题原样保留），或章节 `ADDED`（段标题即文档标题，段内不再写同名标题）。S39 场景模板的正文改从 `## 场景目标` 写起，不再在段内重复 `ADDED` 标题（#36）。
+
+### 接入提示
+
+- 升级后在各项目执行 `openlogos sync`，更新 change-writer 技能。
+
 ## [0.16.48] - 2026-12-05
 
 本机全局发布（未发布到 npm）。
