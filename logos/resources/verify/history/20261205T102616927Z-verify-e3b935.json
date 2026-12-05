@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261205T102616927Z-verify-e3b935",
+  "kind": "verify",
+  "started_at": "2026-12-05T10:26:16.927Z",
+  "finished_at": "2026-12-05T10:26:40.852Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "delta-heading-depth-guidance",
+    "run_dir": "verify-runs/20261205T102616927Z-verify-e3b935"
+  },
+  "module_scope": null,
+  "verify_mode": "slice-checkpoint",
+  "attempted_slice_id": "slice-01-heading-depth-violation-and-skill",
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 11,
+    "executed": 11,
+    "passed": 11,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 11,
+    "inside_result_count": 11,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "f9a025e5c79964ee853f6f8cd511632b2389c3cd",
+    "dirty": true
+  },
+  "cli_version": "0.16.48",
+  "raw_location": "proposal"
+}
