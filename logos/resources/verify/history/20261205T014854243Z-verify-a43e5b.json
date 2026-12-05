@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261205T014854243Z-verify-a43e5b",
+  "kind": "verify",
+  "started_at": "2026-12-05T01:48:54.243Z",
+  "finished_at": "2026-12-05T01:49:53.253Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "cursor-heredoc-redirect-parse",
+    "run_dir": "verify-runs/20261205T014854243Z-verify-a43e5b"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 42,
+    "executed": 42,
+    "passed": 42,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 42,
+    "inside_result_count": 42,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "59264209e402bc9be7fb88adc6721c0aac6e49e2",
+    "dirty": true
+  },
+  "cli_version": "0.16.47",
+  "raw_location": "proposal"
+}
