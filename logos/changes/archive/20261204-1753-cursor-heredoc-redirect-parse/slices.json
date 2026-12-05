@@ -1,0 +1,18 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-cursor-parser-redirect-judgement",
+      "task_text": "切片1：Cursor 活跃提案下的 shell 重定向识别（#33）——plugin-cursor/hooks/runtime.cjs 的 decideShellLegacy 增加解析器路径选项，仅由 decideShell 的活跃提案分支、非 win32 时启用并传入 hook 输入的 cwd（缺失即执行目录无法确定，workspace_roots 只用于定位项目根）；安全白名单与 initial 照旧先判。写入信号按功能规格 §2.128.3：(a) 共享引擎 parseShell 全部段（含命令替换内部段）的输出重定向，/ > /、/ >> / 不再按文本匹配；(b) 逐个 heredoc 判定，正文按 heredoc 跳过规则界定（可复用 grsTokenize 的正文读取），接收方为带该 heredoc 的段及其后以 | 相连的同一管道，定界符未引号且自身正文含 $( 或反引号，或接收方可能为 shell（含无法确定接收方）且自身正文含 / > / 或 / >> / 时成立；(c) 其余写入模式照旧按整条文本匹配。目标按 writeTargets 的 cd 推进规则从 cwd 解析，与项目根 realpath 比较，归为项目内、项目根之外（不判定）、无法确定；判定顺序按 §2.128.5 ②～⑥（混合写命令「有项目内目标且都允许即放行」不变）。引擎不可用或 parseShell / writeTargets 抛异常时，结论与拒绝原因同 0.16.47 逐字（有活跃提案时不附 sync 提示）；无活跃提案、initial、win32 不变；共享引擎 plugin/bin/guard-post-check.cjs 只调用、不修改。新增基线夹具 cli/test/fixtures/cursor-redirect-baseline-0.16.47.json（baseline_commit = b011bfd7f6b27f7adfabdca83a9421f83dfb0a3f、inputs_sha256、项目根替换为 <ROOT>）与生成脚本 cli/test/fixtures/gen-cursor-redirect-baseline.mjs（本地以 git show 取该提交的 runtime.cjs 与 guard-post-check.cjs，并置于夹具外临时目录后调用），日常回归只读夹具；新增 S09 测试文件（run('shell', …, { platform: 'darwin' })；ST-S09-229 主臂在子进程中加载部署副本并显式传平台，宿主入口对照臂在 win32 写显式 skip），登记进 cli/package.json 的 test:windows；同步随包副本与 cli/asset-manifest.json（cd cli && npm run build）、UT/ST + reporter。删后续自检：不依赖切片2（升版与安装态 smoke）；只做本片时 #33 原例在 plan / delta 阶段放行、越界重定向与交给 shell 的正文仍拒绝、执行目录与 cd 生效、引擎缺失时与 0.16.47 相同，经 hook 入口端到端可观察，可独立过本片 checkpoint（覆盖 UT-S09-592、UT-S09-593、UT-S09-594、UT-S09-595、UT-S09-596、UT-S09-597、UT-S09-598、UT-S09-599、ST-S09-229）",
+      "owned_test_ids": ["UT-S09-592", "UT-S09-593", "UT-S09-594", "UT-S09-595", "UT-S09-596", "UT-S09-597", "UT-S09-598", "UT-S09-599", "ST-S09-229"],
+      "runner_selectors": ["UT-S09-592", "UT-S09-593", "UT-S09-594", "UT-S09-595", "UT-S09-596", "UT-S09-597", "UT-S09-598", "UT-S09-599", "ST-S09-229"],
+      "spec_targets": ["logos/resources/test/core-S09-test-cases.md"]
+    },
+    {
+      "slice_id": "slice-02-release-0-16-48-smoke",
+      "task_text": "切片2：0.16.48 升版与安装态 smoke 闭环——先确认 cli/package.json 为 0.16.47、npm view @miniidealab/openlogos@0.16.48 返回 E404，再以 node cli/scripts/bump-version.mjs 0.16.48 升版（禁止手改）并新增 CHANGELOG ## [0.16.48]（本机全局发布、未发布到 npm；Fixed / Changed / 接入提示：使用 Cursor 的项目执行 openlogos sync）；升版后改动随包文件执行 cd cli && npm run build（随包资产生成步骤自动同步）；按部署方案只做 lint、tsc、build 与分层 eligible 测试，不裸跑全量 npm test。新增 runner scripts/smoke-cursor-heredoc-redirect.js（沿用 0.16.47 runner scripts/smoke-bundle-assets-decision-sync.js 的入口探测、子进程限时、严格判定与失败证据口径，环境变量前缀 OPENLOGOS_CHR_，APPROVED_VERSION = '0.16.48'），由 scripts/run-smoke.js 发现并显式分派 SMOKE-core-460～461，写 smoke-results.jsonl reporter：460 核对版本身份、随包清单、包内 cursor-plugin-template/hooks/runtime.cjs 与部署 ref 的 plugin-cursor/hooks/runtime.cjs 逐字节一致、包内 spec/pretooluse-guard.md 含新条目；461 在一次性项目以全局 openlogos init --ai-tool cursor、置 launched、openlogos change、全局 openlogos sync 后，以部署副本的 readSessionState 读回 ready-to-delta，再经 node .cursor/hooks/openlogos-runtime.cjs shell 判定 #33 原例放行、外层重定向 src/x.txt 与 python3 - <<'EOF' | bash 拒绝、cwd 为提案目录写相对 tasks.md 放行（win32 宿主写显式 skip）；完成后跑 smoke 覆盖预检。删后续自检：本片为最后一片，SMOKE-core-461 依赖切片1的运行时行为（已在前）；做完可观察到安装态新行为，可独立过本片 checkpoint（覆盖 SMOKE-core-460、SMOKE-core-461）",
+      "owned_test_ids": ["SMOKE-core-460", "SMOKE-core-461"],
+      "runner_selectors": ["SMOKE-core-460", "SMOKE-core-461"],
+      "spec_targets": ["logos/resources/test/smoke/core-smoke-test-cases.md"]
+    }
+  ]
+}
