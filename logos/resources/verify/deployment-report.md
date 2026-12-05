@@ -2718,3 +2718,40 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
   - SMOKE-core-461 通过；以 0.16.47 全局 CLI 反证，在第 (1) 步（#33 原例放行）失败。
   - SMOKE-core-460 的版本、回执、随包清单与规范条目检查通过；运行时比对当时因代码未提交而不一致，现已提交并部署，随包运行时与部署提交一致。
 - 未执行：`npm publish`、dist-tag、`git tag`、`git push`、`openlogos smoke`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
+
+## 部署记录 2026-12-05T10:39:35.738Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: 5b3c9fdd-a886-43f7-95e5-e2987b0a2760
+- ref_requested: 3c75da296f90a3bd5199b7ba394c96781206e604（HEAD）
+- ref: 3c75da296f90a3bd5199b7ba394c96781206e604
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 28454 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/5b3c9fdd-a886-43f7-95e5-e2987b0a2760.log
+- previous_ref: 9bceeaa8aa47086117e8ccd20ffebc5221cce57b
+
+### 部署记录补充（delta-heading-depth-guidance，0.16.49）
+
+- 版本：升版前检查 `cli/package.json` = `0.16.48`、`npm view @miniidealab/openlogos@0.16.49 version` 返回 E404，随后以 `node cli/scripts/bump-version.mjs 0.16.49` 升版；源码候选 `LOCAL_RELEASE_CANDIDATE_VERSION` = `0.16.49`、回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.48`。部署后全局 `openlogos --version` = `0.16.49`，等于回执 `candidate_version`、源码候选版本与本次批准的目标版本。
+- 制品身份：
+  - 入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，与回执 `entry_realpath` 一致；入口 SHA-256 `6e7cf622…`，等于回执 `candidate_entry_sha256`（入口文件与前一版相同，版本差异由候选 tarball 区分）。
+  - 候选 tarball `logos/.openlogos-runtime/local-install/candidates/5b3c9fdd-a886-43f7-95e5-e2987b0a2760.tgz`，SHA-256 `ba7e52d7…`。
+  - 回滚制品 SHA-256 `10ae08f7…`（等于 0.16.48 部署的候选 tarball）。
+  - 部署回执 `ref` 与部署账本 `ref_requested` 均为 `3c75da29…`；全局包 `package.json` 的 name 为 `@miniidealab/openlogos`。
+  - 全局包内 `skills/change-writer/SKILL.md` 与 `SKILL.en.md` 与该提交的同名文件逐字节一致；包内 `dist/lib/change-lint.js` 含 `delta_heading_too_deep`。
+- 回滚身份（三项各按事实来源）：
+  - 源码回滚常量：`0.16.48`，与规划值一致。
+  - 脚本失败回装：回执 `previous_version` = `0.16.48`（本次部署成功，未触发回装）。
+  - 显式回退目标：部署后 `openlogos env show test` 的上一版本（回滚目标）= `9bceeaa8…`（0.16.48），与规划值一致；当前版本 = `3c75da29…`。本提案只部署了一次，期间没有其他部署。
+- 部署前检查（按部署方案，不裸跑全量 `npm test`）：`npm run lint` 0 error、`npx tsc --noEmit` 通过、`npm run build` 通过且之后工作区无派生文件变化；`openlogos env check` 未发现问题，`openlogos deploy --env test --dry-run` 通过。提案测试由分层验收承担：两个切片 checkpoint 与 final 提案级 PASS（`VERIFY_PASS`，final 在 code-r1 修复之后）。发布级全量回归（`openlogos verify --release`）本次未执行，test 环境未配置 `require_release_pass`。
+- 请求提交：部署前补齐三个提交：
+  - `814fdcfe`：按 `SPEC_MERGED` 的 `commit_paths` 以 `git add -f` 提交合并规格 9 份（含根 `spec/cli-json-output.md` 与 `skills/change-writer/` 中英文技能）。
+  - `838f88d4`：change-lint 与合成器修复、随包技能副本与清单、测试、升版、CHANGELOG 与 smoke runner。
+  - `3c75da29`：验收报告与三条验收历史。
+
+  部署请求 HEAD 即 `3c75da29`，deploy_id `5b3c9fdd`。
+- 本仓 sync：部署后以全局 `openlogos sync`（v0.16.49）执行。`logos/skills/change-writer/SKILL.md` 与根 `skills/change-writer/SKILL.md` 逐字节一致；受版本控制的 `logos/spec/cli-json-output.md` 随之更新为与根 `spec/cli-json-output.md` 逐字节一致，随本部署记录一起提交；其余受版本控制的托管文件无变化。
+- 部署后自查：以 `scripts/smoke-delta-heading-depth.js` 的分派函数对全局安装态试跑（不写 smoke 结果），SMOKE-core-462、SMOKE-core-463 均通过。正式结论以 `openlogos smoke --env test` 为准。
+- 未执行：`npm publish`、dist-tag、`git tag`、`git push`、`openlogos smoke`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
