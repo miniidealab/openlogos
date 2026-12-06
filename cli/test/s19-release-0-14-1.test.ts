@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,6 +23,7 @@ import {
   LOCAL_RELEASE_ROLLBACK_VERSION,
   type LocalReleaseCandidateIdentity,
 } from '../src/lib/local-release-candidate.js';
+import { createIsolatedCandidateSource } from './isolated-candidate-source.js';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const cliRoot = join(repoRoot, 'cli');
@@ -104,20 +103,8 @@ function createRollbackTarball(root: string): string {
 }
 
 function createCandidateTarball(root: string): { tarball: string; files: Set<string>; version: string } {
-  const sourceRoot = join(root, 'candidate-source');
-  const isolatedCli = join(sourceRoot, 'cli');
-  const generated = new Set([
-    'node_modules', 'skills', 'spec', 'opencode-plugin-template', 'codex-plugin-template',
-    'claude-plugin-template', 'zcode-plugin-template', 'qoder-plugin-template', 'workbuddy-plugin-template', 'cursor-plugin-template',
-  ]);
-  cpSync(cliRoot, isolatedCli, {
-    recursive: true,
-    filter: source => source === cliRoot || !generated.has(source.slice(cliRoot.length + 1).split('/')[0]),
-  });
-  for (const dir of ['skills', 'spec', 'plugin-opencode', 'plugin-codex', 'plugin', 'plugin-zcode', 'plugin-qoder', 'plugin-workbuddy', 'plugin-cursor']) {
-    cpSync(join(repoRoot, dir), join(sourceRoot, dir), { recursive: true });
-  }
-  symlinkSync(join(cliRoot, 'node_modules'), join(isolatedCli, 'node_modules'));
+  // 副本含 prepack 与随包资产生成步骤读取的全部仓库根输入（含 scripts/build-plugin-skills.sh，fix-isolated-pack-build-script）
+  const isolatedCli = createIsolatedCandidateSource(repoRoot, join(root, 'candidate-source'));
   const meta = parsePack(checked(npmCommand, ['pack', isolatedCli, '--pack-destination', root, '--json']));
   return { tarball: join(root, meta.filename), files: new Set(meta.files.map(item => item.path)), version: meta.version };
 }

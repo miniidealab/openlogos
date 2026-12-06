@@ -7,7 +7,7 @@
  * 结果由全局 OpenLogos reporter 写入 logos/resources/verify/test-results.jsonl。
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -17,6 +17,7 @@ import { runScopeCommand } from '../src/commands/scope.js';
 import { MANAGED_END, MANAGED_NOTE, MANAGED_RUNTIME_ENTRY, MANAGED_START } from '../src/lib/gitignore-managed-block.js';
 import { CURSOR_ENGINE_REL_FILE, CURSOR_GUARD_STRENGTH_NOTICE_ZH, CURSOR_HOOK_EVENTS } from '../src/lib/cursor-adapter.js';
 import { captureConsole, mockCwd, mockProcessExit } from './helpers.js';
+import { createIsolatedCandidateSource } from './isolated-candidate-source.js';
 import {
   CLI, REPO_ROOT, applyGitIsolation, gitCommitAll, gitInit, isIgnored, makeDir, managedEntries, runCli, testEnv,
 } from './ignore-suggest-helpers.js';
@@ -229,19 +230,8 @@ describe('S08 sync 重渲染 .gitignore 托管区块', () => {
   it('ST-S08-41: 存量项目升级 sync 补齐事后检查接线', { timeout: 600_000 }, () => {
     const work = tmp();
     // ① 固定候选 tarball：隔离副本中真实 npm pack（prepack 生成随包模板与 asset manifest，不写工作区）
-    const sourceRoot = join(work, 'candidate-source');
-    const cliRoot = join(REPO_ROOT, 'cli');
-    const isolatedCli = join(sourceRoot, 'cli');
-    const generated = new Set(['node_modules', 'skills', 'spec', 'opencode-plugin-template', 'codex-plugin-template',
-      'claude-plugin-template', 'zcode-plugin-template', 'qoder-plugin-template', 'workbuddy-plugin-template', 'cursor-plugin-template']);
-    cpSync(cliRoot, isolatedCli, {
-      recursive: true,
-      filter: src => src === cliRoot || (!generated.has(src.slice(cliRoot.length + 1).split('/')[0]) && !src.endsWith('.tgz')),
-    });
-    for (const dir of ['skills', 'spec', 'plugin-opencode', 'plugin-codex', 'plugin', 'plugin-zcode', 'plugin-qoder', 'plugin-workbuddy', 'plugin-cursor']) {
-      cpSync(join(REPO_ROOT, dir), join(sourceRoot, dir), { recursive: true });
-    }
-    symlinkSync(join(cliRoot, 'node_modules'), join(isolatedCli, 'node_modules'));
+    // 副本含 prepack 与随包资产生成步骤读取的全部仓库根输入（含 scripts/build-plugin-skills.sh，fix-isolated-pack-build-script）
+    const isolatedCli = createIsolatedCandidateSource(REPO_ROOT, join(work, 'candidate-source'), { excludeTarballs: true });
     const packed = spawnSync('npm', ['pack', isolatedCli, '--pack-destination', work, '--json'], { cwd: work, encoding: 'utf-8', env: testEnv(), timeout: 300_000 });
     expect(packed.status, packed.stderr).toBe(0);
     // prepack 会向 stdout 打印构建日志：JSON 数组从首个独占一行的 `[` 开始
