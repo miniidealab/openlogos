@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261205T153011060Z-verify-c515a5",
+  "kind": "verify",
+  "started_at": "2026-12-05T15:30:11.060Z",
+  "finished_at": "2026-12-05T15:30:43.788Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "external-env-definition",
+    "run_dir": "verify-runs/20261205T153011060Z-verify-c515a5"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 52,
+    "executed": 52,
+    "passed": 52,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 52,
+    "inside_result_count": 52,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": false,
+  "result_source": "executed",
+  "commit": {
+    "head": "bd88c66e7798c7399a977f3ba896c9c8f9229488",
+    "dirty": true
+  },
+  "cli_version": "0.16.50",
+  "raw_location": "proposal"
+}
