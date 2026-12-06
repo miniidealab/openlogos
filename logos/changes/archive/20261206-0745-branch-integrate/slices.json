@@ -1,0 +1,77 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-integrate-merge-path",
+      "task_text": "切片1：branch integrate 合入主路径（不含来源检查）——cli/src/commands/branch.ts 新增子命令 integrate <ref>（缺 ref 或 --expect-proposal 值为空、含 / 或空白时打印用法退出 1；用法串列出 sync、status、integrate；--abort-on-conflict；文本与 JSON 输出，command=\"branch integrate\"）；cli/src/lib/branch-sync.ts 新增 runBranchIntegrate，与 runBranchSync 共用前置检查、模块锁与恢复门、未入库文件占用检查、登记表三方合并（以目标为底稿，计数器取较大者）、剩余冲突收集与中途失败回退，按 spec/branch-sync.md §12.2、§12.4～§12.8 实现：来源 ref 解析（BRANCH_BASE_UNRESOLVED 指明来源分支、BRANCH_NO_MERGE_BASE，不读 branch_sync.base_branch）；A 是 B 的祖先即快进；清单三方处置（只来源改的沿用 git 结果，两边都改且不同取目标 kept-target / deleted）；冲突时默认保留现场并清除标记，--abort-on-conflict 在清除标记前中止、aborted=true、markers_cleared=[]，中止失败报 BRANCH_SYNC_FAILED step=abort restored=false；restored 只保证 git 状态；JSON 按 spec/cli-json-output.md 使用 data.commit 与 data.conflicts[]（内部复用 sync 结果时映射字段名，branch sync 的 head_after、remaining_conflicts 不变）；本片同时实现「引入的已归档提案」计算并如实输出 data.introduced_proposals（按 §12.2：A..B 历史中的归档事件，查询为 git log --full-history --diff-merges=combined --diff-filter=A --name-only <A>..<B> -- logos/changes/archive/，目录名去掉 YYYYMMDD-HHMM- 前缀得提案名，去掉「目标已归档」——A 中存在该目录或以同一查询方式在 A 的历史中有归档事件），expected_proposals 按参数去重升序输出；本片只计算与输出，不据此拒绝（拒绝由切片2接入）。cli/src/i18n 中 zh/en 文案。新增 cli/test/s44-branch-integrate.test.ts（复用 s44-helpers.ts 的一次性仓库夹具），UT + reporter（scenario_id=S44）。删后续自检：不依赖切片2（来源检查）与切片3（升版与 smoke）；只做本片时 integrate 已能在真实 CLI 中完成合入、快进、三方处置、登记表合并、冲突保留与中止，本片用例的来源分支均为合规的已归档提案分支、不触发来源检查；引入集合计算有 UT-S44-30 的纯函数用例（含来源清理、双亲合并侧支与合并提交首次写入的构造），可独立过本片 checkpoint，端到端可观察（覆盖 UT-S44-29、UT-S44-30、UT-S44-35、UT-S44-36、UT-S44-37、UT-S44-38、UT-S44-39、UT-S44-40、UT-S44-42）",
+      "owned_test_ids": [
+        "UT-S44-29",
+        "UT-S44-30",
+        "UT-S44-35",
+        "UT-S44-36",
+        "UT-S44-37",
+        "UT-S44-38",
+        "UT-S44-39",
+        "UT-S44-40",
+        "UT-S44-42"
+      ],
+      "runner_selectors": [
+        "UT-S44-29",
+        "UT-S44-30",
+        "UT-S44-35",
+        "UT-S44-36",
+        "UT-S44-37",
+        "UT-S44-38",
+        "UT-S44-39",
+        "UT-S44-40",
+        "UT-S44-42"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S44-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-02-integrate-source-check",
+      "task_text": "切片2：合入前的来源检查与名单核对——cli/src/lib/branch-sync.ts 按 spec/branch-sync.md §12.2、§12.3 在取锁与发起合并之前只读检查，失败以 BRANCH_SOURCE_NOT_INTEGRABLE（退出码 1，零改动，details.reason 与附带字段按 spec/cli-json-output.md）拒绝：① active-proposal（来源提交中 logos/changes/ 下除 archive/ 外含被跟踪文件的目录）；复用切片1的引入集合与「目标已归档」计算；② no-archived-proposal；③ 给出 --expect-proposal 时先判 unexpected-proposal 再判 missing-expected-proposal（目标已归档计为已满足）；④ unverified-tail：各引入提案首次添加归档文件的提交（合并提交首次写入时即该合并提交）中最晚者为归档点，git diff --name-only <归档点> <B> 非空即拒绝，给出 archive_point 与 paths。已是最新路径给出名单时按同一 ③ 规则只核对缺少。真实 CLI 用例写入 cli/test/s44-branch-integrate.test.ts，UT/ST + reporter（scenario_id=S44）。删后续自检：依赖切片1的合入主路径与引入集合计算（已在前），不依赖切片3；只做到本片时，来源检查的全部拒绝路径、名单核对、已是最新的缺少核对、版本组装全链路与返修三步均可经真实 CLI 观察，可独立过本片 checkpoint（覆盖 UT-S44-31、UT-S44-32、UT-S44-33、UT-S44-34、UT-S44-41、ST-S44-06、ST-S44-07、ST-S44-08、ST-S44-09）",
+      "owned_test_ids": [
+        "UT-S44-31",
+        "UT-S44-32",
+        "UT-S44-33",
+        "UT-S44-34",
+        "UT-S44-41",
+        "ST-S44-06",
+        "ST-S44-07",
+        "ST-S44-08",
+        "ST-S44-09"
+      ],
+      "runner_selectors": [
+        "UT-S44-31",
+        "UT-S44-32",
+        "UT-S44-33",
+        "UT-S44-34",
+        "UT-S44-41",
+        "ST-S44-06",
+        "ST-S44-07",
+        "ST-S44-08",
+        "ST-S44-09"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S44-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-03-release-0-16-51-smoke",
+      "task_text": "切片3：0.16.51 升版与安装态 smoke 闭环——先确认 cli/package.json 为 0.16.50、npm view @miniidealab/openlogos@0.16.51 返回 E404，再以 node cli/scripts/bump-version.mjs 0.16.51 升版（禁止手改）并新增 CHANGELOG ## [0.16.51]（本机全局发布、未发布到 npm；Added：openlogos branch integrate〔来源检查、生成文件三方处置、登记表合并、冲突结构化结果与 --abort-on-conflict〕#34；Changed：openlogos branch 用法提示列出 integrate）；升版后改动随包文件执行 cd cli && npm run build；按部署方案只做 lint、tsc、build 与分层 eligible 测试，不裸跑全量 npm test。新增 runner scripts/smoke-branch-integrate.js（沿用 0.16.50 runner scripts/smoke-external-env-definition.js 的入口探测、包名核验、部署身份核验〔回执 ref 与账本 ref_requested 一致〕、子进程限时与严格判定、失败证据口径；环境变量前缀 OPENLOGOS_BI_，APPROVED_VERSION = '0.16.51'；子进程环境沿用其清理规则，git 身份以 GIT_AUTHOR_NAME 等子进程变量设置），由既有 scripts/run-smoke.js 按 smoke-*.js 发现并显式分派 SMOKE-core-466～467，写 logos/resources/verify/smoke-results.jsonl reporter：466 核对版本身份、随包清单与包名、包内 spec/branch-sync.md 与部署 ref 同名文件逐字节一致且含 §12；467 在一次性仓库中依次完成合入 p/a（integrated）、冲突中止 p/b（conflicts、aborted=true、HEAD 不变）与来源检查拒绝 p/c（BRANCH_SOURCE_NOT_INTEGRABLE、active-proposal），每步后工作区干净；完成后跑 smoke 覆盖预检。删后续自检：本片为最后一片，SMOKE-core-467 依赖切片1的合入与中止、切片2的来源检查（均已在前）；做完可观察到安装态新行为，可独立过本片 checkpoint（覆盖 SMOKE-core-466、SMOKE-core-467）",
+      "owned_test_ids": [
+        "SMOKE-core-466",
+        "SMOKE-core-467"
+      ],
+      "runner_selectors": [
+        "SMOKE-core-466",
+        "SMOKE-core-467"
+      ],
+      "spec_targets": [
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    }
+  ]
+}
