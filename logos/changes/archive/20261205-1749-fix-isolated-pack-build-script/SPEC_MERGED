@@ -1,0 +1,81 @@
+{
+  "type": "merge_complete",
+  "started_at": "2026-12-06T01:46:06.947Z",
+  "completed_at": "2026-12-06T01:46:07.280Z",
+  "test_change_set": {
+    "schema": "openlogos/test-change-set@1",
+    "change": "fix-isolated-pack-build-script",
+    "module": "core",
+    "source": "semantic-before-after-diff",
+    "changed_test_ids": [
+      "ST-S08-41",
+      "ST-S19-15"
+    ],
+    "removed_test_ids": [],
+    "targets": [
+      {
+        "target_path": "logos/resources/test/core-S08-test-cases.md",
+        "before_sha256": "ebbeefe47decb634fb898051c7b3dc36efc1f6c93cee08294703fed6f5317ad5",
+        "after_sha256": "7efd95a1aa3da3c52880983e19a7f3b6fff1e3874c6550f66a115a17fc1b80e7"
+      },
+      {
+        "target_path": "logos/resources/test/core-S19-test-cases.md",
+        "before_sha256": "526235d793d9414550c13c3c2bbe684823785b3dd316ec6d51f9f938058d7a89",
+        "after_sha256": "f341f7021e31617a99e792fa24338fa7b7bd5e8ecc825281202ea267e44b9cd1"
+      }
+    ],
+    "sha256": "sha256:74252b1bee41927e9c609ecd8944c80bc97a837708c834f6b6dab3a700c9d73a"
+  },
+  "merge_baseline": {
+    "schema": "openlogos/merge-baseline@1",
+    "delta_digest": "sha256:62194d4a1ae639bf6cfc9d1fc1b1a1aa1bd820accf2f070dc23cacad96b85478",
+    "targets": [
+      {
+        "path": "logos/resources/test/core-S08-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "ebbeefe47decb634fb898051c7b3dc36efc1f6c93cee08294703fed6f5317ad5",
+          "git_blob": "6d9d0853b6f05a6bf5096a2e32e4b68120c7c3ae"
+        },
+        "after_sha256": "7efd95a1aa3da3c52880983e19a7f3b6fff1e3874c6550f66a115a17fc1b80e7",
+        "after": {
+          "git_blob": "95247cce976f749cb9012730152c549a9e2b599f"
+        },
+        "case_changes": {
+          "changed": [
+            "ST-S08-41"
+          ],
+          "removed": []
+        }
+      },
+      {
+        "path": "logos/resources/test/core-S19-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "526235d793d9414550c13c3c2bbe684823785b3dd316ec6d51f9f938058d7a89",
+          "git_blob": "90376d8d79156388cb4885696320db4732a4c56c"
+        },
+        "after_sha256": "f341f7021e31617a99e792fa24338fa7b7bd5e8ecc825281202ea267e44b9cd1",
+        "after": {
+          "git_blob": "8106ac06e7bfe97d7cf11d82751de7cf538994b3"
+        },
+        "case_changes": {
+          "changed": [
+            "ST-S19-15"
+          ],
+          "removed": []
+        }
+      }
+    ],
+    "prototypes": []
+  },
+  "commit_paths": [
+    "logos/resources/test/core-S08-test-cases.md",
+    "logos/resources/test/core-S19-test-cases.md"
+  ],
+  "commit_digests": {
+    "logos/resources/test/core-S08-test-cases.md": "7efd95a1aa3da3c52880983e19a7f3b6fff1e3874c6550f66a115a17fc1b80e7",
+    "logos/resources/test/core-S19-test-cases.md": "f341f7021e31617a99e792fa24338fa7b7bd5e8ecc825281202ea267e44b9cd1"
+  },
+  "amendments": []
+}
