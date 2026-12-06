@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261206T153928683Z-verify-93b9e3",
+  "kind": "verify",
+  "started_at": "2026-12-06T15:39:28.683Z",
+  "finished_at": "2026-12-06T15:40:22.319Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "branch-integrate",
+    "run_dir": "verify-runs/20261206T153928683Z-verify-93b9e3"
+  },
+  "module_scope": null,
+  "verify_mode": "final",
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 51,
+    "executed": 51,
+    "passed": 51,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 51,
+    "inside_result_count": 51,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "3cbc32bfd924206b4b8d1dbc5043556d3ab91877",
+    "dirty": true
+  },
+  "cli_version": "0.16.50",
+  "raw_location": "proposal"
+}
