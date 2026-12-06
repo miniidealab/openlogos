@@ -2792,3 +2792,40 @@ public_release_commit: bca7fa49f12a69c2d3c1c3b19b1bfb7c7103bcd6
 - 本仓 sync：部署后以全局 `openlogos sync`（v0.16.50）执行。根 `CLAUDE.md`、`AGENTS.md` 的两档授权语义硬红线列表末尾各多出一行外部环境定义硬红线，其余内容不变；受版本控制的 `logos/spec/cli-json-output.md` 更新为与根 `spec/cli-json-output.md` 逐字节一致；`logos/spec/environments.md`、`agents-md.md`、`change-management.md` 与根 `spec/` 逐字节一致；`.claude/settings.json` 与 `logos/logos.config.json` 未因 sync 改变。以上变化随本部署记录一起提交，不 push。
 - 部署后自查：以 `scripts/smoke-external-env-definition.js` 的分派函数对全局安装态试跑（不写 smoke 结果），SMOKE-core-464、SMOKE-core-465 均通过。正式结论以 `openlogos smoke --env test` 为准。
 - 未执行：`npm publish`、dist-tag、`git tag`、`git push`、`openlogos smoke`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
+
+## 部署记录 2026-12-06T15:42:51.573Z → test
+
+- 目标环境: test
+- 通道 / 执行方式: proposal / script
+- deploy_id: 201071e9-0c8b-4e39-aa1a-3d3e4e6266eb
+- ref_requested: d10eafbd4e143bcd06b7ee59ca4bca96a17f5e7c（HEAD）
+- ref: d10eafbd4e143bcd06b7ee59ca4bca96a17f5e7c
+- 执行脚本: scripts/deploy-local.mjs（workdir: worktree）
+- 耗时: 59206 ms
+- 结果: done
+- log_path: logos/.openlogos-runtime/deploy-logs/201071e9-0c8b-4e39-aa1a-3d3e4e6266eb.log
+- previous_ref: 9874d2886156111cb7582500a5482c35c15c7019
+
+### 部署记录补充（branch-integrate，0.16.51）
+
+- 外部环境定义检查：部署前以 `test -z "${OPENLOGOS_EXTERNAL_ENVIRONMENTS+x}"` 做存在性检查，退出码 0，该变量未设置；本次部署不使用外部环境定义，test 环境的定义、门禁与回滚只按仓库登记表执行。部署账本本次记录不带 `environment_source` 等外部来源字段。
+- 版本：升版前检查 `cli/package.json` = `0.16.50`、`npm view @miniidealab/openlogos@0.16.51 version` 返回 E404，随后以 `node cli/scripts/bump-version.mjs 0.16.51` 升版；源码候选 `LOCAL_RELEASE_CANDIDATE_VERSION` = `0.16.51`、回滚常量 `LOCAL_RELEASE_ROLLBACK_VERSION` = `0.16.50`。部署后全局 `openlogos --version` = `0.16.51`，等于回执 `candidate_version`、源码候选版本与本次批准的目标版本。
+- 制品身份：
+  - 入口 realpath `/opt/homebrew/lib/node_modules/@miniidealab/openlogos/dist/index.js`，与回执 `entry_realpath` 一致；入口 SHA-256 `8f147e5d…`，等于回执 `candidate_entry_sha256`。
+  - 候选 tarball `logos/.openlogos-runtime/local-install/candidates/201071e9-0c8b-4e39-aa1a-3d3e4e6266eb.tgz`，SHA-256 `54204716…`。
+  - 回滚制品 `logos/.openlogos-runtime/local-install/rollback/201071e9-0c8b-4e39-aa1a-3d3e4e6266eb.tgz`，SHA-256 `c3589fc5…`（等于 0.16.50 部署的候选 tarball）。
+  - 部署回执 `ref` 与部署账本 `ref_requested` 均为 `d10eafbd…`；全局包内 `spec/branch-sync.md` 与该提交的同名文件逐字节一致，且含「## 12. 把分支合入当前分支（branch-integrate）」。
+- 回滚身份（三项各按事实来源）：
+  - 源码回滚常量：`0.16.50`，与规划值一致。
+  - 脚本失败回装：回执 `previous_version` = `0.16.50`、`previous_entry_sha256` = `6e7cf622…`（本次部署成功，未触发回装）。
+  - 显式回退目标：部署前 `openlogos env show test` 的 `current_ref` = `9874d288…`、`previous_ref` = `3c75da29…`；部署后 `current_ref` = `d10eafbd…`、`previous_ref` = `9874d288…`（0.16.50），与规划值一致。本提案只部署了一次，期间没有其他部署。
+- 部署前检查（按部署方案，不裸跑全量 `npm test`）：`npm run lint` 0 error、`npx tsc --noEmit` 通过、`npm run build` 通过且之后工作区无派生文件变化；`openlogos env check` 未发现问题，`openlogos deploy --env test --channel proposal --dry-run` 通过。提案测试由分层验收承担：三个切片 checkpoint 与 final 提案级 PASS（`VERIFY_PASS`，final 在 code-r2 修复之后）。发布级全量回归（`openlogos verify --release`）本次未执行，test 环境未配置 `require_release_pass`。
+- 请求提交：部署前补齐三个提交：
+  - `9c7fc92e`：按 `SPEC_MERGED` 的 `commit_paths` 以 `git add -f` 提交合并规格 8 份（含根 `spec/branch-sync.md`、`spec/cli-json-output.md`）。
+  - `02781e7c`：`openlogos branch integrate` 实现、测试、升版、CHANGELOG 与 smoke runner。
+  - `d10eafbd`：验收报告与四条验收历史。
+
+  部署请求 HEAD 即 `d10eafbd`，deploy_id `201071e9`。
+- 本仓 sync：部署方案写明本次不改生成指令、不需要 sync；但受版本控制的同步副本 `logos/spec/cli-json-output.md` 落后于根 `spec/`，因此部署后仍以全局 `openlogos sync`（v0.16.51）执行一次。结果：`logos/spec/cli-json-output.md` 与 `logos/spec/branch-sync.md` 与根 `spec/` 逐字节一致（后者不受版本控制）；根 `CLAUDE.md`、`AGENTS.md`、`.claude/settings.json` 与 `logos/logos.config.json` 未因 sync 改变。该副本变化随本部署记录一起提交，不 push。
+- 部署后自查：以 `scripts/smoke-branch-integrate.js` 的分派函数对全局安装态试跑（不写 smoke 结果），SMOKE-core-466、SMOKE-core-467 均通过。正式结论以 `openlogos smoke --env test` 为准。
+- 未执行：`npm publish`、dist-tag、`git tag`、`git push`、`openlogos smoke`。按部署方案，部署成功后没有另行执行 `openlogos deploy-done`：`DEPLOY_DONE` 与 `[deploy]` 的勾选由 `openlogos deploy --env test --channel proposal` 写出。
