@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.51] - 2026-12-06
+
+本机全局发布（未发布到 npm）。
+
+### Added
+
+- `openlogos branch integrate <ref>`（#34 第 2 项）：在版本分支上把已归档的提案分支合入当前分支，供团队版本化发布的版本组装使用。
+  - 来源检查：发起合并之前只读 git，来源分支含未归档提案、没有带进已归档提案、带进了 `--expect-proposal` 名单之外的提案、名单中的提案缺失，或最后一次归档之后还有未经验收的改动时，以 `BRANCH_SOURCE_NOT_INTEGRABLE` 拒绝，不做任何改动。带进来的提案按来源独有历史中的归档事件计算，来源事后清理归档目录不影响判断。
+  - 生成文件三方处置：验收报告、测试结果账本等只有来源改过的照常合入，两边都改过的取当前分支的版本；版本的结论以发布级验收报告为准。
+  - 登记表逐条三方合并，计数器取较大者，两个提案取了同一编号而内容不同时报冲突。
+  - 剩余冲突以结构化结果给出（`data.conflicts[]`，退出码 2）；`--abort-on-conflict` 时中止合并、回到合入前，验收与交付标记原样保留。
+  - 目标分支是来源分支的祖先时快进；前置条件、模块事务锁、未入库文件占用与中途失败回退与 `branch sync` 相同。
+  - 版本分支合回主分支不使用本命令：只把主分支快进到已部署且生产冒烟通过的提交（`spec/branch-sync.md` §12.10）。
+
+### Changed
+
+- `openlogos branch` 的用法提示与 `--help` 列出 `integrate`；`branch sync`、`branch status` 的行为与输出不变。
+
 ## [0.16.50] - 2026-12-05
 
 本机全局发布（未发布到 npm）。

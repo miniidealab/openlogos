@@ -5,6 +5,8 @@
  * - `sync`：把主分支同步进当前分支——同步处置清单内的文件取主分支版本，登记表对照共同起点逐条合并，
  *   剩余冲突如实列出（结果 conflicts 时退出码 2，合并现场保留）。
  * - `status`：只读输出当前分支、主分支及其来源、共同起点、落后与领先的提交数。
+ * - `integrate <ref>`：把来源分支合入当前分支（版本组装，spec/branch-sync.md §12，来源变更 branch-integrate）。
+ *   JSON 形态见 spec/cli-json-output.md「`openlogos branch integrate --format json`」。
  * 文案见交互设计「S44: 提案分支同步主分支 — 交互规格」，JSON 形态见 spec/cli-json-output.md
  * 「`openlogos branch sync|status --format json`」。
  */
@@ -13,13 +15,23 @@ import { makeEnvelope, makeErrorEnvelope, type OutputFormat } from '../lib/json-
 import {
   BranchError, readBranchStatus, runBranchSync, type BaseSource, type BranchStatusData, type BranchSyncData, type BranchSyncHooks,
 } from '../lib/branch-sync.js';
+import { runBranchIntegrate, type BranchIntegrateData, type BranchIntegrateHooks } from '../lib/branch-integrate.js';
 
 export interface BranchCliOptions {
   /** `--base <ref>`；出现但缺值时为空串（按解析不到提交拒绝，不折叠成「未传」） */
   base?: string;
+  /** `integrate <ref>` 的来源分支 */
+  ref?: string;
+  /** `--expect-proposal <slug>`（可重复）；出现但缺值时为空串（按用法错误拒绝） */
+  expectProposals?: string[];
+  abortOnConflict?: boolean;
 }
 
-const USAGE = 'Usage: openlogos branch <sync|status> [--base <ref>]';
+/** 提案名：非空、不含 `/` 与空白（spec/branch-sync.md §12.1）。 */
+const isValidProposalName = (value: string): boolean => value !== '' && !/[/\s]/.test(value);
+
+const USAGE = 'Usage: openlogos branch <sync|status|integrate> [--base <ref>]\n'
+  + '       openlogos branch integrate <ref> [--expect-proposal <slug>]... [--abort-on-conflict]';
 const sha8 = (commit: string): string => commit.slice(0, 8);
 
 function sourceLabel(locale: Locale, source: BaseSource | string): string {
@@ -36,17 +48,35 @@ function localizedVars(locale: Locale, vars: Record<string, string>): Record<str
 }
 
 export async function branchCommand(
-  action: string | undefined, format: OutputFormat, opts: BranchCliOptions, hooks: BranchSyncHooks = {},
+  action: string | undefined, format: OutputFormat, opts: BranchCliOptions, hooks: BranchSyncHooks & BranchIntegrateHooks = {},
 ): Promise<void> {
   const root = process.cwd();
   const locale = readLocale(root);
-  if (action !== 'status' && action !== 'sync') {
+  if (action !== 'status' && action !== 'sync' && action !== 'integrate') {
     console.error(`Error: ${action === undefined ? t(locale, 'branch.error.missingAction') : t(locale, 'branch.error.unknownAction', { action })}`);
     console.error(USAGE);
     process.exit(1);
   }
   const command = `branch ${action}`;
+  if (action === 'integrate') {
+    // 用法错误：缺来源分支、--expect-proposal 值非法——打印用法、退出码 1，不输出 JSON 信封
+    const usageError = (message: string): never => {
+      console.error(`Error: ${message}`);
+      console.error(USAGE);
+      process.exit(1);
+    };
+    if (opts.ref === undefined || opts.ref === '') usageError(t(locale, 'branch.error.missingSourceRef'));
+    const bad = (opts.expectProposals ?? []).find(v => !isValidProposalName(v));
+    if (bad !== undefined) usageError(t(locale, 'branch.error.invalidExpectProposal', { value: bad }));
+  }
   try {
+    if (action === 'integrate') {
+      const data = runBranchIntegrate(root, opts.ref!, { expected: opts.expectProposals ?? [], abortOnConflict: opts.abortOnConflict === true }, locale, hooks);
+      outputIntegrate(format, locale, data);
+      // 仍有冲突（保留现场或已中止）：命令本身执行成功，结果在 stdout，退出码 2
+      if (data.result === 'conflicts') process.exit(2);
+      return;
+    }
     if (action === 'status') {
       outputStatus(format, locale, readBranchStatus(root, opts.base));
       return;
@@ -137,4 +167,66 @@ function outputSync(format: OutputFormat, locale: Locale, data: BranchSyncData):
   }
   say('branch.sync.conflictsNext');
   if (data.remaining_conflicts.some(c => c.reason !== 'git-conflict')) say('branch.sync.trustThisCommand');
+}
+
+function outputIntegrate(format: OutputFormat, locale: Locale, data: BranchIntegrateData): void {
+  if (format === 'json') {
+    console.log(JSON.stringify(makeEnvelope('branch integrate', data)));
+    return;
+  }
+  const say = (key: string, vars?: Record<string, string>): void => console.log(t(locale, key, vars));
+  say('branch.integrate.title', { ref: data.source.ref, sha: sha8(data.source.commit) });
+  if (data.target.branch === null) say('branch.integrate.targetDetached', { sha: sha8(data.target.head_before), mergeBase: sha8(data.merge_base) });
+  else say('branch.integrate.target', { name: data.target.branch, sha: sha8(data.target.head_before), mergeBase: sha8(data.merge_base) });
+  if (data.result === 'up-to-date') {
+    say('branch.integrate.upToDate', { ref: data.source.ref });
+    return;
+  }
+  if (data.introduced_proposals.length === 0) say('branch.integrate.introducedNone');
+  else say('branch.integrate.introduced', { names: data.introduced_proposals.join(', ') });
+
+  console.log('');
+  say('branch.integrate.listHeading');
+  if (data.kept.length === 0) say('branch.integrate.listNone');
+  for (const item of data.kept) say(item.action === 'kept-target' ? 'branch.integrate.keptTarget' : 'branch.integrate.deleted', { path: item.path });
+
+  say('branch.sync.registryHeading', { path: data.registry.path });
+  switch (data.registry.status) {
+    case 'merged': say('branch.sync.registryMerged'); break;
+    case 'not-needed': say('branch.sync.registryNotNeeded'); break;
+    case 'skipped': say('branch.sync.registrySkipped', { reason: t(locale, `branch.skip.${data.registry.reason}`) }); break;
+    case 'conflict':
+      say('branch.sync.registryConflict');
+      for (const c of data.registry.conflicts) {
+        console.log(`      ${c.key === null ? c.field : `${c.field} / ${c.key}`}${t(locale, 'branch.sync.colon')}${t(locale, `branch.kind.${c.kind}`)}`);
+      }
+      break;
+  }
+  if (data.registry.index_backfilled > 0) say('branch.sync.indexBackfilled', { n: String(data.registry.index_backfilled) });
+  for (const c of data.registry.counters) {
+    if (c.both_advanced) console.log(`  ⚠ ${t(locale, 'branch.sync.counterBothAdvanced', { counter: c.name, ours: String(c.ours), theirs: String(c.theirs), merged: String(c.merged) })}`);
+  }
+
+  if (!data.aborted) {
+    say('branch.sync.markersHeading');
+    if (data.markers_cleared.length === 0) say('branch.sync.markersNone');
+    for (const m of data.markers_cleared) say('branch.sync.markersCleared', { slug: m.slug, markers: m.markers.join(', ') });
+  }
+
+  console.log('');
+  if (data.result === 'integrated') {
+    say(data.fast_forward ? 'branch.integrate.integratedFastForward' : 'branch.integrate.integrated', { sha: sha8(data.commit ?? data.target.head_before) });
+    return;
+  }
+  if (data.aborted) say('branch.integrate.aborted', { n: String(data.conflicts.length), sha: sha8(data.target.head_before) });
+  else say('branch.sync.conflictsRemain', { n: String(data.conflicts.length) });
+  for (const c of data.conflicts) {
+    say('branch.sync.conflictLine', { category: t(locale, `branch.category.${c.category}`), path: c.path, reason: t(locale, `branch.conflictReason.${c.reason}`) });
+  }
+  if (data.aborted) {
+    say('branch.integrate.abortedNext');
+    return;
+  }
+  say('branch.integrate.conflictsNext');
+  if (data.conflicts.some(c => c.reason !== 'git-conflict')) say('branch.sync.trustThisCommand');
 }

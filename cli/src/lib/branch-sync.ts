@@ -183,7 +183,7 @@ export function readBranchStatus(root: string, flagBase: string | undefined): Br
 export const REGISTRY_REL = 'logos/logos-project.yaml';
 const CONFIG_REL = 'logos/logos.config.json';
 const VERIFY_DIR_PREFIX = `${VERIFY_REPORT_DIR}/`;
-const CHANGES_REL = 'logos/changes';
+export const CHANGES_REL = 'logos/changes';
 
 export type ReplaceAction = 'took-base' | 'deleted';
 export type RegistryStatus = 'merged' | 'not-needed' | 'skipped' | 'conflict';
@@ -224,7 +224,7 @@ export interface BranchSyncData {
   diagnostics: Array<{ code: string; message: string; counter?: string }>;
 }
 
-const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /* —— 保护路径（§4.4）—— */
 
@@ -346,7 +346,7 @@ export function computeReplaceList(root: string): ReplaceListItem[] {
 }
 
 /** 清单是否命中具体路径；命中保护路径的具体文件一律不算（纵深防线）。 */
-function listMatches(list: ReplaceListItem[], rel: string): boolean {
+export function listMatches(list: ReplaceListItem[], rel: string): boolean {
   if (isProtectedPath(rel)) return false;
   return list.some(item => item.path === rel || (item.source === 'config' && exemptEntryMatches(item.path, rel)));
 }
@@ -363,7 +363,7 @@ function gitRaw(cwd: string, args: string[]): { ok: boolean; stdout: Buffer; std
 }
 
 /** 提交的树中全部文件：路径 → blob id。 */
-function treeBlobs(root: string, commit: string): Map<string, string> {
+export function treeBlobs(root: string, commit: string): Map<string, string> {
   const out = new Map<string, string>();
   const r = gitRaw(root, ['ls-tree', '-r', '-z', commit]);
   if (!r.ok) throw new Error(`git ls-tree ${commit}: ${r.stderr}`);
@@ -384,7 +384,7 @@ function blobBytes(root: string, id: string): Buffer {
 const blobText = (root: string, id: string): string => blobBytes(root, id).toString('utf-8');
 
 /** 提交的树中全部文件：路径 → 文件模式（100644 / 100755 / 120000 / 160000）。 */
-function treeModes(root: string, commit: string): Map<string, string> {
+export function treeModes(root: string, commit: string): Map<string, string> {
   const out = new Map<string, string>();
   const r = gitRaw(root, ['ls-tree', '-r', '-z', commit]);
   if (!r.ok) throw new Error(`git ls-tree ${commit}: ${r.stderr}`);
@@ -395,19 +395,19 @@ function treeModes(root: string, commit: string): Map<string, string> {
   return out;
 }
 
-const isRegularMode = (mode: string | undefined): boolean => mode === '100644' || mode === '100755';
+export const isRegularMode = (mode: string | undefined): boolean => mode === '100644' || mode === '100755';
 
 /**
  * 让索引的 stat 信息与工作区对齐。按原始字节写回并以 --cacheinfo 登记的条目没有 stat 信息，
  * 不刷新的话 `git merge --abort` 会以「Entry not uptodate」拒绝恢复。
  * 存在未合并路径时该命令以非零退出，属正常情况，不看退出码。
  */
-function refreshIndex(root: string): void {
+export function refreshIndex(root: string): void {
   git(root, ['update-index', '-q', '--refresh']);
 }
 
 /** 把索引中该路径的条目指向给定 blob（同时清掉未合并的各阶段条目）。 */
-function stageBlob(root: string, path: string, blobId: string, mode: string): void {
+export function stageBlob(root: string, path: string, blobId: string, mode: string): void {
   const idx = git(root, ['update-index', '--add', '--cacheinfo', `${mode},${blobId},${path}`]);
   if (!idx.ok) throw new Error(`git update-index ${path}: ${idx.stderr}`);
 }
@@ -417,7 +417,7 @@ function stageBlob(root: string, path: string, blobId: string, mode: string): vo
  * 不走 `git checkout`：签出会做换行与 smudge 过滤转换（core.autocrlf、eol=crlf、自定义过滤器），
  * 写出的字节可能与提交里的不同，而命令照样成功。返回是否改写了工作区。
  */
-function writeBlobBytes(root: string, path: string, blobId: string, mode: string): boolean {
+export function writeBlobBytes(root: string, path: string, blobId: string, mode: string): boolean {
   const abs = join(root, path);
   const bytes = blobBytes(root, blobId);
   const st = lstatOrNull(abs);
@@ -430,7 +430,7 @@ function writeBlobBytes(root: string, path: string, blobId: string, mode: string
   return true;
 }
 
-function gitPathExists(root: string, name: string): boolean {
+export function gitPathExists(root: string, name: string): boolean {
   const r = git(root, ['rev-parse', '--git-path', name]);
   return r.ok && r.stdout !== '' && existsSync(isAbsolute(r.stdout) ? r.stdout : join(root, r.stdout));
 }
@@ -459,7 +459,7 @@ function dirtyTrackedFiles(root: string): string[] {
 }
 
 /** §7.3：进行中的操作与工作区干净检查。 */
-function assertRepoReady(root: string): void {
+export function assertRepoReady(root: string): void {
   const op = operationInProgress(root);
   if (op !== null) throw new BranchError('BRANCH_OPERATION_IN_PROGRESS', 'branch.error.operationInProgress', { operation: op });
   const dirty = dirtyTrackedFiles(root);
@@ -472,7 +472,7 @@ function assertRepoReady(root: string): void {
 
 /* —— 登记表（§5）—— */
 
-interface RegistryPlan {
+export interface RegistryPlan {
   status: RegistryStatus;
   reason: RegistrySkipReason | null;
   outcome: RegistryMergeOutcome | null;
@@ -480,7 +480,7 @@ interface RegistryPlan {
 }
 
 /** 读取登记表在共同起点、本分支、主分支三个提交中的版本并预先求出合并结果（发起合并之前）。 */
-function planRegistry(root: string, trees: { base: Map<string, string>; ours: Map<string, string>; theirs: Map<string, string> }): RegistryPlan {
+export function planRegistry(root: string, trees: { base: Map<string, string>; ours: Map<string, string>; theirs: Map<string, string> }): RegistryPlan {
   const o = trees.base.get(REGISTRY_REL);
   const a = trees.ours.get(REGISTRY_REL);
   const b = trees.theirs.get(REGISTRY_REL);
@@ -500,7 +500,7 @@ function planRegistry(root: string, trees: { base: Map<string, string>; ours: Ma
 /* —— 标记（§9）—— */
 
 /** 未归档提案目录（`logos/changes/<slug>/`，不含 `archive/`）下的验收与交付标记路径。 */
-function markerSlugOf(rel: string): { slug: string; marker: string } | null {
+export function markerSlugOf(rel: string): { slug: string; marker: string } | null {
   const parts = rel.split('/');
   if (parts.length !== 4 || `${parts[0]}/${parts[1]}` !== CHANGES_REL || parts[2] === 'archive') return null;
   return (AMEND_INVALIDATED_MARKERS as readonly string[]).includes(parts[3]) ? { slug: parts[2], marker: parts[3] } : null;
@@ -520,7 +520,7 @@ function isRealDirInside(root: string, dir: string): boolean {
 }
 
 /** 清除工作区中每个未归档提案的验收与交付标记；被跟踪的标记其删除进入索引。 */
-function clearMarkers(root: string): Array<{ slug: string; markers: string[] }> {
+export function clearMarkers(root: string): Array<{ slug: string; markers: string[] }> {
   const changesDir = join(root, CHANGES_REL);
   // 只在本工作区内的真实目录里清除：changes 根或提案目录是符号链接时一律不进入——
   // statSync 会跟随链接，链接指向项目外时 rmSync 会经由它删掉外部文件，而 git 不会替 rmSync 检查路径归属
@@ -554,7 +554,7 @@ export function conflictCategory(rel: string): ConflictCategory {
   return 'other';
 }
 
-function unmergedPaths(root: string): string[] {
+export function unmergedPaths(root: string): string[] {
   const r = gitRaw(root, ['diff', '--name-only', '--diff-filter=U', '-z']);
   if (!r.ok) throw new Error(`git diff: ${r.stderr}`);
   return r.stdout.toString('utf-8').split('\0').filter(Boolean);
@@ -573,7 +573,7 @@ function lockModuleIds(root: string): string[] {
  * 检查若排在取锁之前，基线进程可以在两者之间取得锁、写下未终结的记录并释放锁，那次检查就过期了。
  * 拿不到锁、存在未终结或损坏的记录：释放已取得的锁并以 baseline_commit_in_progress 拒绝；不执行恢复。
  */
-function acquireModuleLocks(root: string): string[] {
+export function acquireModuleLocks(root: string): string[] {
   const held: string[] = [];
   const refuse = (moduleId: string): never => {
     for (const id of held) releaseLock(root, id);
@@ -605,7 +605,7 @@ function acquireModuleLocks(root: string): string[] {
  * git 在真正的合并中会直接覆盖被忽略的本地文件（`--no-overwrite-ignore` 只在快进时生效），
  * 未入库的内容被覆盖后中止合并也找不回来，所以由 CLI 在发起合并之前自行检查。
  */
-function untrackedCollisions(root: string, ours: Map<string, string>, theirs: Map<string, string>): string[] {
+export function untrackedCollisions(root: string, ours: Map<string, string>, theirs: Map<string, string>): string[] {
   const occupied: string[] = [];
   const dirIsFree = new Map<string, boolean>();
   /** 上级目录链是否畅通：每一级要么不存在，要么是真实目录。 */
@@ -631,13 +631,13 @@ function untrackedCollisions(root: string, ours: Map<string, string>, theirs: Ma
 
 /* —— 基线运行目录（§4.4）—— */
 
-const BASELINE_RUNS_PREFIX = `${VERIFY_REPORT_DIR}/baseline-seed-runs/`;
+export const BASELINE_RUNS_PREFIX = `${VERIFY_REPORT_DIR}/baseline-seed-runs/`;
 
 /**
  * 同一次基线运行的同一个被跟踪文件，两条分支相对共同起点都做了改动且结果不同（含一边修改一边删除）。
  * 无论 git 是否自动合并成功都报告为剩余冲突：提交记录与恢复材料被文本合并后不再可信。
  */
-function divergedBaselineRunFiles(trees: { base: Map<string, string>; ours: Map<string, string>; theirs: Map<string, string> }): string[] {
+export function divergedBaselineRunFiles(trees: { base: Map<string, string>; ours: Map<string, string>; theirs: Map<string, string> }): string[] {
   const out: string[] = [];
   for (const path of new Set([...trees.ours.keys(), ...trees.theirs.keys(), ...trees.base.keys()])) {
     if (!path.startsWith(BASELINE_RUNS_PREFIX) || path.slice(BASELINE_RUNS_PREFIX.length).indexOf('/') === -1) continue;
@@ -652,7 +652,7 @@ function divergedBaselineRunFiles(trees: { base: Map<string, string>; ours: Map<
 /* —— 主流程（§7.1）—— */
 
 export type BranchSyncStep = 'replace' | 'registry' | 'markers' | 'commit';
-type GitResult = { ok: boolean; stdout: string; stderr: string };
+export type GitResult = { ok: boolean; stdout: string; stderr: string };
 
 /** 测试注入点；生产路径不传。 */
 export interface BranchSyncHooks {

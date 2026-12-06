@@ -139,13 +139,15 @@ Commands:
   env show <id|alias>                      Show one environment's configuration and recent history
   env check [<id|alias>] [--probe]         Validate logos/environments.yaml (and probe health / version URLs with --probe)
   branch <sync|status> [--base <ref>]     Sync the base branch into the current branch; show branch status
+  branch integrate <ref> [--expect-proposal <slug>]... [--abort-on-conflict]
+                                         Integrate an archived proposal branch into the current (release) branch
 
 Options:
   --help, -h         Show this help message
   --version, -v      Show version number
   --fresh-sandbox    verify / smoke: rebuild the persistent sandbox workspace from scratch
   --all              verify: check every module (skip module-scoped verify range)
-  --format <json>    Output in JSON format (supported: status, next, watch, verify, smoke, deploy-done, deploy, approve, accept, branch sync, branch status, merge, detect, flow show, feature list, feature-backfill, change-lint, impact, ignore list, exempt list, env list, env show, env check, knowledge apply, knowledge index, knowledge check, knowledge list, knowledge show, knowledge refs, history list, history show)
+  --format <json>    Output in JSON format (supported: status, next, watch, verify, smoke, deploy-done, deploy, approve, accept, branch sync, branch status, branch integrate, merge, detect, flow show, feature list, feature-backfill, change-lint, impact, ignore list, exempt list, env list, env show, env check, knowledge apply, knowledge index, knowledge check, knowledge list, knowledge show, knowledge refs, history list, history show)
 
 Examples:
   openlogos init my-saas-project
@@ -538,8 +540,17 @@ async function main() {
       const baseValue = baseIdx === -1 ? undefined : rest[baseIdx + 1];
       // --base 出现但缺值时传空串，按 BRANCH_BASE_UNRESOLVED 拒绝，不折叠成「未传」
       const base = baseIdx === -1 ? undefined : (baseValue === undefined || baseValue.startsWith('--') ? '' : baseValue);
-      const action = rest.find((a, i) => !a.startsWith('--') && !(i > 0 && VALUE_OPTIONS.has(rest[i - 1])));
-      await branchCommand(action, format, { base });
+      // 位置参数：子命令与 integrate 的来源分支（跳过各选项的取值）
+      const positional = rest.filter((a, i) => !a.startsWith('--') && !(i > 0 && (VALUE_OPTIONS.has(rest[i - 1]) || rest[i - 1] === '--expect-proposal')));
+      const action = positional[0];
+      // --expect-proposal 可重复；出现但缺值时传空串，按用法错误拒绝（branch-integrate，spec/branch-sync.md §12.1）
+      const expectProposals: string[] = [];
+      rest.forEach((a, i) => {
+        if (a !== '--expect-proposal') return;
+        const v = rest[i + 1];
+        expectProposals.push(v === undefined || v.startsWith('--') ? '' : v);
+      });
+      await branchCommand(action, format, { base, ref: positional[1], expectProposals, abortOnConflict: rest.includes('--abort-on-conflict') });
       break;
     }
     case 'env': {
