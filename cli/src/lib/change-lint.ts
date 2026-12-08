@@ -52,7 +52,7 @@ import {
   canonicalTargetFromDeltaPath, classifyCanonicalTargetCategory, classifyDeltaRoute,
   type DeltaRoute,
 } from './canonical-target.js';
-import { firstLineOf } from './whole-file-marker.js';
+import { expectedMarkerFor, firstLineOf } from './whole-file-marker.js';
 import {
   decodeUtf8Strict, nonMarkdownMarkerForm, validateAndStripNonMarkdownDelta,
   type NonMarkdownDeltaResult, type SqlValidationDegradation,
@@ -92,6 +92,9 @@ import { KNOWLEDGE_TXN_DIR, incompleteMessage, withKnowledgeReadLock } from './k
 export { DELTA_TO_RESOURCE, classifyProposalDeltas, DeltaScanUnreadableError };
 export type { DeltaEntryClassification, MergeDisposition, LintValidity };
 
+/** 整文件新建封装的 op 与后缀取自协议单点（whole-file-marker），提示文案不复述字面量（UT-S39-85）。 */
+const CREATE_MARKER = expectedMarkerFor('CREATE');
+
 /**
  * `delta_heading_too_deep` 的修复提示（功能规格 §2.129.4）：说明重定位规则与层级跨度上限，并给出照着改就能通过的改法。
  * 「整体上提」无效必须点明——上提多少级，最浅标题就被补回多少级，跨度不变。
@@ -101,7 +104,7 @@ export const DELTA_HEADING_TOO_DEEP_FIX_HINT =
   + '因此正文从最浅到最深的标题最多相差「6 − 段标题级别 − 1」级，顶层 ADDED 段最多相差 3 级。'
   + '改法：保留最浅标题的级别，只把过深的小节上提，缩小层级跨度（整体上提无效，最浅标题会被补回同样的级数）；'
   + '或把过深的标题改成加粗段落标题；段标题已是 H6 时，正文标题改为普通段落或加粗文字（H6 章节下也不能新增子章节）；'
-  + '新建整篇文档可改用 Markdown 整文件封装（首行 `## ADDED — <目标路径>（新文件，整文件）`），正文标题原样落盘。';
+  + `新建整篇文档可改用 Markdown 整文件封装（首行 \`## ${CREATE_MARKER.op} — <目标路径>${CREATE_MARKER.suffix}\`），正文标题原样落盘。`;
 
 // ── violation code 闭合注册表（55 码，spec/cli-json-output.md §3.15 为契约唯一枚举源）──
 

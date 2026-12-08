@@ -1011,7 +1011,8 @@ describe('S35 — 同源锚与契约', () => {
     // 缺段提醒 acceptance_criteria_missing 走 warning 通道，不进违规码闭合枚举。
     // 59 → 60：§2.109.4（layered-verification）L12 新增 affected_scenarios_invalid；
     // 缺段提醒 affected_scenarios_missing 与主链路相关提醒走 warning 通道。
-    expect(registry.size).toBe(60);
+    // 60 → 61：§2.129.4（delta-heading-depth-guidance，#35）L4 新增 delta_heading_too_deep。
+    expect(registry.size).toBe(61);
     const flowReasonCodes = new Set(['tasks_code_header_missing', 'code_change_requires_real_test_ids', 'deployment_decision_conflict']);
     for (const v of violations) {
       expect(typeof v.code).toBe('string');

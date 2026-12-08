@@ -187,7 +187,11 @@ if (wait && args.join(' ').includes(wait)) {
   writeFileSync(process.env.VGL_GIT_PID_FILE, String(process.pid));
   setTimeout(() => process.exit(0), 300000);
 } else {
-  const r = spawnSync('git', args, { stdio: 'inherit' });
+  const fault = process.env.VGL_GIT_FAULT_MATCH;
+  const env = fault && args.join(' ').includes(fault)
+    ? { ...process.env, ...JSON.parse(process.env.VGL_GIT_FAULT_ENV || '{}') }
+    : process.env;
+  const r = spawnSync('git', args, { stdio: 'inherit', env });
   process.exit(r.status === null ? 1 : r.status);
 }
 `;
@@ -198,6 +202,8 @@ if (wait && args.join(' ').includes(wait)) {
  *   - GIT_TRACE 指向项目外的文件，由 git 自己记下进程树里的每一次调用；
  *   - 宿主的仓库定位变量被去掉。
  * extra 里的 VGL_GIT_WAIT_MATCH：参数（空格连接）包含该字符串的调用先把自己的 PID 写入 pidFile，然后长时间等待。
+ * extra 里的 VGL_GIT_FAULT_MATCH：参数（空格连接）包含该字符串的调用，额外带上 VGL_GIT_FAULT_ENV（JSON 对象）中的环境变量
+ *   再转交真实的 git——只让指定的调用遇到真实的 git 错误，不依赖其他调用在不同 git 版本中是否读取同一项配置。
  */
 export function installGitRecorder() {
   const dir = scratchDir('gitrec');

@@ -149,6 +149,7 @@ function runChild(cmd, args, { cwd, env, input = '', timeoutMs = CHILD_TIMEOUT_M
     child.stderr.on('data', d => { stderr += d; });
     child.on('error', error => finish({ status: null, signal: null, error }));
     child.on('close', (status, signal) => finish({ status, signal }));
+    child.stdin.on('error', () => { /* 子进程先于读取 stdin 退出时写入会报 EPIPE；结果以 close 事件为准 */ });
     child.stdin.end(input);
   });
 }
