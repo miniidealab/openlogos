@@ -1,0 +1,55 @@
+{
+  "slices": [
+    {
+      "slice_id": "slice-01-proposal-channel-tag",
+      "task_text": "切片1：发布提案内经提案通道打 tag（C12）——scripts/release-gate.mjs 的 tag 在现有版本通道之外，受理 prod 未决记录 channel=proposal、mode=agent、slug 非空且等于 logos/.openlogos-guard 的 activeChange 的情形；环境、ref_requested 等于要打 tag 的 SHA、发布平台上的发布级 PASS 三项核对不变；未决记录缺失或无法解析、通道不是这两种、guard 缺失或无法解析或 activeChange 不一致、mode 不是 agent、ref_requested 不一致时，非零退出、不创建 tag，提示写明两种合法通道（功能规格 §2.116.8「固定提交」、部署方案「本仓 prod 发布」发布步骤第 1、4、5、7 步）；RELEASING.md 发布前检查清单的第 1、4、5、7 步同步；cli/test/s43-release-entries.test.ts 新增 UT-S43-30 + reporter（scenario_id=S43）：复用既有副本构造，副本内发布平台为当前测试平台、测试命令为最小结果写入程序；按宿主生成指向本次构建产物的启动器（POSIX 为无扩展名 openlogos，Windows 为 openlogos.cmd），调用日志记录全部参数，PATH 用 path.delimiter 拼接；只对 ③ 断言日志新增行含 verify --release --check --commit <X>，⑨ 的 check-tag 只断言退出 0。UT-S43-27 等版本通道用例保持通过。删后续自检：不依赖切片2；只做本片时提案通道的过门、打 tag、check-tag 与 --complete 写 DEPLOY_DONE 端到端可观察，UT-S43-30 可独立过本片 checkpoint（覆盖 UT-S43-30）",
+      "owned_test_ids": [
+        "UT-S43-30"
+      ],
+      "runner_selectors": [
+        "UT-S43-30"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S43-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-02-public-release-artifacts",
+      "task_text": "切片2：0.16.52 公开发布制品、官网双语文档与公开发布 smoke runner——升版：node cli/scripts/bump-version.mjs 0.16.52，一次更新 cli/package.json、lockfile 根包、插件 manifest、asset-manifest 与候选/回滚常量，禁止手改；断言具体版本号的既有用例随升版更新期望值；CHANGELOG 新增 ## [0.16.52] 公开发布条目：面向从 0.16.22 升级的用户，汇总 0.16.23～0.16.51 的 Added / Changed / Fixed 与升级提示，含「从 0.16.22 升级」指引；## [0.16.23]～## [0.16.51] 只在首行补「内容并入 0.16.52」；website/src/data/release-summaries-en.mjs 新增 '0.16.52'；官网中英文文档：新增 cli 页 accept、layered、select-tests；修订提案「变更范围」所列命令页、规范页（environments 写 require_release_pass、manual_acceptance、OPENLOGOS_EXTERNAL_ENVIRONMENTS）、Skill 页与侧边栏；最终清单按 openlogos --help 与 CHANGELOG 逐节复核，事实来源按决策 C09；公开发布 smoke runner scripts/smoke-public-release-0-16-52.js，实现 SMOKE-core-468～474：由既有 scripts/run-smoke.js 发现；窗口为活跃提案 release-0-16-52 或 OPENLOGOS_PR1652_SMOKE=1，环境变量统一 OPENLOGOS_PR1652_ 前缀；向 smoke-results.jsonl 写 reporter 记录；470/471 在 registry 安装入口内执行六个夹具（含 init --ai-tool all），不执行 accept/approve；473/474 只访问生产站点 https://openlogos.ai；docker、网络、gh 缺失时显式 skip；runner 隔离自测（不联网、不用 docker 与 gh），覆盖通过、失败、显式 skip，以及两个反例：本地包正常但 registry 安装态缺资产时 470 判 fail；生产地址返回旧版本时 473 判 fail；完成后跑 smoke 覆盖预检、cli 的 lint / tsc / build 与官网构建；正式公网 smoke 在部署后取证；六维评分 9（影响 2、复杂度 1、契约 1、测试矩阵 2、风险 2、不确定性 1）；删后续自检：本片是最后一片，不依赖切片1，切片1也不依赖本片。升版、CHANGELOG 与官网文档没有自己的测试 ID，不能单独成片；runner 的 SMOKE-core-472～474 又要核对同一 tag 里的 CHANGELOG 节、英文摘要与官网新页，所以与 runner 合为一片。本地构建、runner 隔离自测与覆盖预检不依赖公网发布，本片可独立过 checkpoint（覆盖 SMOKE-core-468、SMOKE-core-469、SMOKE-core-470、SMOKE-core-471、SMOKE-core-472、SMOKE-core-473、SMOKE-core-474）",
+      "owned_test_ids": [
+        "SMOKE-core-468",
+        "SMOKE-core-469",
+        "SMOKE-core-470",
+        "SMOKE-core-471",
+        "SMOKE-core-472",
+        "SMOKE-core-473",
+        "SMOKE-core-474"
+      ],
+      "runner_selectors": [
+        "SMOKE-core-468",
+        "SMOKE-core-469",
+        "SMOKE-core-470",
+        "SMOKE-core-471",
+        "SMOKE-core-472",
+        "SMOKE-core-473",
+        "SMOKE-core-474"
+      ],
+      "spec_targets": [
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    },
+    {
+      "slice_id": "slice-03-windows-gate3-regressions",
+      "task_text": "切片3：门③ Windows 回归修订（用户 2026-12-08 选择「本提案内修完再发布」）——cli/test/git-bash-prerequisite.test.ts 的 ST-S08-45 按修订后的规格以 node --require 预加载脚本在 CLI 进程启动后把 ProgramFiles 设为空临时目录（Windows 在进程启动时按位数重设该变量，父进程传入无效），先断言隐去条件成立，再运行真实 openlogos sync，② 不变；cli/test/s19-windows-public-upgrade.test.ts 的 ST-S19-35/36 稀疏检出加入 scripts、各步之间让出事件循环、超时放宽；test:windows 加 --no-file-parallelism；随同修复门③ 暴露的既有用例在 CI 上的环境依赖（S13 夹具隔离外层 OPENLOGOS_VERIFY_*、UT-S13-311 改由 git 记录器模拟失败、CI 与 publish.yml 测试检出取完整历史、慢用例分段让出事件循环），断言不变。删后续自检：本片只改测试与 CI 配置，不依赖切片1、2，切片1、2 也不依赖本片；ST-S08-45 只在 windows-latest 执行，非 Windows 平台显式跳过、不写 pass（覆盖 ST-S08-45）",
+      "owned_test_ids": [
+        "ST-S08-45"
+      ],
+      "runner_selectors": [
+        "ST-S08-45"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S08-test-cases.md"
+      ]
+    }
+  ]
+}
