@@ -69,7 +69,8 @@ describeOnPlatform(process.platform === 'win32', 'requires win32', '真实 Windo
     execFileSync('git', ['clone', '--quiet', '--no-local', '--sparse', '--config', 'core.longpaths=true',
       resolve('..'), checkout], { timeout: 90_000 });
     // 只检出 npm prepack 的输入，避免历史归档的长路径进入 Windows 夹具。
-    execFileSync('git', ['sparse-checkout', 'set', 'cli', 'skills', 'spec', 'plugin', 'plugin-codex',
+    // scripts：npm run build 的随包资产步骤（build-bundled-assets.mjs，#31）以仓库根 scripts/build-plugin-skills.sh 生成插件技能。
+    execFileSync('git', ['sparse-checkout', 'set', 'cli', 'scripts', 'skills', 'spec', 'plugin', 'plugin-codex',
       'plugin-opencode', 'plugin-cursor', 'plugin-qoder', 'plugin-workbuddy', 'plugin-zcode'],
     { cwd: checkout, timeout: 90_000 });
     const cli = join(checkout, 'cli');

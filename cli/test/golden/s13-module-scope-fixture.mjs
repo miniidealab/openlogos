@@ -30,10 +30,17 @@ const GIT_LOCATION_ENV_KEYS = [
   'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_CEILING_DIRECTORIES', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM',
   'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS',
 ];
-/** 当前进程环境去掉上述变量后的副本。 */
+/**
+ * 当前进程环境去掉上述变量后的副本。
+ * 同时去掉外层 verify 注入测试命令的 OPENLOGOS_VERIFY_* 变量（模块组、清单、级别、复跑、切片范围）：
+ * 本仓 verify --release 按模块组执行时注入 OPENLOGOS_VERIFY_MODULES=core，若传给夹具中的被测 CLI，
+ * 嵌套 verify 的测试命令会把它当作本次的模块范围，未启用按模块限定的基线比较随之失败。
+ */
 export function isolatedProcessEnv() {
   const env = { ...process.env };
-  for (const key of Object.keys(env)) if (GIT_LOCATION_ENV_KEYS.includes(key) || /^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(key)) delete env[key];
+  for (const key of Object.keys(env)) {
+    if (GIT_LOCATION_ENV_KEYS.includes(key) || /^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(key) || key.startsWith('OPENLOGOS_VERIFY_')) delete env[key];
+  }
   return env;
 }
 

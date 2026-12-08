@@ -216,6 +216,26 @@ export function runArmDetailed(runtime, arm, { before } = {}) {
 }
 
 /**
+ * 同 runArmDetailed，每条输入判定前让出一次事件循环。
+ * vitest 工作进程与主进程之间的 RPC（如 onTaskUpdate）超时为 60 秒且不可配置：整组输入同步执行时，
+ * 慢速 runner（windows-latest）上单条用例可阻塞事件循环数分钟，挂起的 RPC 会报未处理错误，使整次运行失败。
+ */
+export async function runArmDetailedAsync(runtime, arm, { before } = {}) {
+  const records = {};
+  for (const input of armInputs(arm)) {
+    await new Promise(resolve => setImmediate(resolve));
+    const root = buildProject(arm.project);
+    try {
+      if (before) before(input);
+      records[`${arm.arm}/${input.id}`] = { result: runInput(runtime, root, input, arm.platform), command: materialize(input.command, root) };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+  return records;
+}
+
+/**
  * 修复前文本规则（§2.128.6）在同一命令文本上取到的重定向目标：/ >{1,2} *([^ ]+)/ 的第一个匹配，
  * 以项目根为基准解析后作为拒绝原因中的 Target（项目根内的相对写法，路径分隔符为正斜杠）。
  * 临时根含空格时，该规则在第一个空格处截断（code-r2 F4）。

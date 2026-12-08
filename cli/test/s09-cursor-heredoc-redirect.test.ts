@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ARMS, BASELINE_COMMIT, BASELINE_FILE_NAME, INPUTS, PS_INPUTS, SLUG,
   armInputs, buildProject, inputsSha256, installRuntime, legacyRedirectTarget, legacyTargetTruncated, materialize,
-  runArmDetailed, runInput,
+  runArmDetailedAsync, runInput,
 } from './fixtures/cursor-redirect-cases.mjs';
 
 type Result = { permission: string; exit: number; message: string | null };
@@ -52,6 +52,12 @@ const input = (id: string): Input => {
   if (!found) throw new Error(`未知输入 ${id}`);
   return found;
 };
+
+/** judge 之前让出一次事件循环（原因见夹具 runArmDetailedAsync：vitest RPC 60 秒超时）。 */
+async function judgeYielding(step: string | null, item: Input, rt: Runtime = available, platform = 'darwin'): Promise<Result> {
+  await new Promise(resolve => setImmediate(resolve));
+  return judge(step, item, rt, platform);
+}
 
 function judge(step: string | null, item: Input, rt: Runtime = available, platform = 'darwin'): Result {
   const root = buildProject({ step });
@@ -100,9 +106,9 @@ function expectDeny(r: Result, label: string, step: string, target?: string): vo
 }
 
 describe('S09 Cursor 活跃提案下的 shell 重定向识别（cursor-heredoc-redirect-parse）', () => {
-  it('UT-S09-592: 只读 heredoc 与引号内 > 放行（#33 原例）', () => {
+  it('UT-S09-592: 只读 heredoc 与引号内 > 放行（#33 原例）', async () => {
     for (const step of PLAN_DELTA_STEPS) {
-      for (const id of ['592-1', '592-2', '592-3']) expectAllow(judge(step, input(id)), `${step} ${id}`);
+      for (const id of ['592-1', '592-2', '592-3']) expectAllow(await judgeYielding(step, input(id)), `${step} ${id}`);
     }
     // 对照：0.16.47 在 ready-to-delta 对原例拒绝，原因中的目标以 0) 开头
     const old = baseline()['available/ready-to-delta/592-1'];
@@ -110,59 +116,59 @@ describe('S09 Cursor 活跃提案下的 shell 重定向识别（cursor-heredoc-r
     expect(old.message).toMatch(/\nTarget: 0\)/);
   }, TIMEOUT);
 
-  it('UT-S09-593: 输出重定向目标逐个判定', () => {
+  it('UT-S09-593: 输出重定向目标逐个判定', async () => {
     const step = 'ready-to-delta';
-    expectAllow(judge(step, input('593-1')), '593-1 提案 tasks.md');
-    expectDeny(judge(step, input('593-2')), '593-2 无空格', step, 'src/x');
-    expectDeny(judge(step, input('593-3')), '593-3 第二个目标', step, 'src/x');
-    expectDeny(judge(step, input('593-4')), '593-4 heredoc 外层', step, 'src/x.txt');
-    expectDeny(judge(step, input('593-5')), '593-5 命令替换内部', step, 'src/y');
-    expectAllow(judge(step, input('593-6')), '593-6 项目根之外');
+    expectAllow(await judgeYielding(step, input('593-1')), '593-1 提案 tasks.md');
+    expectDeny(await judgeYielding(step, input('593-2')), '593-2 无空格', step, 'src/x');
+    expectDeny(await judgeYielding(step, input('593-3')), '593-3 第二个目标', step, 'src/x');
+    expectDeny(await judgeYielding(step, input('593-4')), '593-4 heredoc 外层', step, 'src/x.txt');
+    expectDeny(await judgeYielding(step, input('593-5')), '593-5 命令替换内部', step, 'src/y');
+    expectAllow(await judgeYielding(step, input('593-6')), '593-6 项目根之外');
   }, TIMEOUT);
 
-  it('UT-S09-594: 写入信号组合：只替换重定向来源，混合写命令处理不变', () => {
+  it('UT-S09-594: 写入信号组合：只替换重定向来源，混合写命令处理不变', async () => {
     for (const step of ['ready-to-delta', 'delta-writing', 'coding']) {
-      expectAllow(judge(step, input('592-1')), `${step} ① 纯正文比较`);
-      expectAllow(judge(step, input('593-1')), `${step} ② 正文比较加外层重定向`);
+      expectAllow(await judgeYielding(step, input('592-1')), `${step} ① 纯正文比较`);
+      expectAllow(await judgeYielding(step, input('593-1')), `${step} ② 正文比较加外层重定向`);
     }
-    expectDeny(judge('ready-to-delta', input('594-3')), 'ready-to-delta ③', 'ready-to-delta');
-    expectDeny(judge('delta-writing', input('594-3')), 'delta-writing ③', 'delta-writing');
-    expectAllow(judge('coding', input('594-3')), 'coding ③');
-    const mixed = judge('delta-writing', input('594-4'));
+    expectDeny(await judgeYielding('ready-to-delta', input('594-3')), 'ready-to-delta ③', 'ready-to-delta');
+    expectDeny(await judgeYielding('delta-writing', input('594-3')), 'delta-writing ③', 'delta-writing');
+    expectAllow(await judgeYielding('coding', input('594-3')), 'coding ③');
+    const mixed = await judgeYielding('delta-writing', input('594-4'));
     expectAllow(mixed, 'delta-writing ④ 混合');
     expect(mixed).toEqual(baseline()['available/delta-writing/594-4']);
   }, TIMEOUT);
 
-  it('UT-S09-595: heredoc 正文能否按字面忽略（接收方与可疑文本绑定同一正文）', () => {
-    for (const id of ['595-1', '595-6', '595-7', '595-10', '595-13', '595-14', '595-16']) expectAllow(judge('ready-to-delta', input(id)), `ready-to-delta ${id}`);
+  it('UT-S09-595: heredoc 正文能否按字面忽略（接收方与可疑文本绑定同一正文）', async () => {
+    for (const id of ['595-1', '595-6', '595-7', '595-10', '595-13', '595-14', '595-16']) expectAllow(await judgeYielding('ready-to-delta', input(id)), `ready-to-delta ${id}`);
     for (const id of ['595-2a', '595-2b', '595-3', '595-4', '595-5', '595-8', '595-9']) {
-      expectDeny(judge('ready-to-delta', input(id)), `ready-to-delta ${id}`, 'ready-to-delta');
+      expectDeny(await judgeYielding('ready-to-delta', input(id)), `ready-to-delta ${id}`, 'ready-to-delta');
     }
     // code-r1 F1：只改变赋值值的引用方式（LANG="C" 与 LANG=C），接收方仍为 bash，结论相同
-    const quotedAssign = judge('ready-to-delta', input('595-11'));
-    const plainAssign = judge('ready-to-delta', input('595-12'));
+    const quotedAssign = await judgeYielding('ready-to-delta', input('595-11'));
+    const plainAssign = await judgeYielding('ready-to-delta', input('595-12'));
     expectDeny(quotedAssign, '595-11 LANG="C" bash', 'ready-to-delta');
     expect([quotedAssign.permission, quotedAssign.exit]).toEqual([plainAssign.permission, plainAssign.exit]);
     // code-r2 F1：追加赋值 LANG+="C" 同样识别为赋值前缀
-    const appendAssign = judge('ready-to-delta', input('595-15'));
+    const appendAssign = await judgeYielding('ready-to-delta', input('595-15'));
     expectDeny(appendAssign, '595-15 LANG+="C" bash', 'ready-to-delta');
     expect([appendAssign.permission, appendAssign.exit]).toEqual([plainAssign.permission, plainAssign.exit]);
     for (const id of ['595-1', '595-2a', '595-2b', '595-3', '595-4', '595-5', '595-6', '595-7', '595-8', '595-9', '595-10', '595-11', '595-12', '595-13', '595-14', '595-15', '595-16']) {
-      expectAllow(judge('coding', input(id)), `coding ${id}`);
+      expectAllow(await judgeYielding('coding', input(id)), `coding ${id}`);
     }
   }, TIMEOUT);
 
-  it('UT-S09-596: 安全白名单优先不变', () => {
+  it('UT-S09-596: 安全白名单优先不变', async () => {
     const old = baseline();
     for (const id of ['596-1', '596-2', '596-3', '596-4']) {
-      const r = judge('ready-to-delta', input(id));
+      const r = await judgeYielding('ready-to-delta', input(id));
       expectAllow(r, id);
       expect(r, id).toEqual(old[`available/ready-to-delta/${id}`]);
     }
-    expectDeny(judge('ready-to-delta', input('596-5')), '596-5', 'ready-to-delta', 'src/a');
+    expectDeny(await judgeYielding('ready-to-delta', input('596-5')), '596-5', 'ready-to-delta', 'src/a');
   }, TIMEOUT);
 
-  it('UT-S09-597: 执行目录与 cd 决定相对目标', () => {
+  it('UT-S09-597: 执行目录与 cd 决定相对目标', async () => {
     // code-r1 F4 夹具自检：含盘符与空格的 Windows 根目录生成的 Bash 文本，仍被共享解析器读作一个可确定的绝对目标
     const winRoot = 'C:\\Users\\Te ster\\work';
     const text = materialize(input('597-6').command, winRoot);
@@ -171,21 +177,21 @@ describe('S09 Cursor 活跃提案下的 shell 重定向识别（cursor-heredoc-r
       .flatMap((seg: any) => seg.redirects.filter((r: any) => r.out));
     expect(outs.map((r: any) => [r.target.text, r.target.dynamic])).toEqual([['C:/Users/Te ster/work/src/x', false]]);
     const step = 'ready-to-delta';
-    expectAllow(judge(step, input('597-1')), '① cwd 为提案目录');
-    expectDeny(judge(step, input('597-2')), '② cwd 为项目根', step, 'tasks.md');
-    expectDeny(judge(step, input('597-3')), '③ 只有 workspace_roots', step);
-    expectAllow(judge(step, input('597-4')), '④ cd 进入提案目录');
-    expectDeny(judge(step, input('597-5')), '⑤ cd 参数无法确定', step);
-    expectDeny(judge(step, input('597-6')), '⑥ 无 cwd 的绝对目标', step, 'src/x');
-    expectDeny(judge(step, input('597-7')), '⑦ 目标含变量', step);
-    for (const id of ['597-1', '597-2', '597-3', '597-4', '597-5', '597-6', '597-7']) expectAllow(judge('coding', input(id)), `coding ${id}`);
+    expectAllow(await judgeYielding(step, input('597-1')), '① cwd 为提案目录');
+    expectDeny(await judgeYielding(step, input('597-2')), '② cwd 为项目根', step, 'tasks.md');
+    expectDeny(await judgeYielding(step, input('597-3')), '③ 只有 workspace_roots', step);
+    expectAllow(await judgeYielding(step, input('597-4')), '④ cd 进入提案目录');
+    expectDeny(await judgeYielding(step, input('597-5')), '⑤ cd 参数无法确定', step);
+    expectDeny(await judgeYielding(step, input('597-6')), '⑥ 无 cwd 的绝对目标', step, 'src/x');
+    expectDeny(await judgeYielding(step, input('597-7')), '⑦ 目标含变量', step);
+    for (const id of ['597-1', '597-2', '597-3', '597-4', '597-5', '597-6', '597-7']) expectAllow(await judgeYielding('coding', input(id)), `coding ${id}`);
   }, TIMEOUT);
 
-  it('UT-S09-598: 引擎不可用时与修复前逐字相同', () => {
+  it('UT-S09-598: 引擎不可用时与修复前逐字相同', async () => {
     const old = baseline();
     const arm = ARMS.find((a: { arm: string }) => a.arm === 'missing/ready-to-delta');
     // 引擎缺失
-    const viaMissing = runArmDetailed(missing, arm);
+    const viaMissing = await runArmDetailedAsync(missing, arm);
     expectArmAsBaseline(viaMissing, old, '引擎缺失');
     expect(viaMissing['missing/ready-to-delta/592-1'].result.message).toMatch(/\nTarget: 0\)/);
     expect(viaMissing['missing/ready-to-delta/592-1'].result.message).not.toContain('openlogos sync');
@@ -196,7 +202,7 @@ describe('S09 Cursor 活跃提案下的 shell 重定向识别（cursor-heredoc-r
       const original = engine[fn];
       engine[fn] = () => { throw new Error(`注入：${fn} 异常`); };
       try {
-        expectArmAsBaseline(runArmDetailed(available, arm), old, `${fn} 异常`);
+        expectArmAsBaseline(await runArmDetailedAsync(available, arm), old, `${fn} 异常`);
       } finally {
         engine[fn] = original;
       }
@@ -210,7 +216,7 @@ describe('S09 Cursor 活跃提案下的 shell 重定向识别（cursor-heredoc-r
       return originalWriteTargets(...args);
     };
     try {
-      expectArmAsBaseline(runArmDetailed(available, arm, { before: () => { thrown = false; } }), old, 'writeTargets 首次异常');
+      expectArmAsBaseline(await runArmDetailedAsync(available, arm, { before: () => { thrown = false; } }), old, 'writeTargets 首次异常');
     } finally {
       engine.writeTargets = originalWriteTargets;
     }
@@ -226,16 +232,19 @@ describe('S09 Cursor 活跃提案下的 shell 重定向识别（cursor-heredoc-r
       rmSync(spaced, { recursive: true, force: true });
     }
     // 两种夹具对同一输入的结论差异如实记录
-    const diff = armInputs(arm).filter((item: Input) => judge('ready-to-delta', item).permission !== old[`missing/ready-to-delta/${item.id}`].permission);
+    const diff: Input[] = [];
+    for (const item of armInputs(arm) as Input[]) {
+      if ((await judgeYielding('ready-to-delta', item)).permission !== old[`missing/ready-to-delta/${item.id}`].permission) diff.push(item);
+    }
     console.info(`[UT-S09-598] 引擎可用与缺失结论不同的输入：${diff.map((x: Input) => x.id).join('、') || '无'}`);
     expect(diff.map((x: Input) => x.id)).toContain('592-1');
   }, TIMEOUT);
 
-  it('UT-S09-599: 不适用范围逐条不变', () => {
+  it('UT-S09-599: 不适用范围逐条不变', async () => {
     const old = baseline();
     for (const name of ['noproposal-git', 'noproposal-nogit', 'initial', 'win32/ready-to-delta']) {
       const arm = ARMS.find((a: { arm: string }) => a.arm === name);
-      const now = runArmDetailed(available, arm);
+      const now = await runArmDetailedAsync(available, arm);
       expect(Object.keys(now).length, name).toBe(armInputs(arm).length);
       expectArmAsBaseline(now, old, name);
     }

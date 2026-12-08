@@ -171,7 +171,19 @@ describe('S08 sync 的 Git Bash 前提警告', () => {
     hidden.ProgramFiles = emptyPf;
     try {
       const a = cli(hidden);
-      expect(a.stderr).toContain('winget install --id Git.Git -e');
+      // 失败时附带隐去环境下三项候选的实际取值，便于在 windows-latest 上定位命中来源（断言不变）
+      const probeGit = spawnSync(process.execPath, ['-e', [
+        "const { execSync } = require('node:child_process');",
+        "try { process.stdout.write(execSync('git --exec-path', { encoding: 'utf-8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); }",
+        "catch (e) { process.stdout.write('ERR ' + String(e.message).split('\\n')[0]); }",
+      ].join('\n')], { cwd: root, env: hidden, encoding: 'utf-8' });
+      const whereGit = spawnSync('cmd.exe', ['/d', '/c', 'where', 'git'], { cwd: root, env: hidden, encoding: 'utf-8' });
+      const diag = JSON.stringify({
+        status: a.status, stdoutTail: a.stdout.slice(-600), execPath: probeGit.stdout,
+        whereGit: `${whereGit.stdout ?? ''}${whereGit.stderr ?? ''}`, programFiles: hidden.ProgramFiles,
+        gitBashEnvKeys: Object.keys(hidden).filter(k => /git|bash/i.test(k)),
+      });
+      expect(a.stderr, diag).toContain('winget install --id Git.Git -e');
       expect(a.status).toBe(0);
       // ② 保留 runner 预装的 Git for Windows
       const b = cli(process.env);
