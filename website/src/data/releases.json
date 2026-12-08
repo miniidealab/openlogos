@@ -1,17 +1,64 @@
 {
   "packageName": "@miniidealab/openlogos",
-  "latestVersion": "0.16.22",
-  "updatedAt": "2026-11-23T09:18:59.823Z",
-  "generatedAt": "2026-11-23T09:18:59.823Z",
-  "versionCount": 88,
+  "latestVersion": "0.16.52",
+  "updatedAt": "2026-12-08T12:08:11.981Z",
+  "generatedAt": "2026-12-08T12:08:11.981Z",
+  "versionCount": 89,
   "distTags": {
     "old": "0.9.8",
-    "latest": "0.16.22"
+    "latest": "0.16.52"
   },
   "sourceUrl": "https://registry.npmjs.org/%40miniidealab%2Fopenlogos",
   "npmPackageUrl": "https://www.npmjs.com/package/@miniidealab/openlogos",
   "changelogUrl": "https://github.com/miniidealab/openlogos/blob/master/CHANGELOG.md",
   "versions": [
+    {
+      "version": "0.16.52",
+      "publishedAt": "2026-12-08T12:08:11.497Z",
+      "npmUrl": "https://www.npmjs.com/package/@miniidealab/openlogos/v/0.16.52",
+      "githubReleaseUrl": "https://github.com/miniidealab/openlogos/releases/tag/v0.16.52",
+      "tarballUrl": "https://registry.npmjs.org/@miniidealab/openlogos/-/openlogos-0.16.52.tgz",
+      "gitHead": null,
+      "size": 3918646,
+      "sizeLabel": "3.7 MB",
+      "unpackedSize": 14866375,
+      "unpackedSizeLabel": "14 MB",
+      "fileCount": 1027,
+      "license": "Apache-2.0",
+      "engines": {
+        "node": ">=18.0.0"
+      },
+      "dependencies": {
+        "yaml": "^2.8.3",
+        "pg-query-emscripten": "5.1.0",
+        "@hyperjump/json-schema": "1.17.7"
+      },
+      "distTags": [
+        "latest"
+      ],
+      "valueSummary": [
+        "发布级验收与部署门禁：openlogos verify --release 对当前提交做全量验收，要求工作区干净，并对跳过做严格判定；openlogos verify --release --check [--commit <sha>] 只读查询目标提交在本机平台上有没有有效的发布级结论。登记表门禁字段 require_release_pass: true 的环境，部署前要求请求提交有发布级 PASS，否则以 DEPLOY_RELEASE_UNVERIFIED 零执行停下；deploy-done 对这类环境拒绝。",
+        "分层验收：openlogos layered status 只读自检（含集合预览 plan），openlogos layered enable [--lite] / openlogos layered disable 切换开关（AI 执行时需宿主审批）。开启后，提案级 verify 只执行本提案用例、受影响场景用例与「主链路用例」：简易档只跑本提案与主链路，完整档另跑有 delta 的受影响场景。提案脚手架新增「受影响场景」段；release_debt 提醒还有多少提案没有被发布级验收覆盖。",
+        "按清单选测试文件：openlogos select-tests --include <glob> 读取 OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS，只读给出要执行的测试文件；测试入口模板覆盖 vitest、pytest、jest 与 JUnit（Maven / Gradle）。"
+      ],
+      "fixSummary": [
+        "项目内有指向大型构建产物的目录链接时，搜索 smoke runner 不再崩溃；提案新增了 smoke 用例却找不到 runner 时，预检报 smoke_runner_missing。",
+        "guard：登记表的只读 shell 命令不再被误拒；运行时目录 logos/.runtime/ 的写入不再被报为越界；Cursor 不再把 heredoc 正文里的比较符当作重定向。",
+        "change-lint / merge 不再拒绝 api 目录下的普通 JSON、只改已有表的 SQL 增量迁移与其他模块前缀的原型；delta 标题越过 H6 时报 delta_heading_too_deep，不再异常退出。"
+      ],
+      "valueSummaryEn": [
+        "The first public release since 0.16.22 includes the changes from 0.16.23 through 0.16.51.",
+        "Gate deployments on a full release-level run: `openlogos verify --release` verifies the current commit, `openlogos verify --release --check` reports whether a commit has a valid result, and environments with `require_release_pass: true` stop with `DEPLOY_RELEASE_UNVERIFIED` until it passes.",
+        "Layered verification runs only the proposal, affected-scenario and main-path cases, with `openlogos layered status` as a read-only self-check and `openlogos select-tests` choosing test files for vitest, pytest, jest and JUnit."
+      ],
+      "fixSummaryEn": [
+        "Failed cases are rerun once in the same environment, environment precheck failures no longer consume repair iterations, and verify no longer contacts remotes.",
+        "After a proposal is merged, guards reject direct edits to merged targets; `openlogos merge --restore-drift` and the `commit_paths` list keep specifications in sync with their deltas.",
+        "Guard, change-lint and merge fixes remove false rejections of read-only registry commands, plain JSON and incremental SQL deltas, and Cursor heredoc comparisons."
+      ],
+      "summarySource": "bilingual",
+      "summaryFallbackReason": null
+    },
     {
       "version": "0.16.22",
       "publishedAt": "2026-11-23T09:18:59.466Z",
@@ -33,9 +80,7 @@
         "pg-query-emscripten": "5.1.0",
         "@hyperjump/json-schema": "1.17.7"
       },
-      "distTags": [
-        "latest"
-      ],
+      "distTags": [],
       "valueSummary": [],
       "fixSummary": [
         "官网提供 Windows 升级入口，从 npm 官方源安装指定版本并验证新 CMD 实际调用的 OpenLogos。当前用户 Path 存在旧入口遮蔽时，升级入口可调整优先级。遇到系统级或当前目录遮蔽时报告实际命中的路径。",

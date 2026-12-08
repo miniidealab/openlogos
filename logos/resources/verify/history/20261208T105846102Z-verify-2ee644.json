@@ -1,0 +1,47 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261208T105846102Z-verify-2ee644",
+  "kind": "verify",
+  "started_at": "2026-12-08T10:58:46.102Z",
+  "finished_at": "2026-12-08T11:07:16.719Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": null,
+  "module_scope": null,
+  "verify_mode": null,
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 3513,
+    "executed": 3513,
+    "passed": 3507,
+    "failed": 0,
+    "skipped": 6,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [
+    "ST-S08-45",
+    "ST-S09-219",
+    "ST-S19-35",
+    "ST-S19-36",
+    "ST-S19-37",
+    "UT-S08-107"
+  ],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "release",
+  "platform": "darwin-arm64",
+  "result_source": "executed",
+  "commit": {
+    "head": "580d5a3a7aaf4440503f5acc011fc7e800b2b613",
+    "dirty": false
+  },
+  "cli_version": "0.16.51",
+  "raw_location": "none"
+}
