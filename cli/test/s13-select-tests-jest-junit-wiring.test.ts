@@ -104,13 +104,16 @@ describe('S13 按清单选文件：jest 与 JUnit 收口 — 单元测试', () =
 });
 
 describe('S13 按清单选文件：jest 与 JUnit 收口 — 场景测试', () => {
-  it('ST-S13-96: 端到端：Gradle 从常规配置接入，同一工作区连续三轮', () => {
+  it('ST-S13-96: 端到端：Gradle 从常规配置接入，同一工作区连续三轮', async () => {
+    // Gradle 编译与三轮执行同步进行，CI 上合计可超过 60 秒：各步之间让出事件循环，避免 vitest RPC（onTaskUpdate）超时
+    const yieldLoop = () => new Promise(resolve => setImmediate(resolve));
     const p = createConventionalGradle();
     // ① 只按「JUnit 的接法」补齐依赖并放入文件
     adaptGradle(p.root);
     expect(readFileSync(join(p.root, 'build.gradle'), 'utf8')).toContain("testImplementation 'org.junit.platform:junit-platform-launcher'");
     const compiled = compileGradle(p.root);
     expect(compiled.status, compiled.output).toBe(0);
+    await yieldLoop();
     putEntry(p, GRADLE_TEST);
     // ② 同一工作区、不清理构建目录，连续三轮
     const rounds: Array<[string, string[], string]> = [
@@ -118,7 +121,8 @@ describe('S13 按清单选文件：jest 与 JUnit 收口 — 场景测试', () =
       ['["UT-S01-02"]', ['beforeAll-ATest', 'UT-S01-02', 'UT-S01-02'], 'UT-S01-02'],
       ['["UT-S01-02"]', ['beforeAll-ATest', 'UT-S01-02', 'UT-S01-02'], 'UT-S01-02'],
     ];
-    rounds.forEach(([eligible, expected, id], index) => {
+    for (const [index, [eligible, expected, id]] of rounds.entries()) {
+      await yieldLoop();
       resetJavaRecords(p.out);
       const r = runJavaEntry(p, { eligible });
       const label = `第 ${index + 1} 轮 ${eligible}\n${r.output}`;
@@ -126,7 +130,8 @@ describe('S13 按清单选文件：jest 与 JUnit 收口 — 场景测试', () =
       expect(javaLaunches(p.out)[0].args, label).toEqual(GRADLE_TEST.slice(1));
       expect(sorted(javaCalls(p.out)), label).toEqual(sorted(expected));
       expect(javaResults(p.root), label).toEqual([expect.objectContaining({ id, status: 'pass' })]);
-    });
+    }
+    await yieldLoop();
     // ③ 对照：原测试命令不带 --rerun，重复第二轮的清单——测试任务被判定为最新而未执行
     putEntry(p, GRADLE_TEST.filter(arg => arg !== '--rerun'));
     resetJavaRecords(p.out);

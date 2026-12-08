@@ -160,13 +160,16 @@ describe('S09 已配置门禁登记表的 shell 文本识别按段判定 — Cur
     expect(verdictOf(`grep -n "$(env printf x)" ${REGISTRY_REL} 2>/dev/null`, 'darwin'), '替换内执行包装（code-r2 F3）').toBe('fallback');
   }, TIMEOUT);
 
-  it('UT-S09-584: 两宿主同口径与未配置门禁不变', () => {
+  it('UT-S09-584: 两宿主同口径与未配置门禁不变', async () => {
+    // 向量矩阵同步执行在 CI 上可超过 60 秒：每条向量之前让出事件循环，避免 vitest RPC（onTaskUpdate）超时
+    const yieldLoop = () => new Promise(resolve => setImmediate(resolve));
     const runtime = requireCjs(CURSOR_RUNTIME) as CursorRuntime;
     // ① 已配置门禁：每条向量两宿主结论落在同一类
     for (const [stateLabel, setup] of STATES) {
       const root = registryRepo(GATED_REGISTRY);
       setup(root);
       for (const [group, v] of ALL_VECTORS) {
+        await yieldLoop();
         const claude = claudeOutcome(claudeHook(root, v.shell, v.command));
         const cursor = cursorOutcome(cursorShell(runtime, root, v.command, platformOf(v.shell)));
         const expected: Outcome = group === 'V-READ' ? 'allow' : 'registry-deny';
@@ -200,6 +203,7 @@ describe('S09 已配置门禁登记表的 shell 文本识别按段判定 — Cur
     expect(realpathSync(legacyMode.enginePath ?? ''), '旧 runtime 实际引擎来源').toBe(realpathSync(join(legacy.dir, 'openlogos-guard-post.cjs')));
     expect(realpathSync(currentMode.enginePath ?? ''), '当前 runtime 实际引擎来源').toBe(realpathSync(join(REPO_ROOT, 'plugin', 'bin', 'guard-post-check.cjs')));
     for (const [group, v] of ALL_VECTORS) {
+      await yieldLoop();
       const at = label(group, v, '② 未配置门禁');
       const now = claudeHook(root, v.shell, v.command);
       const before = claudeHook(root, v.shell, v.command, legacyGuard);

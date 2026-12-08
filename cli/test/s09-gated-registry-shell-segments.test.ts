@@ -99,9 +99,11 @@ function expectRegistryBlocked(r: HookRun, at: string): void {
 const STATES: Array<[string, (root: string) => void]> = [['无活跃提案', () => {}], ['有活跃提案', withProposal]];
 
 /** 对一种模式跑 V-READ 与 V-WRITE 中适用该 shell 的向量，两种提案状态、两种登记表。 */
-function readWriteMatrix(shell: ShellKind, guard: string, modeLabel: string, registries: Array<[string, string]>, extraEnv: Record<string, string> = {}): void {
+/** 每个「登记表 × 状态」组合之前让出事件循环：整组同步执行在 CI 上可超过 vitest 60 秒 RPC（onTaskUpdate）超时。 */
+async function readWriteMatrix(shell: ShellKind, guard: string, modeLabel: string, registries: Array<[string, string]>, extraEnv: Record<string, string> = {}): Promise<void> {
   for (const [regLabel, registry] of registries) {
     for (const [stateLabel, setup] of STATES) {
+      await new Promise(resolve => setImmediate(resolve));
       const root = registryRepo(registry);
       setup(root);
       const bytes = sha(join(root, REGISTRY_REL));
@@ -168,16 +170,16 @@ const EXPECTED: Array<[string, ShellVector[]]> = [['miss', V_READ], ['hit', V_WR
 const BOTH_REGISTRIES: Array<[string, string]> = [['已配置门禁', GATED_REGISTRY], ['合法 YAML 转义键', ESCAPED_REGISTRY]];
 
 describe('S09 已配置门禁登记表的 shell 文本识别按段判定（guard-readonly-registry-access）', () => {
-  it('UT-S09-579: CB：只读放行、写入拦截', () => {
+  it('UT-S09-579: CB：只读放行、写入拦截', async () => {
     expect(existsSync(join(REPO_ROOT, 'plugin', 'bin', 'guard-post-check.cjs')), '模式 CB 引擎可用').toBe(true);
-    readWriteMatrix('bash', GUARD_SRC, 'CB', BOTH_REGISTRIES);
+    await readWriteMatrix('bash', GUARD_SRC, 'CB', BOTH_REGISTRIES);
   }, TIMEOUT);
 
   it('UT-S09-580: CN：引擎不可用时只靠文本识别', async () => {
     // 四段矩阵同步执行在 CI 上接近 60 秒：段间让出事件循环，避免 vitest RPC（onTaskUpdate）超时
     const yieldLoop = () => new Promise(resolve => setImmediate(resolve));
     const guard = guardWithoutEngine();
-    readWriteMatrix('bash', guard, 'CN', BOTH_REGISTRIES);
+    await readWriteMatrix('bash', guard, 'CN', BOTH_REGISTRIES);
     await yieldLoop();
     // 引号拆开的目标路径只能由去引号文本识别（引擎不可用）
     const root = registryRepo(GATED_REGISTRY);
@@ -185,15 +187,15 @@ describe('S09 已配置门禁登记表的 shell 文本识别按段判定（guard
     // node 也不可用（code-r1 F2）：由 Python 版本执行同一判据，#30 原始只读查询最终放行、既有拦截保持
     await yieldLoop();
     const noNode = { PATH: pathWithoutNode() };
-    readWriteMatrix('bash', guard, 'CN 无 node', [['已配置门禁', GATED_REGISTRY]], noNode);
+    await readWriteMatrix('bash', guard, 'CN 无 node', [['已配置门禁', GATED_REGISTRY]], noNode);
     await yieldLoop();
     // node 可定位但启动失败（退出码 126，code-r2 F2）：同样由 Python 版本判定，#30 原始查询最终放行
     const brokenNode = { PATH: pathWithoutNode(126) };
-    readWriteMatrix('bash', guard, 'CN node 启动失败', [['已配置门禁', GATED_REGISTRY]], brokenNode);
+    await readWriteMatrix('bash', guard, 'CN node 启动失败', [['已配置门禁', GATED_REGISTRY]], brokenNode);
   }, TIMEOUT);
 
-  it('UT-S09-581: CP：PowerShell 记号', () => {
-    readWriteMatrix('powershell', GUARD_SRC, 'CP', [['已配置门禁', GATED_REGISTRY]]);
+  it('UT-S09-581: CP：PowerShell 记号', async () => {
+    await readWriteMatrix('powershell', GUARD_SRC, 'CP', [['已配置门禁', GATED_REGISTRY]]);
   }, TIMEOUT);
 
   it('UT-S09-582: 保守回退：Claude Code Bash 两种模式', () => {

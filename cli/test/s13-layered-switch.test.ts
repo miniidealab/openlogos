@@ -528,7 +528,7 @@ describe('S13 分层验收的开启与自检 — 开关保护的安装检查', (
     expect(en.data.changed, label).toBe(true);
   }
 
-  it('UT-S13-368: 项目不具备开关保护时 enable / disable 拒绝，status 报告同一原因', () => {
+  it('UT-S13-368: 项目不具备开关保护时 enable / disable 拒绝，status 报告同一原因', async () => {
     const arms: Array<[string, LpOptions, (root: string) => void, string, string, string]> = [
       ['① 只 init、从未 sync', { sync: false }, () => { /* 无同步戳 */ }, 'stamp_missing', 'missing', SYNC_STAMP],
       ['② 同步戳的哈希被改', {}, staleStamp, 'stamp_stale', 'stale', SYNC_STAMP],
@@ -541,6 +541,8 @@ describe('S13 分层验收的开启与自检 — 开关保护的安装检查', (
       ['⑤c 历史 matcher 仍在（缺 PowerShell）', {}, legacyClaudeGuardMatcher, 'hook_not_registered', 'current', SETTINGS],
     ];
     for (const [label, opts, mutate, reason, stamp, path] of arms) {
+      // 逐臂同步执行在 CI 上可超过 60 秒：每臂之前让出事件循环，避免 vitest RPC（onTaskUpdate）超时
+      await new Promise(resolve => setImmediate(resolve));
       const root = lp(opts);
       mutate(root);
       const paths = expectRefused(root, reason, stamp, label);
