@@ -100,8 +100,10 @@ environments:
 - **登记表不承载命令**：`deploy` 只引用仓库内的脚本与工作流，以及参数、超时等配置，不得写 `run`、`command`、`shell` 字段。登记表免立案可改，而脚本是受保护文件，因此改变部署实际执行的内容总要立案。
 - **部署脚本**放在受跟踪的路径（默认 `deploy/<env>.sh`）并带可执行位，在目标版本的隔离工作树中运行（需自行安装依赖与构建），失败时非零退出，不打印密钥值，可重复执行；可读取 `OPENLOGOS_DEPLOY_ENV`、`OPENLOGOS_DEPLOY_REF`、`OPENLOGOS_DEPLOY_ID`、`OPENLOGOS_DEPLOY_CHANNEL`。
 - **CI 工作流**须上传 `openlogos-deploy-result` artifact（`result.json` 含 `deployed_ref`），回报实际部署的提交；没有回报时部署版本记为未知。
-- **晋级与审批门可选**：对 `tier: prod` 的环境，Skill *提示*可配置 `promote_from` 与 `require_approval: true`，并说明 `--auto` 运行遇到它们会停下等人；不会自行开启，由你决定。
-- **`proposal_default_env` 只在你明确指定环境时写入。** Skill 说明该字段的作用（需要部署的提案未另行指定时默认部署到该环境，不再逐案询问），由你指定一个环境或选择不设；它不会自行设置、修改或删除该值。
+- **晋级、审批与发布级验收门可选**：对 `tier: prod` 的环境，Skill *提示*可配置 `promote_from`、`require_approval: true` 与 `require_release_pass: true`，并说明 `--auto` 运行遇到它们会停下等人；不会自行开启，由你决定。门禁一旦写入，之后对登记表的修改须经你确认，因此建议在你确认方案后一次性写好。
+- **`require_release_pass: true`**（0.16.35 起）：部署某个提交前，要求它在本机平台上已有 `openlogos verify --release` 的 PASS；没有时以 `DEPLOY_RELEASE_UNVERIFIED` 停下，没有越过参数。只在配置了 `deploy` 的环境上合法；适合在把全量回归交给发布级验收（分层验收）的项目中为生产环境开启。请确认实际执行部署的 CLI 能识别该字段——`openlogos env show <id> --format json` 会输出 `require_release_pass`；旧版 CLI 只给警告、不生效。
+- **`proposal_default_env` 只在你明确指定环境时写入。** Skill 说明该字段的作用——**设置后新提案默认需要部署到该环境，纯文档提案也一样**（0.16.45 起）；`openlogos change` 会预填「需要部署」与 `[deploy]` 段，只有你明确说「这次不部署」才不部署——由你指定一个环境或选择不设；它不会自行设置、修改或删除该值。值写环境 `id`（不写别名）。为让这类提案少问问题，建议在部署方案中为该环境写明部署步骤、回滚或首次部署失败处置，并配置 smoke 命令。默认值不构成部署执行或发布授权。
+- **多模块项目**：`deployment_gates.<module>.environments` 声明每个模块拥有哪些环境；一旦有模块声明，各模块只能部署与 smoke 到自己的环境（否则 `ENV_MODULE_MISMATCH`），`proposal_default_env` 也只对拥有该环境的模块生效。模块独立的 smoke 入口配置在 `logos.config.json` 的 `smoke.modules.<id>`。
 - **自验证，不做真实部署**：对每个配置了 `deploy` 的环境运行只读的 `openlogos env check` 与 `openlogos deploy --env <id> --ref <commit> --dry-run`（受门环境报告 `DEPLOY_PROMOTION_UNVERIFIED` / `DEPLOY_APPROVAL_REQUIRED` 是预期结果），shell 脚本另做 `bash -n` 检查。不执行真实部署，也不执行 `openlogos approve` 或 `--force-promote`。
 
 配置了 `deploy` 的环境，部署方案另增「部署脚本审阅摘要」一节：每个脚本或工作流做什么、动哪些外部资源、需要哪些密钥变量名、如何失败与回滚。

@@ -225,3 +225,25 @@ Required smoke cases without evidence (skip):
 ## 模块目标与运行历史
 
 可在 `deployment_gates.<module>.environments` 声明模块环境，在 `smoke.modules.<id>` 覆盖命令、结果及报告路径。配置独立命令的模块按该模块前缀规格与适用提案例判定，无独立命令时仍可运行项目共用用例。执行后 JSON 返回 `data.history.run_id`，用 `openlogos history list --kind smoke` 查看记录的环境与部署。
+
+## 人工用例与冒烟阶段人工验收
+
+smoke 规格中首格为 `SMOKE-… [manual]` 或 `[manual/<平台>]` 的行是**人工**用例，需要人参与。人工用例不进自动集合、不要求 runner；结果文件中出现人工 SMOKE 时报 `manual_smoke_result_id`。只有人工用例的项目，自动阶段视为空通过，不再报 `NO_SMOKE_RESULTS` / `NO_SMOKE_CASES`。
+
+要让人工用例真正被执行，在 `logos/environments.yaml` 中按环境开启人工验收：
+
+```yaml
+manual_acceptance:
+  enabled: true
+  regression: [SMOKE-core-12]   # 每次发布必跑的人工用例
+```
+
+自动阶段通过后，smoke 为当前部署计算待验收清单：相对上一次人工验收通过的部署新增或改动的人工用例（UT / ST / SMOKE；首次开启时为全部），加上 `regression`。随后：
+
+| 情形 | 结论 |
+|------|------|
+| 有用例尚未记录 | `gate.result=PENDING`（`manual_acceptance_pending`，退出码 1）；环境处于 `awaiting-manual-acceptance` |
+| 全部已记录且通过 | PASS（`manual_passed=true`） |
+| 有用例失败、清单无法确定或回归用例失效 | FAIL |
+
+由人用 [`openlogos accept`](/zh/cli/accept)（只能由人执行）记录结果，再重跑 `openlogos smoke --env <id>`。有待记录用例时 `--auto` 停在这里。通过后又记录了人工结果时原通过结论过期，archive 以本次部署自己的最近结论核对（`smoke_pass_expired`）。未开启人工验收的环境只在报告与 JSON 中列出「未执行的人工用例」，不阻断。

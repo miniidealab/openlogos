@@ -96,7 +96,21 @@ Follow the sequence diagram Step sequence, adhering to:
 
 **Test ID Contract**: IDs in test code must exactly match `test-cases.md` — `UT-S01-01` used verbatim, no renaming or abbreviation. These IDs form a cross-phase contract: test-cases.md → test code → test-results.jsonl → acceptance-report.md.
 
-**OpenLogos Reporter**: Every test file embeds the reporter per `logos/spec/test-results.md` templates. Output: `logos/resources/verify/test-results.jsonl` in JSONL format.
+**OpenLogos Reporter**: Every test file embeds the reporter per `logos/spec/test-results.md` templates. Output: `logos/resources/verify/test-results.jsonl` in JSONL format. Create the shared reporter file first, before any test case. Use the current templates: when `OPENLOGOS_TEST_RESULTS_RESET=1` is set, the reporter only appends and the test entry clears the results file once before each framework run (so isolated per-file runs no longer wipe each other's results); the Python reporter takes the case ID only from the test function's own name. Java (JUnit) projects do not call the reporter in test methods — a registered result listener reports each method.
+
+#### Test entry that selects files from the list
+
+Layered verification and slice checkpoints pass the cases to run to the test command in `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`. Without a narrowing entry the verdict is still correct, but every run executes everything. In the same batch that creates the reporter (since 0.16.31):
+
+1. Create the entry from the `logos/spec/test-results.md` templates, changing only the constants at the top (original test command, `INCLUDE`, `EXCLUDE`, results path):
+   - **vitest** — a Node entry (e.g. `scripts/run-tests.mjs`) plus the template's config function and runner, wired into `vitest.config.ts`;
+   - **pytest** — a Python entry (e.g. `scripts/run_tests.py`) plus the collection-time filter in the reporter's `conftest.py`;
+   - **jest** (since 0.16.41) — a Node entry passing real paths with `--runTestsByPath`, plus the template's jest test environment set as `testEnvironment`;
+   - **Maven / Gradle with JUnit 5, or JUnit 4 through the Vintage engine** (since 0.16.41) — the result listener, post-discovery filter and list parser classes with their ServiceLoader registrations; `junit-platform-launcher` visible at test compile time; no `-Dtest` / `--tests`, and Gradle's command must carry `--rerun`.
+2. Point verify's test command (`pre_run_command`, or `regression_command` / `incremental_command`, or `verify.modules.<id>` commands) at the entry.
+3. Keep the template's rules: the entry reads only `openlogos select-tests --format json` and hands files over by full path; an empty list means run zero cases (do not start the framework, clear the results file); cases outside the list inside a selected file are filtered by the leaf case's own ID; the **reporter never drops results** by the list; if the command is unavailable or does not narrow, run the original test command.
+4. Each case name (test function or method) must start with its own case ID (`it('UT-S01-01: …')`, `def test_UT_S01_01_…`, `void UT_S01_01_…()`), or it will not run when narrowed.
+5. Keep a project's existing selection mechanism. Other stacks (Go, TestNG, Kotlin, vitest workspaces, jest `projects`, custom runners) keep their test command unchanged.
 
 ### Step 5: Self-Check
 
@@ -107,6 +121,10 @@ After each batch, verify:
 - [ ] Multi-table writes use transactions
 - [ ] All pre-declared UT/ST IDs exist in test code
 - [ ] Reporter is embedded with correct output path
+- [ ] The test entry exists (for supported stacks) and verify's test command points to it; without a list it behaves like the original command
+- [ ] With `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` set to one case ID only that case reports; with `[]` the framework does not start and the results file is empty
+- [ ] The reporter contains no list-based filtering
+- [ ] New or changed `SMOKE-*` cases have a smoke runner that writes their results (no `smoke_runner_missing` / `smoke_cases_uncovered`)
 - [ ] No hardcoded sensitive data
 
 ### Step 6: Guide Next Steps
@@ -136,6 +154,21 @@ This Skill does not produce files under `logos/resources/` — code goes to the 
 - **Don't skip exception handling** — every EX case in the sequence diagram needs a code branch
 - **Self-check is cheaper than rework** — 5 minutes of Step 5 prevents 30 minutes of code-reviewer rework
 - **Batch granularity** — one scenario per batch is the sweet spot; one endpoint per batch is too granular
+
+## Self-test with layered verification on
+
+When `verify.layered.enabled` is `true` (either tier), the pre-delivery self-test uses the same list as verify (since 0.16.37):
+
+1. Run `openlogos layered status --format json` (read-only, not guard-restricted) and read `data.plan`. `plan.eligible_test_ids` is exactly what `openlogos verify` would run now. **Never run `openlogos verify` just to get the list** — it is a formal acceptance and a human confirmation point.
+2. Run only those **cases**, not whole files and not the full suite. Before using the test entry, confirm it will narrow: put the list in `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` and run `openlogos select-tests --format json` with the entry's `--include` / `--exclude`. Run the entry only if `data.narrowed` is `true` and `data.files` is not empty. Otherwise (for example `reason: ids_not_found` with `missing_ids` when IDs are built at runtime) use a precise single-case selector, or stop and report the cause — never fall back to whole files.
+3. Never run `plan.pending_test_ids` — those are later slices' cases and must fail now. The list wins over `plan.expansion.level`.
+4. If `plan.gate_block` is set (`layered_set_empty`, `main_path_invalid`, `main_path_over_limit`, `test_change_set_invalid`), verify will fail before running tests — fix or report it first.
+
+Do not re-run the full suite "to be safe": full regression is `openlogos verify --release` before release. Do not run `openlogos layered enable` / `disable` yourself.
+
+## After merge: change only the delta
+
+Once the proposal is merged and until it is archived, merge targets (root `spec/` and `skills/` included) change only through this proposal's `deltas/` and an incremental `openlogos merge <slug>`. Do not edit main documents for a test; change the delta and test after the merge lands. Direct edits are adopted when identical to the new delta's result; otherwise use `openlogos merge <slug> --restore-drift`.
 
 ## Related Skills
 

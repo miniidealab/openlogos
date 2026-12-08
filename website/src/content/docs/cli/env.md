@@ -51,6 +51,9 @@ The value must equal an environment `id` exactly (aliases are not accepted). An 
 | `last_deploy` | Most recent deployment record of any result (`deploy_id`, `slug`, `ref`, `result`, `channel`, `mode`, `ref_requested`, `failure_reason`, …) |
 | `last_smoke` | Most recent smoke record (`result`, `env_evidence`, `fresh_results`, `deploy_env_confirmed`, `verified`, …) |
 | `promote_from` / `require_approval` / `open_approvals` / `promotion` | Only for environments that configure promotion or approval gates — see [`deploy`](/cli/deploy) and [`approve`](/cli/approve) |
+| `require_release_pass` | Only when the environment entry sets it: whether `deploy` requires a release-level PASS — see [`deploy`](/cli/deploy) |
+| `manual_acceptance` | Only when configured: `enabled`, `regression`, and `waiting` (`deploy_id` and the `remaining` manual cases while smoke is pending) — see [`accept`](/cli/accept) |
+| `source` / `target_sha256` | Only with an external environment definition (see below) |
 
 `previous_ref`, `deploy_mode` and `deploy_in_progress` appear only once deployment execution is in use (some environment configures `deploy`, or the ledger contains records written by `openlogos deploy`). `env show --format json` also includes the validated `deploy` configuration of the environment (script, workflow, plan section and similar references — never commands or secret values).
 
@@ -94,6 +97,7 @@ openlogos env check --probe --format json
 | `ENV_PROBE_FAILED` | `--probe` request failed, timed out or returned non-2xx |
 | `ENV_UNKNOWN` | The id or alias cannot be resolved |
 | `ENV_UNKNOWN_FIELD` | Warning only: an unknown field in the registry |
+| `ENV_EXTERNAL_INVALID` | `OPENLOGOS_EXTERNAL_ENVIRONMENTS` is set but the external definition cannot be loaded |
 
 ## Related commands
 
@@ -106,3 +110,11 @@ openlogos env check --probe --format json
 ## Inspecting module environments
 
 In a multi-module project you can declare an environment list per module with `deployment_gates.<module>.environments` in `logos-project.yaml`. `env list` and `env show` still read the project registry; the module declarations guide deploy and smoke scope.
+
+## Release-level gate
+
+`env show <id> --format json` outputs `require_release_pass` for an environment that sets it. Before turning the gate on, check that the CLI that actually runs deployments prints this field. Older CLIs only warn about it and do not enforce it.
+
+## External environment definitions
+
+When the dispatching executor sets `OPENLOGOS_EXTERNAL_ENVIRONMENTS` (the absolute path of an `openlogos/external-environments@1` JSON file), `env list` / `env show` / `env check` read the registry merged with that file by environment id. Each environment then shows its `source` (`repo`, `external` or `merged`), and `data.external` gives the file `path`, `sha256` and `source`. Environments covered by the external file do not run the repository gates. Only the executor that dispatches the deployment may provide this file; AI assistants must never set the variable or write the file. See [`deploy`](/cli/deploy#external-environment-definitions).

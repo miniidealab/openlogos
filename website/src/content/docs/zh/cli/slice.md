@@ -107,7 +107,7 @@ openlogos slice plan --file <slices.json> --format json
 
 | 错误码 | 退出码 | 原因 |
 |--------|--------|------|
-| `SLICE_PLAN_NO_ACTIVE_CHANGE` | 1 | 没有活跃变更、提案目录不存在，或缺少 `tasks.md` |
+| `SLICE_PLAN_NO_ACTIVE_CHANGE` | 1 | 没有活跃变更（没有 guard 或 guard 无法解析）、`--slug` 指向的不是活跃提案、提案目录不存在，或缺少 `tasks.md`。不改任何文件 |
 | `SLICE_PLAN_INPUT_INVALID` | 1 | 文件不存在、不是合法 JSON、缺少非空 `slices` 数组，或字段类型错误 |
 | `SLICE_PLAN_DUPLICATE_SLICE_ID` | 1 | 两片使用了同一个 `slice_id` |
 | `SLICE_PLAN_UNKNOWN_TEST_ID` | 1 | 所属 ID 不在已合并规格中或不属于本提案的变更；有变更 ID 未被任何切片拥有；或一个 ID 被多片拥有 |
@@ -128,3 +128,7 @@ openlogos slice plan --file <slices.json> --format json
 ## 冻结 checkpoint 验收范围
 
 `openlogos slice plan --file <path>` 返回 `verify_scope` 和 `verify_scope_source`。`verify.slice_scope` 支持 `auto`、`baseline`、`owned`。`auto` 下自动化 UT/ST 数量达到 `verify.slice_scope_threshold`（默认 1000）时选 `owned`。同一划分重跑保留冻结值，最终 verify 跑全量。
+
+## 活跃提案与模块
+
+`slice plan` 只为**活跃**提案规划。`--slug` 指向其他提案时以 `SLICE_PLAN_NO_ACTIVE_CHANGE` 拒绝，不写任何文件——为非活跃提案写出的清单不会被 verify 采信。切片清单与测试变更集按 guard 中该提案的模块取值（去掉首尾空白，缺失或空白时为 `core`），与 merge、verify 同一规则；登记在 `core` 以外模块的提案，写出的清单同样能被 verify 采信。

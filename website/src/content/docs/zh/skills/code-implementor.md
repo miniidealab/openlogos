@@ -96,7 +96,21 @@ test-writer 不写代码；code-implementor 不设计测试用例；code-reviewe
 
 **测试 ID 契约**：测试代码中的 ID 必须与 `test-cases.md` 完全匹配 —— `UT-S01-01` 原样使用，不得重命名或缩写。这些 ID 构成跨阶段契约：test-cases.md → 测试代码 → test-results.jsonl → acceptance-report.md。
 
-**OpenLogos Reporter**：每个测试文件都按 `logos/spec/test-results.md` 模板嵌入 reporter。输出：`logos/resources/verify/test-results.jsonl`，JSONL 格式。
+**OpenLogos Reporter**：每个测试文件都按 `logos/spec/test-results.md` 模板嵌入 reporter。输出：`logos/resources/verify/test-results.jsonl`，JSONL 格式。先建共享 reporter 文件，再写测试用例。使用规范当前的模板：设置了 `OPENLOGOS_TEST_RESULTS_RESET=1` 时 reporter 只追加，由测试入口在每次框架运行之前清空一次结果文件（按文件隔离执行时不再互相抹掉结果）；Python reporter 只从测试函数本名提取用例编号。Java（JUnit）项目不在测试方法里调用 reporter——由注册的结果监听器上报每个方法的结果。
+
+#### 按清单选文件的测试入口
+
+分层验收与切片 checkpoint 把本次要执行的用例经 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` 交给测试命令。测试入口不收窄时门禁结论仍然正确，但每次都执行全量。在创建 reporter 的同一批里（0.16.31 起）：
+
+1. 按 `logos/spec/test-results.md` 的模板创建入口，只改模板开头的常量（原测试命令、`INCLUDE`、`EXCLUDE`、结果文件路径）：
+   - **vitest**——Node 入口（如 `scripts/run-tests.mjs`），加上模板的配置函数与 runner，接入 `vitest.config.ts`；
+   - **pytest**——Python 入口（如 `scripts/run_tests.py`），并把收集阶段筛选加进放 reporter 的 `conftest.py`；
+   - **jest**（0.16.41 起）——Node 入口以 `--runTestsByPath` 交付真实路径，并把模板的 jest 测试环境设为 `testEnvironment`；
+   - **Maven / Gradle 上的 JUnit 5，或经 Vintage 引擎的 JUnit 4**（0.16.41 起）——结果监听器、发现后过滤器与清单解析三个类及其 ServiceLoader 注册；`junit-platform-launcher` 在测试编译期可见；不带 `-Dtest` / `--tests`，Gradle 命令必须带 `--rerun`。
+2. 把 verify 的测试命令（`pre_run_command`，或 `regression_command` / `incremental_command`、`verify.modules.<id>` 命令组）指向入口。
+3. 遵守模板的规则：入口只读取 `openlogos select-tests --format json` 的结果并按完整路径交付文件；清单为空数组表示执行零条（不启动框架，清空结果文件）；选中文件里清单外的用例按叶用例自己的编号筛掉；**reporter 不按清单丢弃结果**；命令不可用或不收窄时执行原测试命令。
+4. 用例名（测试函数或方法名）必须以自己的用例编号开头（`it('UT-S01-01: …')`、`def test_UT_S01_01_…`、`void UT_S01_01_…()`），否则收窄时不会被启动。
+5. 项目已有自己的按清单选文件实现时保留它。其他技术栈（Go、TestNG、Kotlin、vitest workspace、jest `projects`、自定义 runner）测试命令保持原样。
 
 ### Step 5：自检
 
@@ -107,6 +121,10 @@ test-writer 不写代码；code-implementor 不设计测试用例；code-reviewe
 - [ ] 多表写入使用事务
 - [ ] 所有预先声明的 UT/ST ID 都存在于测试代码中
 - [ ] Reporter 已嵌入且输出路径正确
+- [ ] 测试入口已创建（模板覆盖的技术栈），verify 的测试命令已指向它；没有清单时结果与原测试命令相同
+- [ ] `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` 设为某一个用例编号时只有该用例有结果；设为 `[]` 时测试框架不启动、结果文件为零行
+- [ ] reporter 中没有按清单过滤结果的代码
+- [ ] 新增或修改的 `SMOKE-*` 有写出结果的 smoke runner（无 `smoke_runner_missing` / `smoke_cases_uncovered`）
 - [ ] 无硬编码的敏感数据
 
 ### Step 6：引导后续步骤
@@ -136,6 +154,21 @@ test-writer 不写代码；code-implementor 不设计测试用例；code-reviewe
 - **不要跳过异常处理** —— 时序图中的每个 EX 情况都需要一个代码分支
 - **自检比返工便宜** —— 5 分钟的 Step 5 可避免 30 分钟的 code-reviewer 返工
 - **批次粒度** —— 一个场景一批是最佳点；一个端点一批则过细
+
+## 分层验收开启时的交付前自测
+
+`verify.layered.enabled` 为 `true` 时（不论档位），交付前自测与验收用同一份清单（0.16.37 起）：
+
+1. 执行 `openlogos layered status --format json`（只读，不受 guard 限制），读取 `data.plan`。`plan.eligible_test_ids` 就是此刻运行 `openlogos verify` 将执行的用例。**不得为取得清单运行 `openlogos verify`**——它是正式验收，也是人类确认点。
+2. 只运行清单里的**用例**，不整文件执行、不自跑全量。使用测试入口之前先确认它会收窄：把清单放进 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`，以入口的同一组 `--include` / `--exclude` 执行 `openlogos select-tests --format json`。只有 `data.narrowed` 为 `true` 且 `data.files` 非空时才执行入口；否则（如编号在运行时拼出，`reason: ids_not_found` 并给出 `missing_ids`）改用能精确定位单条用例的选择器，或停止并报告原因——不以整文件代替。
+3. 不要执行 `plan.pending_test_ids`——那是后续切片的用例，现在必然失败。以清单为准，`plan.expansion.level` 只是说明。
+4. `plan.gate_block` 不为空时（`layered_set_empty`、`main_path_invalid`、`main_path_over_limit`、`test_change_set_invalid`），verify 会在执行测试之前判 FAIL——先修正或报告。
+
+不要「保险起见」再跑一遍全量：全量回归在发布前由 `openlogos verify --release` 完成。不要自行执行 `openlogos layered enable` / `disable`。
+
+## 合并之后只改 delta
+
+提案合并之后、归档之前，合并目标（含根目录 `spec/`、`skills/`）只能经本提案 `deltas/` 与增量合并 `openlogos merge <slug>` 修改。不要为测试临时改主文档；改 delta，等合并落盘后再测。已直接改过的：与新 delta 合并结果逐字相同时自动采用，否则用 `openlogos merge <slug> --restore-drift`。
 
 ## 相关 Skill
 

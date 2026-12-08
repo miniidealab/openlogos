@@ -34,6 +34,8 @@ description: 在授权合并前只读复核变更提案，合并失败时诊断�
 3. **单写者**——同一目标章节只被一个 `MODIFIED` 块修改（跨 delta 文件亦然）。
 4. **条目守恒**——`MODIFIED` 携带整节内容并原样保留未变更的结构化 ID；部分删除写成 `MODIFIED` + `REMOVED-ITEMS` 点名。
 5. **目标集一致**——`[delta]` 任务与实际 `deltas/` 文件一一对应。
+6. **标题层级**——重定位后正文标题不得深于 H6（`delta_heading_too_deep`，0.16.49 起）；不得在 H6 章节下 `ADDED` 子章节。
+7. **非 Markdown 目标**——首行整文件控制行 `## ADDED — <目标>（新文件，整文件）` 或 `## MODIFIED — <目标>（整文件替换）`。`api/` 下只有 YAML 与声明了 `openapi` 的 JSON 按 OpenAPI 校验，其他 JSON 是普通 JSON（只查重复键与语法），整文件替换已有 OpenAPI 文件时必须保留 `openapi` 声明。`database/` 下不含 `CREATE TABLE` 的 SQL 是增量迁移（至少一条 `ALTER TABLE` / `CREATE [UNIQUE] INDEX`，并有迁移与回滚说明），不得整份替换建表文件；SQLite 上不执行，只留一条降级警告（0.16.38 起）。
 
 `openlogos change-lint --slug <slug>` 给出与 merge 准入相同的结论。任何一项不满足，先修 delta。
 
@@ -55,7 +57,10 @@ openlogos merge <slug>
 
 不得手工补写主文档、marker、计数器或 resource index，不得绕过命令单独重试某个文件，也不得删除或改名提案目录中 OpenLogos 拥有的产物来腾位。
 
-如果提案已经合并过、delta 又有变化，同一条命令会做**增量修正**（`result:"amended"`）。若因已合并目标被手工修改而被拒（`MERGE_AMEND_DRIFT`），报告漂移文件与核对指引；修正应另立新提案承载。
+如果提案已经合并过、delta 又有变化，同一条命令会做**增量修正**（`result:"amended"`）。合并之后、归档之前，规格修正**只改 delta**——不得直接修改合并目标（含根目录 `spec/`、`skills/`），guard 会拒绝这类写入。合并目标已经被直接修改时（0.16.43 起）：
+
+- 与新 delta 合并结果逐字相同的改动，由普通命令自动采用；
+- 其他改动会使修正以 `MERGE_AMEND_DRIFT` 拒绝。在用户的合并授权下执行 `openlogos merge <slug> --restore-drift`：先把改动存为 `reviews/drift/` 下的补丁，再按 delta 写回（`drift-restored`），并把补丁报告给评审。`MERGE_AMEND_DRIFT_CHANGED` 表示写回过程中目标又被修改。
 
 ## Step 3：合并后点数、报告与提交
 
@@ -65,12 +70,14 @@ openlogos merge <slug>
 合并后 ID 集合 == 合并前 ID − REMOVED 整节的 ID − REMOVED-ITEMS 点名的 ID + 新增 ID
 ```
 
-- **相符** → 把点数结果写进摘要，然后提交：
+- **相符** → 把点数结果写进摘要，然后按命令给出的**规格提交清单**提交（JSON `commit_paths`；文本输出附有 `git add -f -- <清单>` 一行）：
 
   ```bash
-  git add -A
+  git add -f -- <commit_paths 中的路径>
   git commit -m "docs(<slug>): merge spec deltas"
   ```
+
+  清单覆盖全部写出的目标——包括根目录 `spec/`、`skills/`、被 `.gitignore` 排除的文件，以及索引或决策计数器有变化时的 `logos/logos-project.yaml`。确需一并提交的其他已跟踪文件逐一用 `git add -u -- <path>` 指定。不要使用无路径参数的 `git add -A`、`git add -u` 或 `git add .`，它们会把无关改动带进提交。暂存前中断时，重跑 `openlogos merge <slug>` 返回 `already-merged` 并取回同一份清单；`commit_paths_edited` 中列出的文件先核对再提交。
 
 - **不符** → 报告多了 / 少了哪些 ID 并停止，不提交。
 

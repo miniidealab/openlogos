@@ -56,6 +56,7 @@ In one call the command validates the input, replaces the body of `## [code]` wi
 - `TEST_SLICE_MANIFEST.json` records which test IDs each slice **owns**. `openlogos verify` reads ownership only from this manifest — never from the prose in `[code]` — to run slice checkpoints and the final full verify.
 - After slicing, the `slice-exit` gate approves the plan (`SLICES_APPROVED`); only then does the proposal move to `coding`.
 - If the merged spec changes later (for example after an incremental `openlogos merge` amendment), rerun `openlogos slice plan` with the same or updated `slices.json` to rebuild the manifest.
+- The target must be the **active** proposal: without `--slug` the guard's active change is used; a `--slug` that does not match it (or a missing / unreadable guard) is refused with `SLICE_PLAN_NO_ACTIVE_CHANGE` and both files stay untouched. The module recorded in the manifest and test change set comes from the guard (`core` when missing), so proposals registered under other modules verify correctly.
 
 See [`openlogos slice`](/cli/slice) and [Slice Planner](/specs/slice-planner).
 
@@ -85,6 +86,17 @@ Each task is a Markdown checkbox:
 | All `[code]` items checked (or no `[code]` section) | `ready-to-verify` |
 | `VERIFY_PASS` exists + `[deploy]` has unchecked items | `ready-to-deploy` |
 | All `[deploy]` items checked | `deploy-done` / `ready-to-smoke` |
+| Smoke of the current deployment is waiting for manual acceptance (`gate.result=PENDING`) | `awaiting-manual-acceptance` — a person records results with `openlogos accept`, then smoke is re-run; `--auto` never passes it |
+
+### Gate markers
+
+The plan and slice gates leave JSON markers in the proposal directory. Their **presence** is what the step detection uses; the timestamps record the timeline:
+
+- `PLAN_APPROVED` — `{"schema":"openlogos/plan-approved@1","approved_at":"…"}`, optionally `requested_at` (when the proposal started waiting for plan approval). Every writer (CLI, RunLogos, third-party hosts) must include `approved_at`, and rewrites keep valid existing times.
+- `SLICES_APPROVED` — `{"schema":"openlogos/slices-approved@1","approved_at":"…"}`, written once and never refreshed.
+- `SPEC_MERGED` written by the first merge carries `started_at` and `completed_at`.
+
+Older empty markers stay valid; readers must tolerate missing timestamps.
 
 ### Deployment Decision
 
@@ -94,6 +106,10 @@ The presence of a `[deploy]` section signals that the proposal requires deployme
 - **No `[deploy]` section** → falls back to `proposal.md` deployment impact declaration
 
 If `proposal.md` says "no deployment needed" but `tasks.md` has a `[deploy]` section, `openlogos status --format json` reports a `deployment_decision_conflict`.
+
+- English proposals' **Deployment Impact** (`Deployment required` / `Smoke required` / `Deployment reason`) is read exactly like the Chinese one, both by the flow derivation and by `change-lint` (since 0.16.45). Explicit decisions in existing English proposals therefore take effect — for example a `Smoke required: no` proposal goes straight to `deploy-done` after deployment.
+- When the environment registry sets [`proposal_default_env`](/specs/environments#proposal-default-environment), `openlogos change` pre-fills Deployment Impact as "deployment required" for that environment and scaffolds the `[deploy]` section. Remove both only when the user explicitly says not to deploy this time.
+- Deployment to an environment with gates (`promote_from`, `require_approval`, `require_release_pass`) goes through `openlogos deploy`; `openlogos deploy-done --env` refuses such environments (`DEPLOY_DONE_GATED_ENV`). See [Environments](/specs/environments).
 
 ## Writing Guidelines
 

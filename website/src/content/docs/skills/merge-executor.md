@@ -34,6 +34,8 @@ Nothing is written in this step. Check:
 3. **One writer per section** — a target section is modified by only one `MODIFIED` block, across all delta files.
 4. **ID conservation** — `MODIFIED` carries the full section with unchanged structured IDs; partial removal is `MODIFIED` + `REMOVED-ITEMS` naming the IDs.
 5. **Target set** — the `[delta]` tasks and the actual `deltas/` files correspond one to one.
+6. **Heading depth** — after relocation no body heading may end deeper than H6 (`delta_heading_too_deep`, since 0.16.49); no `ADDED` child under an H6 section.
+7. **Non-Markdown targets** — whole-file control line `## ADDED — <target>（新文件，整文件）` or `## MODIFIED — <target>（整文件替换）`. Under `api/`, only YAML and JSON declaring `openapi` are validated as OpenAPI; other JSON is plain JSON (duplicate keys and syntax only), and a whole-file replacement must keep an existing `openapi` field. Under `database/`, SQL without `CREATE TABLE` is an incremental migration (at least one `ALTER TABLE` / `CREATE [UNIQUE] INDEX` plus migration/rollback notes) and must not replace a table-creation file; on SQLite it is not executed and only a downgrade warning is left (since 0.16.38).
 
 `openlogos change-lint --slug <slug>` gives the same verdict the merge uses for admission. If anything fails, fix the delta first.
 
@@ -55,7 +57,10 @@ When it fails, **stop**. Read the error code and the state statement:
 
 Never hand-write main documents, markers, counters or the resource index, never retry individual files outside the command, and never rename or delete OpenLogos-owned files in the proposal directory to make room.
 
-If the proposal was already merged and its deltas changed, the same command performs an **incremental amendment** (`result:"amended"`). If it is refused because a merged target was edited by hand (`MERGE_AMEND_DRIFT`), report the drifted files and the review instructions; the correction belongs in a new proposal.
+If the proposal was already merged and its deltas changed, the same command performs an **incremental amendment** (`result:"amended"`). After merge and until archive, spec corrections go **only into the deltas** — never edit the merge targets (root `spec/` and `skills/` included) directly; the guard refuses such writes. If a merged target was edited directly anyway (since 0.16.43):
+
+- edits byte-for-byte identical to the new delta's merge result are adopted by the plain command;
+- other edits refuse the amendment with `MERGE_AMEND_DRIFT`. With the user's merge authorization, run `openlogos merge <slug> --restore-drift`: it saves the edits as patches under `reviews/drift/` and rewrites from the delta (`drift-restored`); report the patches for review. `MERGE_AMEND_DRIFT_CHANGED` means the target changed again during the rewrite.
 
 ## Step 3: Post-merge count, report and commit
 
@@ -65,12 +70,14 @@ After a successful merge, before committing, count the structured IDs (test IDs 
 IDs after merge == IDs before − IDs of REMOVED sections − IDs named in REMOVED-ITEMS + IDs added
 ```
 
-- **Matches** → include the count in the summary, then commit:
+- **Matches** → include the count in the summary, then commit using the **spec commit list** the command returned (JSON `commit_paths`; the text output prints the `git add -f -- <list>` line):
 
   ```bash
-  git add -A
+  git add -f -- <paths from commit_paths>
   git commit -m "docs(<slug>): merge spec deltas"
   ```
+
+  The list covers every written target — also root `spec/` and `skills/`, files excluded by `.gitignore`, and `logos/logos-project.yaml` when its index or decision counter changed. Add other tracked files that belong in the commit one by one with `git add -u -- <path>`. Never use a path-less `git add -A`, `git add -u` or `git add .`, which would sweep unrelated changes in. If the run was interrupted before staging, rerunning `openlogos merge <slug>` returns `already-merged` with the same list; check any file listed in `commit_paths_edited` first.
 
 - **Does not match** → report which IDs are extra or missing and stop; do not commit.
 

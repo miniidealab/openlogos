@@ -31,6 +31,8 @@ Run from the project root. No active proposal is required.
 
 `openlogos env show <id>` lists unused approvals under `open_approvals`.
 
+An approval does not replace the other gates: [`deploy`](/cli/deploy) checks promotion and `require_release_pass` before it looks for an approval. An environment covered by an external environment definition (`OPENLOGOS_EXTERNAL_ENVIRONMENTS`) carries no repository gates, so it does not need approval here.
+
 ## Human-only
 
 `openlogos approve` is a **guard-restricted command**. When an AI assistant tries to run it, the host shows its native approval prompt (and blocks it in unattended modes). Run it yourself in a terminal — for example `! openlogos approve --env prod --ref v1.2.0` in Claude Code — or from the RunLogos interface. Unattended `--auto` runs stop at environments that require approval and continue after you approve and re-drive them.
@@ -57,6 +59,7 @@ Running the same command again before the deployment returns the same `approval_
 | `APPROVAL_REF_REQUIRED` | `--ref` missing |
 | `ENV_REF_UNRESOLVED` | The revision does not resolve to a commit |
 | `APPROVAL_WRITE_FAILED` | Appending to the ledger failed (including lock timeout); the ledger is unchanged |
+| `ENV_EXTERNAL_INVALID` | `OPENLOGOS_EXTERNAL_ENVIRONMENTS` is set but the external definition cannot be loaded |
 
 ## Related commands
 

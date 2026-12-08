@@ -56,6 +56,7 @@ openlogos slice plan --file slices.json [--slug <slug>] [--format json]
 - `TEST_SLICE_MANIFEST.json` 记录每个切片**拥有**哪些测试 ID。`openlogos verify` 只从该清单读取归属——绝不从 `[code]` 散文中解析——据此运行切片 checkpoint 与最终全量验收。
 - 切片写出后，由 `slice-exit` 门批准（`SLICES_APPROVED`），提案才进入 `coding`。
 - 若之后已合并规格发生变化（例如 `openlogos merge` 增量修正后），用相同或更新后的 `slices.json` 重跑 `openlogos slice plan` 重建清单。
+- 目标必须是**活跃**提案：不传 `--slug` 时取 guard 的活跃提案；`--slug` 与之不同（或没有 guard、guard 无法解析）时以 `SLICE_PLAN_NO_ACTIVE_CHANGE` 拒绝，两份文件都不改。切片清单与测试变更集中的模块取自 guard（缺失时为 `core`），登记在其他模块的提案也能通过 verify。
 
 详见 [`openlogos slice`](/zh/cli/slice) 与 [切片规划](/zh/specs/slice-planner)。
 
@@ -85,6 +86,17 @@ openlogos slice plan --file slices.json [--slug <slug>] [--format json]
 | 所有 `[code]` 项已勾选（或无 `[code]` 章节） | `ready-to-verify` |
 | `VERIFY_PASS` 存在 + `[deploy]` 有未勾选项 | `ready-to-deploy` |
 | 所有 `[deploy]` 项已勾选 | `deploy-done` / `ready-to-smoke` |
+| 当前部署的 smoke 在等待人工验收（`gate.result=PENDING`） | `awaiting-manual-acceptance`——由人执行 `openlogos accept` 记录结果后重跑 smoke；`--auto` 不放行 |
+
+### 门禁标记
+
+plan 门与切片门在提案目录留下 JSON 标记。步骤判断只看标记**是否存在**，时间字段用于还原阶段时间线：
+
+- `PLAN_APPROVED`——`{"schema":"openlogos/plan-approved@1","approved_at":"…"}`，可选 `requested_at`（进入等待批准方案的时刻）。所有写入方（CLI、RunLogos、第三方宿主）都必须带 `approved_at`，改写时保留合法的已有时间。
+- `SLICES_APPROVED`——`{"schema":"openlogos/slices-approved@1","approved_at":"…"}`，只写一次、不再刷新。
+- 首次合并写入的 `SPEC_MERGED` 带 `started_at` 与 `completed_at`。
+
+旧版写的空标记仍然有效，读取方须容忍时间字段缺失。
 
 ### 部署决策
 
@@ -94,6 +106,10 @@ openlogos slice plan --file slices.json [--slug <slug>] [--format json]
 - **无 `[deploy]` 章节** → 回退到 `proposal.md` 的部署影响声明
 
 如果 `proposal.md` 写「无需部署」但 `tasks.md` 有 `[deploy]` 章节，`openlogos status --format json` 会报告 `deployment_decision_conflict`。
+
+- 英文提案的 **Deployment Impact**（`Deployment required` / `Smoke required` / `Deployment reason`）自 0.16.45 起与中文「部署影响」同样被流程派生与 `change-lint` 读取。已有英文提案中明确填写的决定因此生效——例如 `Smoke required: no` 的提案部署后直接进入 `deploy-done`。
+- 环境登记表配置了 [`proposal_default_env`](/zh/specs/environments#提案默认部署环境) 时，`openlogos change` 把「部署影响」预填为需要部署到该环境，并生成 `[deploy]` 段。只有用户明确说「这次不部署」时才同时删去两者。
+- 部署到配置了门禁（`promote_from`、`require_approval`、`require_release_pass`）的环境须走 `openlogos deploy`；`openlogos deploy-done --env` 对这类环境以 `DEPLOY_DONE_GATED_ENV` 拒绝。见[环境登记表](/zh/specs/environments)。
 
 ## 编写指南
 

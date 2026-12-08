@@ -225,3 +225,25 @@ With a registry, `data` also includes `environment_evidence`: `target`, `deploy_
 ## Module targeting and run history
 
 A module can declare its environments in `deployment_gates.<module>.environments` and override its command, result path and report path in `smoke.modules.<id>`. A module with a dedicated command uses its own prefixed specs and applicable proposal cases; a module without a dedicated command can still run the shared project suite. JSON includes `data.history.run_id` after execution and the recorded environment and deployment can be queried with `openlogos history list --kind smoke`.
+
+## Manual cases and smoke-stage manual acceptance
+
+A smoke spec row whose first cell is `SMOKE-… [manual]` or `[manual/<platform>]` is a **manual** case: a person must take part. Manual cases are not in the automated set and need no runner. A result line for one fails the run with `manual_smoke_result_id`. A project with only manual cases passes the automated stage as empty, instead of reporting `NO_SMOKE_RESULTS` / `NO_SMOKE_CASES`.
+
+To make people actually run them, enable manual acceptance per environment in `logos/environments.yaml`:
+
+```yaml
+manual_acceptance:
+  enabled: true
+  regression: [SMOKE-core-12]   # manual cases to run on every release
+```
+
+After the automated stage passes, smoke computes the pending list for the current deployment. The list holds manual cases (UT / ST / SMOKE) new or changed since the last deployment that passed manual acceptance (all of them the first time), plus `regression`. Then:
+
+| Situation | Result |
+|-----------|--------|
+| Some cases have no result yet | `gate.result=PENDING` (`manual_acceptance_pending`, exit 1); the environment is `awaiting-manual-acceptance` |
+| All recorded and passed | PASS (`manual_passed=true`) |
+| A case failed, the list cannot be determined, or a regression ID is invalid | FAIL |
+
+A person records results with [`openlogos accept`](/cli/accept) (human-only), then re-runs `openlogos smoke --env <id>`. `--auto` stops while results are pending. Recording a result after a pass expires that pass, and archive checks this deployment's own latest conclusion (`smoke_pass_expired`). Environments without manual acceptance only list the unexecuted manual cases in the report and JSON; they are not blocked.

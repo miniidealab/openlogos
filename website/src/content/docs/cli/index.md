@@ -15,7 +15,7 @@ Verify:
 
 ```bash
 openlogos --version
-# 0.16.7
+# 0.16.52
 ```
 
 After upgrading the CLI, run `openlogos sync` in each existing project to refresh its guard, hooks and Skills.
@@ -26,11 +26,15 @@ After upgrading the CLI, run `openlogos sync` in each existing project to refres
 |--------|-------------|
 | `--help`, `-h` | Show the help message |
 | `--version`, `-v` | Show the version number |
-| `--format json` | Structured JSON output (supported by most read and gate commands, e.g. `status`, `next`, `verify`, `merge`, `change-lint`, `impact`, `env`, `deploy`, `approve`) |
+| `--format json` | Structured JSON output (supported by most read and gate commands, e.g. `status`, `next`, `verify`, `smoke`, `merge`, `change-lint`, `impact`, `env`, `deploy`, `approve`, `accept`, `branch`, `history`, `knowledge`, `layered`, `select-tests`) |
+| `--fresh-sandbox` | `verify` / `smoke`: rebuild the persistent sandbox workspace from scratch |
+| `--all` | `verify`: check every module (skip the module-scoped range) |
 
 Apart from `init` (and `detect`, which also works elsewhere), commands must be run from the project root (the directory containing `logos/logos.config.json`).
 
 ## Command reference
+
+`openlogos --help` lists **34** top-level commands: `init`, `adopt`, `sync`, `status`, `next`, `watch`, `verify`, `smoke`, `deploy-done`, `deploy`, `approve`, `accept`, `baseline-seed`, `launch`, `change`, `change-lint`, `merge`, `lint-specs`, `archive`, `detect`, `index`, `module`, `feature`, `feature-backfill`, `flow`, `knowledge`, `select-tests`, `layered`, `history`, `impact`, `ignore`, `exempt`, `env` and `branch`. `slice plan`, run by the slice-planner Skill, is also available though it is not listed in `--help`.
 
 ### Project setup & navigation
 
@@ -47,12 +51,16 @@ Apart from `init` (and `detect`, which also works elsewhere), commands must be r
 | [`index`](/cli/index-command) | Generate an AI-ready prompt to rebuild the `logos-project.yaml` resource index |
 | [`module`](/cli/module) | Manage project modules (list / add / rename / remove / set-product-type) |
 | [`feature list` / `feature-backfill`](/cli/feature) | List feature groups; generate a prompt to backfill them |
+| `baseline-seed begin` / `commit` / `status` | Commit reverse-engineered baseline seed state for a module (used by the brownfield-adopter Skill) |
 
 ### Verification & launch
 
 | Command | Description |
 |---------|-------------|
-| [`verify`](/cli/verify) | Verify test results against test case specs (Gate 3.6) |
+| [`verify`](/cli/verify) | Verify test results against test case specs (Gate 3.6); `--release` for release-level full verification |
+| [`layered`](/cli/layered) | Layered verification: `status` (read-only self-check), `enable [--lite]` / `disable` (need host approval) |
+| [`select-tests`](/cli/select-tests) | Print the test files that contain the cases verify asked for (read-only, for test entries) |
+| [`history`](/cli/history) | Query verify / smoke run history (read-only) |
 | [`deploy-done`](/cli/deploy-done) | Record controlled deployment completion (Gate 3.7) |
 | [`smoke`](/cli/smoke) | Verify post-deployment health against smoke specs (Gate 3.8) |
 | [`launch`](/cli/launch) | Activate change management after verification passes |
@@ -66,16 +74,18 @@ These commands are opt-in: they only apply once the project has a `logos/environ
 | [`env list` / `env show` / `env check`](/cli/env) | List and inspect registered environments; validate the registry (read-only) |
 | [`deploy`](/cli/deploy) | Run the deployment configured for an environment (script / ci / agent), roll back, dry-run |
 | [`approve`](/cli/approve) | Approve one commit for an environment that requires approval (human-only) |
+| [`accept`](/cli/accept) | Record smoke-stage manual acceptance results for the current deployment (human-only) |
 
 ### Change management (Delta workflow)
 
 | Command | Description |
 |---------|-------------|
 | [`change`](/cli/change) | Create a change proposal and set the active-change guard |
-| [`change-lint`](/cli/change-lint) | Read-only delivery check of proposal, tasks and deltas (L0–L9) |
+| [`change-lint`](/cli/change-lint) | Read-only delivery check of proposal, tasks and deltas (L0–L12) |
 | [`merge`](/cli/merge) | Merge spec deltas into the main documents in one atomic call; amend an already-merged proposal |
 | [`slice plan`](/cli/slice) | Write `[code]` slices and `TEST_SLICE_MANIFEST.json` from `slices.json` |
 | [`archive`](/cli/archive) | Archive a completed change proposal and release the guard |
+| [`branch`](/cli/branch) | `status` / `sync` with the base branch; `integrate` an archived proposal branch into a release branch |
 
 ### Spec checks, CI & protection scope
 
@@ -84,6 +94,7 @@ These commands are opt-in: they only apply once the project has a `logos/environ
 | [`lint-specs`](/cli/lint-specs) | Read-only structural check of test specs (duplicate IDs / table columns / ID format) |
 | [`impact`](/cli/impact) | Classify a git change range as lifecycle-only bookkeeping (for CI) |
 | [`ignore` / `exempt`](/cli/ignore-exempt) | Manage paths kept out of version control, and committed paths that do not need a proposal (`add` / `remove` need host approval) |
+| [`knowledge`](/cli/knowledge) | Record, query and check enterprise knowledge without a proposal |
 
 ## Project lifecycle
 

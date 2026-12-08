@@ -11,6 +11,7 @@ Merge every spec delta of a change proposal into `logos/resources/` (and, for Op
 
 ```bash
 openlogos merge <slug> [--format json]
+openlogos merge <slug> --restore-drift [--format json]
 ```
 
 Must be run from the project root.
@@ -21,6 +22,7 @@ Must be run from the project root.
 |-------------------|----------|-------------|
 | `slug` | **Yes** | The change proposal slug (a directory under `logos/changes/`). Must match the `activeChange` in `logos/.openlogos-guard` when a guard exists. |
 | `--format json` | No | Print a JSON envelope on stdout (progress lines go to stderr). On failure the last stderr line is an error envelope with a stable error code. |
+| `--restore-drift` | No | After merge, save direct edits of merged targets as patches and rewrite the targets from the deltas (see [After merge, change only the deltas](#after-merge-change-only-the-deltas)). |
 
 ## What it does
 
@@ -33,6 +35,12 @@ One invocation runs these steps in order:
 5. **Compose by section anchor** — each `ADDED` / `MODIFIED` / `REMOVED` (and `REMOVED-ITEMS`) block is applied to the section its heading anchors. An anchor that resolves to zero or several sections fails closed; use a heading path (`Parent > Child`) or an ordinal suffix (`Title [2]`) to disambiguate.
 6. **Atomic write** — all composed targets are written in one batch (temp file + fsync + rename).
 7. **`SPEC_MERGED` last** — the marker is written as the final step and records a structured `test_change_set` (changed / removed test IDs, derived from the semantic diff of the test specs) and the merge baseline used for later amendments.
+
+The same call also advances `decision_counter.next_id` in `logos/logos-project.yaml` to the highest decision number + 1 (never down).
+
+### Spec commit list (`commit_paths`)
+
+The result includes the list of spec files to commit: JSON `commit_paths`, and in text mode a line `git add -f -- <list>`. Commit exactly that list with `git add -f -- <list>` — it also covers newly written specs excluded by `.gitignore` — and do not use a bare `git add -u` / `git add .`. Rerunning `openlogos merge` after an interruption returns `already-merged` with the same list. Files edited after the merge are listed in `commit_paths_edited` for review.
 
 ### Delta-to-target mapping
 
@@ -100,10 +108,21 @@ An amendment is **refused** (nothing is written) when:
 
 | Error code | Cause | What to do |
 |------------|-------|------------|
-| `MERGE_AMEND_DRIFT` | A merged target was edited by hand after the last merge | Review the named files with `git diff`, decide which edits to keep, and carry the correction in a new proposal. Do not overwrite uncommitted edits with checkout-style commands. |
+| `MERGE_AMEND_DRIFT` | A merged target was edited by hand after the last merge, and the edit differs from what the new deltas produce | Move the edits you want to keep into the deltas, then run `openlogos merge <slug> --restore-drift`. Do not overwrite uncommitted edits with checkout-style commands. |
 | `MERGE_AMEND_BASELINE_MISSING` / `MERGE_AMEND_BASELINE_UNREADABLE` | `SPEC_MERGED` has no usable merge baseline (e.g. merged by an older version) | Leave the proposal as is and open a new proposal for the correction. |
 | `MERGE_AMEND_CREATE_WITHDRAW` | The deltas no longer cover a file that the first merge created | Restore that delta, or remove the file in a new proposal. |
 | `MERGE_AMEND_PROTOTYPE_UNSUPPORTED` | GUI prototype assets changed since the merge | Prototype changes go through a new proposal. |
+
+## After merge, change only the deltas
+
+Once a proposal has `SPEC_MERGED`, its merge targets (including root `spec/` and `skills/` files, not only `logos/resources/`) must be changed **only through the proposal's `deltas/`**, then written by rerunning `openlogos merge <slug>`. Claude Code, ZCode, Qoder and WorkBuddy guards refuse direct writes to merged targets until archive and name the delta file to edit; Bash writes and Cursor edits are reported afterwards.
+
+If a main document was already edited directly:
+
+- When the edit is byte-for-byte what the new deltas produce, a normal `openlogos merge <slug>` adopts it.
+- Otherwise run `openlogos merge <slug> --restore-drift`: the direct edits are saved as patches under the proposal's `reviews/drift/`, and the targets are rewritten from the deltas (`result:"drift-restored"`). If a target is saved again during the rewrite, it fails with `MERGE_AMEND_DRIFT_CHANGED`.
+
+`openlogos status --format json` reports this in `spec_amend` (`drift_adoptable` / `drift_blocked`).
 
 ## When a merge fails
 

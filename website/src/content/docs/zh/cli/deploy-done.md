@@ -48,7 +48,7 @@ openlogos deploy-done [--env <name>] [--ref <git revision>] [--format json]
 
 - 向本机部署账本 `logos/.openlogos-runtime/deployments.jsonl` 追加一条 deploy 记录（与 `smoke --env`、`deploy`、`env` 共用同一账本）。先写账本、最后写 `DEPLOY_DONE`，因此 marker 在场即意味着账本记录已写入；任一步失败时恢复任务勾选、marker 与本次账本行，并以 `DEPLOY_DONE_WRITE_FAILED` 结束。
 - `--format json` 新增 `deployment` 对象（`deploy_id`、`environment`、`ref`、`ref_source`、`observed_head`、`ledger_written`）。
-- 配置了晋级或审批门禁（`promote_from`，或 `require_approval: true`）的环境不能手工落标：`deploy-done --env` 以 `DEPLOY_DONE_GATED_ENV` 拒绝。这类环境请用 [`openlogos deploy`](/zh/cli/deploy) 部署，它会先检查门禁。
+- 配置了晋级、审批或发布级验收门禁（`promote_from`、`require_approval: true` 或 `require_release_pass: true`）的环境不能手工落标：`deploy-done --env` 以 `DEPLOY_DONE_GATED_ENV` 拒绝。这类环境请用 [`openlogos deploy`](/zh/cli/deploy) 部署，它会先检查门禁。写有 `require_release_pass` 的环境只能靠该提交上真实通过的 `openlogos verify --release` 满足，不能改用 `deploy-done`。
 
 没有登记表时，`deploy-done` 的行为与以前完全一致：`--env` 只作为普通标签保存，不写账本。
 
@@ -88,7 +88,7 @@ OpenLogos deploy-done
 | `ENV_REGISTRY_INVALID` | `logos/environments.yaml` 存在但不合法 | 修正登记表；`openlogos env check` 会逐条列出问题 |
 | `ENV_REQUIRED` / `ENV_UNKNOWN` | 有登记表但未传 `--env`，或传入值匹配不到任何 id / 别名 | 传入已登记的 id 或别名 |
 | `ENV_REF_UNRESOLVED` | `--ref` 无法解析为 commit | 传入存在的 tag、分支或 commit |
-| `DEPLOY_DONE_GATED_ENV` | 目标环境配置了 `promote_from` 或 `require_approval: true` | 改用 `openlogos deploy --env <id>` |
+| `DEPLOY_DONE_GATED_ENV` | 目标环境配置了 `promote_from`、`require_approval: true` 或 `require_release_pass: true` | 改用 `openlogos deploy --env <id>` |
 | `DEPLOY_DONE_WRITE_FAILED` | 检查通过后某个写入步骤失败 | 按消息确认已恢复的内容后重跑 |
 
 任一检查失败时，不勾选任务、不写标记、不写账本。

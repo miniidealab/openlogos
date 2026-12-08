@@ -71,6 +71,8 @@ The template contains these sections (English headings for `locale: en`, Chinese
 | `Deployment Impact` | Whether deployment is needed and why, environments, data migration, rollback plan, smoke |
 | `UI/UX Change Declaration` | YAML block (`ui_impact`, `design_system_mode`, `pages`); meaningful for GUI projects |
 | `Decision Clarification` | `openlogos/clarification@1` YAML block (see below) |
+| `Acceptance Criteria` | Automated verification requirements (`env:<VAR>`, `command:<name>`, `check:<name>` entries expected in `verify.requirements`), platform-limited cases, and acceptance that needs a person |
+| `Affected Scenarios` | `openlogos/affected-scenarios@1` YAML block: `assessment` (`pending` / `assessed` / `unknown`), `shared_change`, `scenarios` (`{ id, reason }`) — used by [layered verification](/cli/layered) |
 | `Summary` | What will change, in 1–3 paragraphs |
 
 ### Decision clarification (`clarification@1`)
@@ -111,6 +113,10 @@ For a launched module the template is:
 ```
 
 The `[code]` heading stays **empty** during planning — real `[code]` slices are written after merge by [`slice-planner`](/skills/slice-planner) through [`openlogos slice plan`](/cli/slice). A `[deploy]` section is added when the proposal needs deployment. See [tasks.md Format](/specs/tasks-spec).
+
+### Proposal default deployment environment
+
+When `logos/environments.yaml` sets `proposal_default_env`, a new proposal needs deployment to that environment by default — documentation-only and spec-only proposals included. `openlogos change` pre-fills *Deployment Impact* (deployment required: yes, the environment, a reason placeholder). It also adds a `[deploy]` section with a task to deploy there per the merged deployment plan. Only your explicit words ("no deployment this time", or another environment) override the default; the AI deciding deployment is unnecessary does not. Without an applicable default, the templates are unchanged. Remove `proposal_default_env` to go back to deciding per proposal.
 
 ## Delivery gate: change-lint
 

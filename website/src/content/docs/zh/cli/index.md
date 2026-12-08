@@ -15,7 +15,7 @@ npm install -g @miniidealab/openlogos@latest
 
 ```bash
 openlogos --version
-# 0.16.7
+# 0.16.52
 ```
 
 升级 CLI 后，请在每个已有项目中运行 `openlogos sync`，刷新 guard、hooks 与 Skills。
@@ -26,11 +26,15 @@ openlogos --version
 |--------|-------------|
 | `--help`, `-h` | 显示帮助信息 |
 | `--version`, `-v` | 显示版本号 |
-| `--format json` | 结构化 JSON 输出（多数读取类与门禁类命令支持，如 `status`、`next`、`verify`、`merge`、`change-lint`、`impact`、`env`、`deploy`、`approve`） |
+| `--format json` | 结构化 JSON 输出（多数读取类与门禁类命令支持，如 `status`、`next`、`verify`、`smoke`、`merge`、`change-lint`、`impact`、`env`、`deploy`、`approve`、`accept`、`branch`、`history`、`knowledge`、`layered`、`select-tests`） |
+| `--fresh-sandbox` | `verify` / `smoke`：从头重建持久沙箱工作区 |
+| `--all` | `verify`：检查全部模块（跳过按模块限定的范围） |
 
 除 `init`（以及在任意目录都可运行的 `detect`）外，命令都必须在项目根目录（`logos/logos.config.json` 所在目录）下运行。
 
 ## 命令参考
+
+`openlogos --help` 列出 **34** 个顶层命令：`init`、`adopt`、`sync`、`status`、`next`、`watch`、`verify`、`smoke`、`deploy-done`、`deploy`、`approve`、`accept`、`baseline-seed`、`launch`、`change`、`change-lint`、`merge`、`lint-specs`、`archive`、`detect`、`index`、`module`、`feature`、`feature-backfill`、`flow`、`knowledge`、`select-tests`、`layered`、`history`、`impact`、`ignore`、`exempt`、`env`、`branch`。另有由 slice-planner Skill 调用的 `slice plan`，可以使用，但未列在 `--help` 中。
 
 ### 项目搭建与导航
 
@@ -47,12 +51,16 @@ openlogos --version
 | [`index`](/zh/cli/index-command) | 生成用于重建 `logos-project.yaml` 资源索引的 AI 提示词 |
 | [`module`](/zh/cli/module) | 管理项目模块（list / add / rename / remove / set-product-type） |
 | [`feature list` / `feature-backfill`](/zh/cli/feature) | 列出功能分组；生成回填功能分组的提示词 |
+| `baseline-seed begin` / `commit` / `status` | 为模块提交逆向生成的基线种子状态（供 brownfield-adopter Skill 使用） |
 
 ### 验证与发布
 
 | 命令 | 说明 |
 |---------|-------------|
-| [`verify`](/zh/cli/verify) | 针对测试用例规格验证测试结果（Gate 3.6） |
+| [`verify`](/zh/cli/verify) | 针对测试用例规格验证测试结果（Gate 3.6）；`--release` 为发布级全量验收 |
+| [`layered`](/zh/cli/layered) | 分层验收：`status`（只读自检）、`enable [--lite]` / `disable`（需宿主审批） |
+| [`select-tests`](/zh/cli/select-tests) | 输出包含 verify 所要用例的测试文件（只读，供测试入口使用） |
+| [`history`](/zh/cli/history) | 查询 verify / smoke 运行历史（只读） |
 | [`deploy-done`](/zh/cli/deploy-done) | 受控记录部署完成（Gate 3.7） |
 | [`smoke`](/zh/cli/smoke) | 针对 smoke 规格验证部署后健康状况（Gate 3.8） |
 | [`launch`](/zh/cli/launch) | 在验证通过后激活变更管理 |
@@ -66,16 +74,18 @@ openlogos --version
 | [`env list` / `env show` / `env check`](/zh/cli/env) | 列出、查看已登记的环境，校验登记表（只读） |
 | [`deploy`](/zh/cli/deploy) | 按环境配置执行部署（script / ci / agent），支持回滚与 dry-run |
 | [`approve`](/zh/cli/approve) | 为要求审批的环境批准某个 commit（只能由人执行） |
+| [`accept`](/zh/cli/accept) | 为当前部署记录冒烟阶段人工验收结果（只能由人执行） |
 
 ### 变更管理（Delta 工作流）
 
 | 命令 | 说明 |
 |---------|-------------|
 | [`change`](/zh/cli/change) | 创建变更提案并设置活跃提案 guard |
-| [`change-lint`](/zh/cli/change-lint) | 只读检查提案、tasks 与 delta 是否交付合格（L0～L9） |
+| [`change-lint`](/zh/cli/change-lint) | 只读检查提案、tasks 与 delta 是否交付合格（L0～L12） |
 | [`merge`](/zh/cli/merge) | 一次原子调用把规格 delta 合并进主文档；已合并提案可增量修正 |
 | [`slice plan`](/zh/cli/slice) | 依据 `slices.json` 写入 `[code]` 切片与 `TEST_SLICE_MANIFEST.json` |
 | [`archive`](/zh/cli/archive) | 归档已完成的变更提案并释放 guard |
+| [`branch`](/zh/cli/branch) | 与主分支 `status` / `sync`；在版本分支上 `integrate` 已归档的提案分支 |
 
 ### 规格检查、CI 与保护范围
 
@@ -84,6 +94,7 @@ openlogos --version
 | [`lint-specs`](/zh/cli/lint-specs) | 只读检查测试规格结构（重复 ID / 表格列数 / ID 格式） |
 | [`impact`](/zh/cli/impact) | 判断 git 变更区间是否只是生命周期记账（供 CI 使用） |
 | [`ignore` / `exempt`](/zh/cli/ignore-exempt) | 管理不入版本控制的路径，以及无需立案的已入库路径（`add` / `remove` 须经宿主审批） |
+| [`knowledge`](/zh/cli/knowledge) | 无需立案地录入、查询与校验企业知识 |
 
 ## 项目生命周期
 

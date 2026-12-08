@@ -31,6 +31,8 @@ openlogos approve --env <id|alias> --ref <revision> [--note <文字>] [--format 
 
 `openlogos env show <id>` 在 `open_approvals` 下列出未使用的审批。
 
+审批不替代其他门禁：[`deploy`](/zh/cli/deploy) 先检查晋级与 `require_release_pass`，再查找审批。由外部环境定义（`OPENLOGOS_EXTERNAL_ENVIRONMENTS`）覆盖的环境不带仓库门禁，无需在此审批。
+
 ## 只能由人执行
 
 `openlogos approve` 是 **guard 受限命令**。AI 助手试图执行时，宿主会弹出原生审批（无人值守模式下直接阻断）。请自己在终端执行——例如在 Claude Code 中输入 `! openlogos approve --env prod --ref v1.2.0`——或在 RunLogos 界面中执行。无人值守的 `--auto` 运行会停在要求审批的环境前，你完成审批并重新驱动后即可继续。
@@ -57,6 +59,7 @@ openlogos approve --env prod --ref v1.2.0 --note "发布检查单已签字"
 | `APPROVAL_REF_REQUIRED` | 未传 `--ref` |
 | `ENV_REF_UNRESOLVED` | 版本无法解析为 commit |
 | `APPROVAL_WRITE_FAILED` | 追加账本失败（含账本锁等待超时），账本保持不变 |
+| `ENV_EXTERNAL_INVALID` | 设置了 `OPENLOGOS_EXTERNAL_ENVIRONMENTS`，但外部定义无法加载 |
 
 ## 相关命令
 

@@ -7,9 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.52] - 2026-12-08
+
+自 0.16.22 以来的首个公开版本，合并 0.16.23～0.16.51 的全部能力，同步发布 npm、GitHub Release 与官网文档。
+
+### Added
+
+- **发布级验收与部署门禁**：`openlogos verify --release` 对当前提交做全量验收，要求工作区干净，并对跳过做严格判定；`openlogos verify --release --check [--commit <sha>]` 只读查询目标提交在本机平台上有没有有效的发布级结论。登记表门禁字段 `require_release_pass: true` 的环境，部署前要求请求提交有发布级 PASS，否则以 `DEPLOY_RELEASE_UNVERIFIED` 零执行停下；`deploy-done` 对这类环境拒绝。
+- **分层验收**：`openlogos layered status` 只读自检（含集合预览 `plan`），`openlogos layered enable [--lite]` / `openlogos layered disable` 切换开关（AI 执行时需宿主审批）。开启后，提案级 verify 只执行本提案用例、受影响场景用例与「主链路用例」：简易档只跑本提案与主链路，完整档另跑有 delta 的受影响场景。提案脚手架新增「受影响场景」段；`release_debt` 提醒还有多少提案没有被发布级验收覆盖。
+- **按清单选测试文件**：`openlogos select-tests --include <glob>` 读取 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS`，只读给出要执行的测试文件；测试入口模板覆盖 vitest、pytest、jest 与 JUnit（Maven / Gradle）。
+- **冒烟阶段人工验收**：smoke 规格可写 `[manual]` 人工用例；登记表 `manual_acceptance` 按环境开启后，自动阶段通过时给出待验收清单，人工结果只能由人用 `openlogos accept` 记录，AI 不得执行。
+- **verify 环境要求与失败复跑**：`verify.requirements` 声明验收需要的环境变量、命令与检查，缺项时在执行测试之前判 FAIL；提案新增「验收标准」段并与配置对账。失败用例在同一执行环境内复跑一次，复跑通过的记为偶发（`verify.rerun_failed`）。UT/ST 结果可带 `reason_code`，平台跳过单独列出。
+- **合并之后只改 delta**：`openlogos merge <slug> --restore-drift` 把直接改动存为补丁后按 delta 写回；guard 在合并后、归档前拒绝直接写合并目标。`openlogos merge` 给出规格提交清单 `commit_paths`，被忽略的新规格也能完整入库。
+- **外部环境定义**：环境变量 `OPENLOGOS_EXTERNAL_ENVIRONMENTS` 指向执行机提供的环境定义，与仓库登记表按环境 id 合并；只能由派发部署任务的执行机提供，AI 在任何模式下都不得设置。
+- **`openlogos branch integrate <ref>`**：在版本分支上把已归档的提案分支合入当前分支；带未归档提案、名单不符或有未经验收的改动时，以 `BRANCH_SOURCE_NOT_INTEGRABLE` 零改动拒绝，支持 `--expect-proposal` 与 `--abort-on-conflict`。
+- 配置了提案默认环境 `proposal_default_env` 的项目，新提案默认需要部署到该环境。
+- 官网中英文文档补齐上述命令、配置与规范，新增 `accept`、`layered`、`select-tests` 命令页。
+
+### Changed
+
+- 环境预检与用例分层错误不再计入修复迭代，补好环境后不会直接撞上迭代上限。
+- `openlogos verify` 自己启动的 git 调用不再访问远端；`logos.config.json` 与 `logos-project.yaml` 只有影响验收的字段变化才扩大验收范围。
+- `openlogos slice plan` 按提案所属模块写入，指向非活跃提案时拒绝。
+- `SPEC_MERGED`、`PLAN_APPROVED` 记录开始与批准时间；`openlogos merge` 自动对齐 `decision_counter.next_id`。
+- change-writer 写明 delta 正文标题的重定位规则与新建整篇文档的两种写法；英文提案的「Deployment Impact」与中文同样生效。
+- 本仓发布入口 `scripts/release-gate.mjs tag` 也受理发布提案内经提案通道产生的 prod 未决记录。
+
+### Fixed
+
+- 项目内有指向大型构建产物的目录链接时，搜索 smoke runner 不再崩溃；提案新增了 smoke 用例却找不到 runner 时，预检报 `smoke_runner_missing`。
+- guard：登记表的只读 shell 命令不再被误拒；运行时目录 `logos/.runtime/` 的写入不再被报为越界；Cursor 不再把 heredoc 正文里的比较符当作重定向。
+- `change-lint` / `merge` 不再拒绝 api 目录下的普通 JSON、只改已有表的 SQL 增量迁移与其他模块前缀的原型；delta 标题越过 H6 时报 `delta_heading_too_deep`，不再异常退出。
+- `openlogos sync` 不再在 RunLogos 改写过的 `.claude/settings.json` 中重复追加 SessionStart hook。
+
+### 从 0.16.22 升级
+
+- 升级全局包后，在各项目根目录执行 `openlogos sync`，刷新生成指令（AGENTS.md / CLAUDE.md 的硬红线新增发布级验收、人工验收与外部环境定义）、guard、hook、规范副本与 Skill。
+- 分层验收、人工验收与发布级门禁都默认关闭：
+  - 分层验收：先让测试入口按清单选文件，再执行 `openlogos layered enable`（或 `--lite`）；开启后在途提案须写好「受影响场景」段。
+  - 人工验收：在登记表环境上写 `manual_acceptance`。
+  - 发布级门禁：在登记表环境上写 `require_release_pass: true`，并确认实际执行部署的 CLI 不低于本版本。
+- 需要验收环境的项目在 `verify.requirements` 中声明；新提案的「验收标准」段会与它对账。
+- 配置了 `proposal_default_env` 的项目，新提案默认部署到该环境；不希望如此时删除该字段。
+- 账本新增 `kind=manual` 记录与 smoke `result=pending`，0.16.22 读取这些行时会跳过；升级后不要再用旧版 CLI 读取同一份账本。
+
 ## [0.16.51] - 2026-12-06
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -27,7 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.50] - 2026-12-05
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -48,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.49] - 2026-12-05
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 
@@ -65,7 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.48] - 2026-12-05
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 
@@ -88,7 +132,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.47] - 2026-12-04
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 
@@ -113,7 +157,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.46] - 2026-12-04
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 
@@ -130,7 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.45] - 2026-12-04
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Changed
 
@@ -152,7 +196,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.44] - 2026-12-04
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -172,7 +216,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.43] - 2026-12-04
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -191,7 +235,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.42] - 2026-12-04
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 
@@ -205,7 +249,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.41] - 2026-12-04
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -220,7 +264,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.40] - 2026-12-03
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Changed
 
@@ -240,7 +284,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.39] - 2026-12-03
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Changed
 
@@ -260,7 +304,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.38] - 2026-12-03
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 
@@ -288,7 +332,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.37] - 2026-12-03
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -313,7 +357,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.36] - 2026-11-30
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 
@@ -330,7 +374,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.35] - 2026-11-29
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -344,7 +388,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.34] - 2026-11-29
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 
@@ -358,7 +402,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.33] - 2026-11-29
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Changed
 
@@ -382,7 +426,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.32] - 2026-11-28
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -401,7 +445,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.31] - 2026-11-28
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -416,7 +460,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.30] - 2026-11-28
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Changed
 
@@ -430,7 +474,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.29] - 2026-11-28
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Changed
 
@@ -439,7 +483,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.28] - 2026-11-28
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Changed
 
@@ -458,7 +502,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.27] - 2026-11-27
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -483,7 +527,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.26] - 2026-11-27
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -500,7 +544,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.25] - 2026-11-27
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -523,7 +567,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.24] - 2026-11-27
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Added
 
@@ -540,7 +584,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.23] - 2026-11-26
 
-本机全局发布（未发布到 npm）。
+本机全局发布（未发布到 npm），内容并入 0.16.52。
 
 ### Fixed
 

@@ -236,3 +236,7 @@ openlogos status --module admin
 ## 模块阶段证据
 
 多模块项目的 initial 模块以带模块前缀的验收、部署和冒烟报告判定进度。SessionStart 横幅优先使用 `status --format json` 的逐模块 API 进度。API 文件按领域组织，横幅无需逐场景匹配文件。
+
+## 全量回归提醒（`release_debt`）
+
+开启[分层验收](/zh/cli/layered)后，提案级 PASS 不再意味着跑过全量。此时 `status` 增加一行提醒：当前代码线上有几个提案尚未被本平台的发布级 PASS 覆盖（列出名称与依据的发布级提交，没有时注明），并提示执行 `openlogos verify --release`。`--format json` 新增 `release_debt`（`platform`、`head`、`release_commit`、`release_run_id`、`count`、`slugs`、`unconfirmed`、`unattributed`）与 `release_debt_reason`（无法计算时为 `not_git_repository` / `ancestry_unavailable`）。它只是提醒，不改变任何门禁与退出码。分层未开启时两个字段都不出现。

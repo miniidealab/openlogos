@@ -71,6 +71,8 @@ guard 文件内容损坏同样会被拒绝，需先修复或删除；`logos/chan
 | `部署影响` | 是否需要部署及原因、影响环境、数据迁移、回滚预案、smoke |
 | `UI/UX 变更声明` | YAML 块（`ui_impact`、`design_system_mode`、`pages`），GUI 项目才有意义 |
 | `决策澄清` | `openlogos/clarification@1` YAML 块（见下文） |
+| `验收标准` | 自动验收环境要求（`env:<变量>`、`command:<名>`、`check:<名>` 条目，即预期写入 `verify.requirements` 的配置）、平台限定用例、需要人参与的验收 |
+| `受影响场景` | `openlogos/affected-scenarios@1` YAML 块：`assessment`（`pending` / `assessed` / `unknown`）、`shared_change`、`scenarios`（`{ id, reason }`），供[分层验收](/zh/cli/layered)使用 |
 | `变更概述` | 用 1～3 段话概述改什么 |
 
 ### 决策澄清（`clarification@1`）
@@ -111,6 +113,10 @@ launched 模块的模板为：
 ```
 
 计划阶段 `[code]` 标题保持**为空**——真实的 `[code]` 切片在 merge 之后由 [`slice-planner`](/zh/skills/slice-planner) 通过 [`openlogos slice plan`](/zh/cli/slice) 写入。需要部署的提案再加 `[deploy]` 分节。详见 [tasks.md 格式](/zh/specs/tasks-spec)。
+
+### 提案默认部署环境
+
+`logos/environments.yaml` 写了 `proposal_default_env` 时，新提案默认需要部署到该环境，纯文档、纯规格类提案也一样。`openlogos change` 据此预填「部署影响」（是否需要部署：是、影响环境、部署原因占位），并加上 `[deploy]` 段与一条「按已合并部署方案部署到该环境」的任务。只有你明确说「这次不部署」或指定其他环境时才按你的原话；AI 自己认为不必部署不构成覆盖。没有适用的默认环境时模板不变。删除 `proposal_default_env` 即恢复逐案判断。
 
 ## 交付门：change-lint
 

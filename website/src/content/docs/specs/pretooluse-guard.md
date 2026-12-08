@@ -64,6 +64,8 @@ node "$CLAUDE_PROJECT_DIR/.claude/openlogos/bin/guard-post-check.cjs" restore <r
 
 **Standalone `git` / `openlogos` calls are exempt.** A command whose every segment (split on `&&`, `||`, `;`) is a `git`, `openlogos`, or `cd` call is not reported — this covers `git checkout`, `git pull`, `git reset --hard`, `openlogos sync`, and so on. Mixing them with other commands (for example `openlogos sync && node script.js`) removes the exemption; the feedback then suggests splitting the call.
 
+**OpenLogos runtime state is not reported.** Writes under `logos/.runtime/` (for example the archive-watch protocol directory on Windows) are neither reported as overreach nor given a `restore` suggestion, so a background watcher no longer triggers errors during read-only commands. `.gitignore` files and git metadata inside it are still checked.
+
 ## Non-git projects and fallback
 
 If the git criterion is not in effect — the project is not a git repository, `git` or `node` is missing, the post-check engine is missing, or the snapshot cannot be taken — the guard falls back to fail-closed rules: a safe-command whitelist, write-pattern detection, path extraction, and blocking whenever a write target cannot be resolved. There is no post-execution check in this mode.
@@ -78,6 +80,45 @@ Compound commands are judged **segment by segment**: every segment must pass. `l
 - **Cursor** — `beforeShellExecution` returns `ask`; if the host cannot guarantee an approval prompt, the call is denied.
 - **ZCode / Qoder / WorkBuddy** — no native approval is wired. On a launched project these shell commands are blocked like any other non-read-only command; run them yourself in a terminal.
 - Agreement typed in the chat never counts as approval, and `openlogos next --auto` does not cover protection-scope changes.
+
+## Other human-only commands
+
+The same restricted-command rules (standalone call only, host approval, checked before the safe-command whitelist and the standalone `openlogos` exemption, in every lifecycle and proposal state, never covered by `--auto`) apply to:
+
+| Command | Why it is restricted |
+|---|---|
+| `openlogos approve …` (any form, including `--help`) | Writes a deployment approval |
+| `openlogos deploy … --force-promote "<reason>"` | Bypasses the promotion check (`openlogos deploy` without it is not restricted) |
+| `openlogos accept …` (any form, including `--help`) | Records smoke-stage manual acceptance results — only a person may record them |
+| `openlogos layered enable` / `openlogos layered disable` (any form, including `--lite`) | Writes `verify.layered.enabled` in `logos/logos.config.json` and changes which cases proposal-level verify runs |
+
+- On **Claude Code** and **Cursor** these go through the host's native approval; the prompt states the effect (for `layered enable --lite`, the tier and what it skips). Modes where the host would not prompt block the call: ask the user to run it in the terminal with `! <command>`, or to record manual results in RunLogos.
+- **ZCode / Qoder / WorkBuddy** cannot guarantee an approval prompt, so `openlogos accept` and `openlogos layered enable` / `disable` are refused outright (before any early allow, in every lifecycle) — run them in a terminal. `openlogos layered status` is read-only and not restricted.
+- **Codex / OpenCode** have no write interception; the generated instructions tell the AI not to run these commands.
+- `openlogos layered enable` / `disable` refuse with `LAYERED_SYNC_REQUIRED` until the project has been synced with the current CLI, so an outdated project guard cannot silently let them through.
+
+## Gated environment registry
+
+`logos/environments.yaml` is normally exempt (operational configuration, no proposal needed). Once its content mentions `promote_from`, `require_approval`, `require_release_pass` or `manual_acceptance` — or contains any backslash — it becomes a **gate policy source** (see [Environments](/specs/environments#guard-rules)):
+
+- the exemption and `guard.exempt` no longer apply, and an active proposal is not a reason to allow writes;
+- **Edit / Write** on Claude Code go through native approval in `default` / `acceptEdits` mode and are blocked otherwise;
+- **shell commands** that can be determined to write, move or delete the registry (redirects including `>|`, `&>` and PowerShell `*>`, `tee`, `sed -i`, `rm` / `mv` / `cp` targets, quoted or absolute paths) are blocked;
+- **read-only access is allowed.** The guard recognizes quotes and complete redirect operators first, then splits the command into segments and tells command names, ordinary arguments and redirect targets apart. Only a write-type command name in a segment that mentions the registry, or a redirect whose target is the registry, counts as a write. So `grep` with `2>/dev/null`, `2>&1`, copying the registry's content into another file, or a search pattern containing `cp` or `>` are allowed. When the command cannot be judged reliably (the registry is mentioned in a heredoc body or command substitution, write targets contain variables or globs, the command runs a shell, interpreter, `xargs`, `find` and the like, or uses grouping), the whole command is refused conservatively.
+
+Claude Code (Bash and PowerShell) and Cursor (darwin and win32) use the same criteria. A registry without any gate field keeps the exemption — the edit that adds the first gate is still allowed.
+
+## Merged spec targets (after merge, before archive)
+
+After `openlogos merge` has written `SPEC_MERGED` for the active proposal, the files it merged (`merge_baseline.targets[]`) may only change through another incremental merge — fix the proposal's delta and run `openlogos merge <slug>` again.
+
+| Host | Behavior |
+|---|---|
+| Claude Code, ZCode, Qoder, WorkBuddy | Edit / Write to a merged target is refused; the reason names the matching delta file, e.g. `logos/changes/<slug>/deltas/test/core-S01-test-cases.md` |
+| Claude Code (Bash / PowerShell) | Reported after execution when a merged target's content drifted |
+| Cursor | Reported after the edit or shell command |
+
+Writes under the proposal's own `deltas/` and to non-target files are unaffected; `openlogos merge` / `archive` themselves are not tool calls. If a target was already edited directly, `openlogos merge <slug>` adopts the edit when it matches the new delta's merge result exactly; otherwise `openlogos merge <slug> --restore-drift` saves a patch under `reviews/drift/` and rewrites the target from the delta. See [Change Management](/specs/change-management).
 
 ## Paths that can never be exempted
 
@@ -96,7 +137,7 @@ No `guard.exempt` entry and no whitelist can release these:
 | Host | Hook points | Guard strength |
 |---|---|---|
 | **Claude Code** | `SessionStart` (phase context and pending reports); `PreToolUse` on `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|PowerShell`; `PostToolUse` on `Bash\|PowerShell\|BashOutput\|TaskOutput\|KillShell\|TaskStop`; `PostToolUseFailure` on `Bash\|PowerShell`; `Stop` | Full: edits are blocked beforehand, shell commands get the pre-check plus the post-execution comparison, protection-scope changes go through native approval |
-| **Cursor** (IDE and `cursor-agent` CLI) | `.cursor/hooks.json`: `sessionStart`, `beforeShellExecution` (light pre-check + snapshot), `afterShellExecution` (post-check), `afterFileEdit` (after-the-fact report) | Partial: OpenLogos does not wire `preToolUse`, so file edits are only reported after they happen, never blocked beforehand. Protected content is judged the same way as on Claude Code |
+| **Cursor** (IDE and `cursor-agent` CLI) | `.cursor/hooks.json`: `sessionStart`, `beforeShellExecution` (light pre-check + snapshot), `afterShellExecution` (post-check), `afterFileEdit` (after-the-fact report) | Partial: OpenLogos does not wire `preToolUse`, so file edits are only reported after they happen, never blocked beforehand. Protected content is judged the same way as on Claude Code. With an active proposal, every output redirect in a shell command is checked against the proposal scope via the shared Bash parser — `>` inside quotes or heredoc bodies is not a redirect, relative targets follow `cwd` and `cd`, targets outside the project root (including `/dev/null`) are not judged |
 | **ZCode / Qoder / WorkBuddy** | Plugin `hooks/hooks.json`: `SessionStart` and `PreToolUse` | Conservative PreToolUse hard guard: on a launched project, shell commands outside a small read-only set are blocked, and file writes are narrowed by `proposal_step` (only `proposal.md` / `tasks.md` while planning, only `deltas/**` and `tasks.md` while writing deltas). No git criterion and no post-execution check |
 | **Codex / OpenCode** | Session context only | No write interception |
 

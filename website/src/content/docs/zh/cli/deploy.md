@@ -3,7 +3,7 @@ title: "openlogos deploy"
 description: 按 logos/environments.yaml 中环境的部署配置执行部署，写入部署账本，并可回滚到上一个版本。
 ---
 
-`openlogos deploy` 按环境在 `logos/environments.yaml` 中 `deploy` 下声明的方式执行部署，把结果写入本机部署账本；在提案通道下还会替你写部署报告与 `DEPLOY_DONE` 标记。它同时执行该环境的晋级与审批门禁。登记表格式见[环境登记表](/zh/specs/environments)。
+`openlogos deploy` 按环境在 `logos/environments.yaml` 中 `deploy` 下声明的方式执行部署，把结果写入本机部署账本；在提案通道下还会替你写部署报告与 `DEPLOY_DONE` 标记。它同时执行该环境的晋级、发布级验收与审批门禁。登记表格式见[环境登记表](/zh/specs/environments)。
 
 ## 命令格式
 
@@ -54,14 +54,17 @@ openlogos deploy --env staging --rollback
 
 重新部署该环境的 `previous_ref`，执行的是那个版本自己的脚本；账本记录 `rollback: true` 与 `rollback_from`。回滚到更早的版本直接用 `--ref`。没有部署快照——回滚就是又一次部署。
 
-## 晋级与审批门禁
+## 晋级、发布级验收与审批门禁
 
-环境可声明两道门禁（见[环境登记表](/zh/specs/environments)）：
+环境可声明三道门禁（见[环境登记表](/zh/specs/environments)）：
 
 - `promote_from: <上游环境 id>`——请求 commit 必须已在上游环境通过**已验证**的 smoke，否则以 `DEPLOY_PROMOTION_UNVERIFIED` 结束，零执行。
 - `require_approval: true`——该 commit 须有 [`openlogos approve`](/zh/cli/approve) 写入的未使用审批，否则以 `DEPLOY_APPROVAL_REQUIRED` 结束；`error.details.approve_command` 给出可由人直接执行的命令原文。一份审批被一次成功部署使用。
+- `require_release_pass: true`——该 commit 须在**本机平台**上有发布级验收 PASS，判据与 [`openlogos verify --release --check`](/zh/cli/verify#发布级验收) 相同，否则以 `DEPLOY_RELEASE_UNVERIFIED` 结束，零执行；`error.details` 给出 `reason` 与 `verify_command`（`openlogos verify --release`，须在该 commit 上、工作区干净时执行）。没有越过参数。部署记录与输出带 `release_run_id`。`--rollback` 不做此检查。
 
-`--force-promote "<理由>"` 只越过晋级检查，并记录 `promotion_override_reason`。`openlogos approve` 与 `deploy --force-promote` 都是 **guard 受限命令**：AI 助手不经宿主原生审批无法执行，无人值守的 `--auto` 运行停在这两道门前，不会自动放行。
+门禁按「晋级 → 发布级验收 → 审批」的顺序检查，取得环境锁之前与之后各检查一次。
+
+`--force-promote "<理由>"` 只越过晋级检查，并记录 `promotion_override_reason`。`openlogos approve` 与 `deploy --force-promote` 都是 **guard 受限命令**：AI 助手不经宿主原生审批无法执行，无人值守的 `--auto` 运行停在这两道门前，不会自动放行。`DEPLOY_RELEASE_UNVERIFIED` 在 `--auto` 下同样是硬停点：只能靠该 commit 上真实通过的 `openlogos verify --release` 满足，不得修改 `logos/environments.yaml`、换环境或版本、改用手工记录部署。
 
 ## 日志与密钥
 
@@ -89,6 +92,8 @@ openlogos deploy --env prod --ref v1.2.0 --format json
 | `DEPLOY_ROLLBACK_TARGET_MISSING` | `--rollback` 但没有 `previous_ref` |
 | `DEPLOY_PROMOTION_UNVERIFIED` | 晋级检查未通过，零执行 |
 | `DEPLOY_APPROVAL_REQUIRED` | 该 commit 没有未使用的审批，零执行 |
+| `DEPLOY_RELEASE_UNVERIFIED` | 写有 `require_release_pass: true`，且该 commit 在本机平台上没有有效的发布级 PASS，零执行 |
+| `ENV_EXTERNAL_INVALID` | 设置了 `OPENLOGOS_EXTERNAL_ENVIRONMENTS`，但外部定义文件无法加载 |
 | `DEPLOY_SECRETS_MISSING` | 声明的密钥变量未设置（只列名字） |
 | `DEPLOY_SCRIPT_MISSING` / `DEPLOY_SCRIPT_NOT_EXECUTABLE` | 请求 commit 中脚本不存在或不可执行 |
 | `DEPLOY_WORKTREE_MISMATCH` | `workdir: in-place` 时 `HEAD` 不一致或有未提交改动 |
@@ -112,3 +117,14 @@ openlogos deploy --env prod --ref v1.2.0 --format json
 ## 模块环境与部署报告
 
 启用模块环境范围后，提案通道适用于所属模块声明的环境。版本通道按自身 ref 记录部署证据。针对 initial 模块的部署成功后，也可写入带模块前缀的部署报告供该模块的进度判定使用。
+
+## 外部环境定义
+
+派发部署任务的执行机（如 RunLogos Team 的部署执行机）可通过环境变量 `OPENLOGOS_EXTERNAL_ENVIRONMENTS` 提供环境的治理字段——身份、tier、health 与版本地址、密钥变量名。变量值为一份 JSON 文件（`schema: openlogos/external-environments@1`）的绝对路径。CLI 与 `logos/environments.yaml` 按环境 id 合并：治理字段取外部，`deploy` 取仓库，仓库独有的环境原样保留；不改写工作区文件。
+
+- 外部定义不带门禁：它覆盖的环境不执行仓库登记表上的审批、晋级、发布级验收与人工验收，由派发方在派发前把关。外部文件里写了 `deploy` 或门禁字段即判非法。
+- 文件无法加载报 `ENV_EXTERNAL_INVALID`，字段非法报 `ENV_REGISTRY_INVALID`，都拒绝执行、不回落为只用仓库登记表。
+- 账本记录与部署报告写明来源、文件摘要与目标指纹。
+- **外部定义只能由派发部署的执行机提供。** AI 助手在任何模式下（含 `--auto`）都不得设置或修改 `OPENLOGOS_EXTERNAL_ENVIRONMENTS`，也不得生成或修改外部定义文件。
+
+未设置该变量时，全部命令的行为与此前相同。

@@ -236,3 +236,7 @@ When the project has a `logos/environments.yaml` registry (see [Environment Regi
 ## Module phase evidence
 
 For initial modules in multi-module projects, phase progress uses module-prefixed acceptance, deployment and smoke reports. The SessionStart API banner uses each initial module’s API progress from `status --format json` when available. API files are grouped by domain, so the banner does not require a file per scenario.
+
+## Release-level reminder (`release_debt`)
+
+With [layered verification](/cli/layered) on, a proposal-level PASS no longer means the full suite ran. `status` then adds one line telling you how many proposals on the current code line are not yet covered by a release-level PASS on this platform (with their names and the release commit used, if any), and suggests `openlogos verify --release`. `--format json` adds `release_debt` (`platform`, `head`, `release_commit`, `release_run_id`, `count`, `slugs`, `unconfirmed`, `unattributed`) and `release_debt_reason` (`not_git_repository` / `ancestry_unavailable` when it cannot be computed). It is a reminder only: it does not change any gate or the exit code. With layered verification off, neither field appears.

@@ -64,6 +64,8 @@ node "$CLAUDE_PROJECT_DIR/.claude/openlogos/bin/guard-post-check.cjs" restore <r
 
 **独立的 `git` / `openlogos` 调用不报告。** 按 `&&`、`||`、`;` 切段后，每段都只是 `git`、`openlogos` 或 `cd` 的命令不报告变化——`git checkout`、`git pull`、`git reset --hard`、`openlogos sync` 等都适用。与其他命令组合（例如 `openlogos sync && node script.js`）即失去豁免，反馈会提示把调用拆开。
 
+**OpenLogos 运行时状态不报告。** `logos/.runtime/`（如 archive-watch 在 Windows 上的协议目录）下的写入不再被报告为越界，也不给出 `restore` 建议，只读命令期间后台 watcher 的写入不再触发报错。该目录内的 `.gitignore` 与 git 元数据照常受检。
+
 ## 非 git 项目与回落
 
 git 判据不生效时——项目不是 git 仓库、缺少 `git` 或 `node`、事后检查引擎缺失、或无法拍快照——guard 回落为 fail-closed 规则：安全命令白名单、写入模式识别、路径提取，写入目标解析不出即阻断。此模式下没有执行后比对。
@@ -78,6 +80,45 @@ git 判据不生效时——项目不是 git 仓库、缺少 `git` 或 `node`、
 - **Cursor**——`beforeShellExecution` 返回 `ask`；宿主不能保证弹出审批时按 deny 处理。
 - **ZCode / Qoder / WorkBuddy**——未接入原生审批。launched 项目中这些命令与其他非只读 shell 命令一样被阻断，请在终端自行执行。
 - 对话中的口头同意不算审批；`openlogos next --auto` 的授权也不覆盖保护范围变更。
+
+## 其他只能由人执行的命令
+
+以下命令适用同一套受限命令规则（只接受独立调用、经宿主审批、先于安全白名单与独立 `openlogos` 调用豁免识别、任何生命周期与提案状态下都受限、`--auto` 不覆盖）：
+
+| 命令 | 受限原因 |
+|---|---|
+| `openlogos approve …`（任何参数形态，含 `--help`） | 写入部署审批 |
+| `openlogos deploy … --force-promote "<理由>"` | 越过晋级检查（不带该参数的 `openlogos deploy` 不受限） |
+| `openlogos accept …`（任何参数形态，含 `--help`） | 记录冒烟阶段人工验收结果——只能由人记录 |
+| `openlogos layered enable` / `openlogos layered disable`（任何参数形态，含 `--lite`） | 写 `logos/logos.config.json` 的 `verify.layered.enabled`，改变提案级验收实际执行的用例范围 |
+
+- **Claude Code** 与 **Cursor** 经宿主原生审批，提示写明影响（开启简易档时写明档位与少跑的范围）；宿主不会弹窗的模式一律阻断，请用户在终端用 `! <命令原文>` 执行，人工验收结果也可在 RunLogos 界面记录。
+- **ZCode / Qoder / WorkBuddy** 不能保证弹出审批，对 `openlogos accept` 与 `openlogos layered enable` / `disable` 一律拒绝（先于任何提前放行，任何生命周期下相同），请在终端执行。`openlogos layered status` 只读、不受限。
+- **Codex / OpenCode** 没有写入拦截，由生成指令约束 AI 不执行这些命令。
+- 项目尚未用当前 CLI 执行 `openlogos sync` 时，`openlogos layered enable` / `disable` 以 `LAYERED_SYNC_REQUIRED` 拒绝，避免项目内的旧 guard 副本把它们当普通调用放行。
+
+## 已配置门禁的环境登记表
+
+`logos/environments.yaml` 默认豁免（运维配置，修改不需立案）。一旦内容中出现 `promote_from`、`require_approval`、`require_release_pass` 或 `manual_acceptance` 字段名——或出现任何反斜杠字符——它就成为**门禁策略来源**（见[环境登记表](/zh/specs/environments#guard-规则)）：
+
+- 豁免与 `guard.exempt` 不再适用，有活跃提案也不放行；
+- Claude Code 的 **Edit / Write** 在 `default` / `acceptEdits` 模式下经原生审批，其他模式阻断；
+- 可确定会写入、移动或删除登记表的 **shell 命令**（含 `>|`、`&>`、PowerShell `*>` 在内的重定向、`tee`、`sed -i`、`rm` / `mv` / `cp` 目标、带引号或绝对路径的写法）一律阻断；
+- **只读访问放行。** guard 先识别引号与完整的重定向操作符，再按命令段判定，并区分命令名、普通参数与重定向目标：只有命令名是写类命令且同段提到登记表，或重定向目标是登记表时才算写入。因此带 `2>/dev/null`、`2>&1` 的查询、把登记表内容重定向到其他文件、搜索词里含 `cp` 或 `>` 的 `grep` 都放行。无法可靠判定时（heredoc 正文或命令替换中提到登记表、写入目标含变量或通配、命令里有会执行参数的程序如 shell、解释器、`xargs`、`find`，或有分组结构）按整条命令保守拒绝。
+
+Claude Code（Bash 与 PowerShell）与 Cursor（darwin 与 win32）同一判据。没有任何门禁字段的登记表保持豁免——加上第一个门禁字段的那次修改照常放行。
+
+## 合并目标（合并之后、归档之前）
+
+`openlogos merge` 为活跃提案写出 `SPEC_MERGED` 之后，被合并的文件（`merge_baseline.targets[]`）只能经增量合并改动——修改本提案的 delta，再执行 `openlogos merge <slug>`。
+
+| 宿主 | 行为 |
+|---|---|
+| Claude Code、ZCode、Qoder、WorkBuddy | 对合并目标的 Edit / Write 被拒绝，原因中给出对应的 delta 文件，如 `logos/changes/<slug>/deltas/test/core-S01-test-cases.md` |
+| Claude Code（Bash / PowerShell） | 执行后发现合并目标内容漂移即报告 |
+| Cursor | 在编辑或 shell 命令之后报告 |
+
+写本提案 `deltas/` 下的文件与非合并目标不受影响；`openlogos merge` / `archive` 本身不经工具调用。主文档已被直接改过时：与新 delta 合并结果逐字相同的改动由 `openlogos merge <slug>` 自动采用；其余用 `openlogos merge <slug> --restore-drift` 先把改动存为 `reviews/drift/` 下的补丁，再按 delta 写回。详见[变更管理](/zh/specs/change-management)。
 
 ## 不可豁免的路径
 
@@ -96,7 +137,7 @@ git 判据不生效时——项目不是 git 仓库、缺少 `git` 或 `node`、
 | 宿主 | 接入点 | 门禁强度 |
 |---|---|---|
 | **Claude Code** | `SessionStart`（阶段上下文与待报告项）；`PreToolUse`，matcher 为 `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|PowerShell`；`PostToolUse`，matcher 为 `Bash\|PowerShell\|BashOutput\|TaskOutput\|KillShell\|TaskStop`；`PostToolUseFailure`，matcher 为 `Bash\|PowerShell`；`Stop` | 完整：编辑事前阻断，shell 命令事前轻判 + 执行后比对，保护范围变更走原生审批 |
-| **Cursor**（IDE 与 `cursor-agent` CLI） | `.cursor/hooks.json`：`sessionStart`、`beforeShellExecution`（事前轻判 + 快照）、`afterShellExecution`（事后检查）、`afterFileEdit`（事后报告） | 部分强度：OpenLogos 未接入 `preToolUse`，文件编辑只在事后报告，不会事前阻断。受保护判定与 Claude Code 一致 |
+| **Cursor**（IDE 与 `cursor-agent` CLI） | `.cursor/hooks.json`：`sessionStart`、`beforeShellExecution`（事前轻判 + 快照）、`afterShellExecution`（事后检查）、`afterFileEdit`（事后报告） | 部分强度：OpenLogos 未接入 `preToolUse`，文件编辑只在事后报告，不会事前阻断。受保护判定与 Claude Code 一致。有活跃提案时，shell 命令中的每个输出重定向都经共享 Bash 解析器按提案范围判定——引号内与 heredoc 正文里的 `>` 不算重定向，相对目标随 `cwd` 与 `cd` 推进，写向项目根之外（含 `/dev/null`）的不判定 |
 | **ZCode / Qoder / WorkBuddy** | 插件 `hooks/hooks.json`：`SessionStart` 与 `PreToolUse` | 保守的 PreToolUse 硬拦：launched 项目中，少量只读命令之外的 shell 命令一律阻断，文件写入按 `proposal_step` 收窄（plan 阶段只允许 `proposal.md` / `tasks.md`，写 delta 阶段只允许 `deltas/**` 与 `tasks.md`）。不使用 git 判据，没有执行后比对 |
 | **Codex / OpenCode** | 仅注入会话上下文 | 无写入拦截 |
 

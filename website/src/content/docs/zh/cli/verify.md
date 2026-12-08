@@ -12,6 +12,8 @@ description: 对照已合并的测试用例规格验证测试结果，并生成�
 ```bash
 openlogos verify
 openlogos verify --format json
+openlogos verify --release
+openlogos verify --release --check [--commit <sha>]
 ```
 
 在项目根目录下运行。
@@ -21,6 +23,10 @@ openlogos verify --format json
 | 选项 | 说明 |
 |--------|-------------|
 | `--format json` | 输出机器可读的 JSON 信封，见下文 [JSON 输出](#json-输出)。 |
+| `--release` | 对当前提交做发布级全量验收（要求 git 工作区干净），见下文[发布级验收](#发布级验收)。 |
+| `--release --check [--commit <sha>]` | 只读查询该提交（缺省 `HEAD`）在本平台上是否有有效的发布级结论。 |
+| `--all` | 检查全部模块（跳过按模块限定的范围）。 |
+| `--fresh-sandbox` | 从头重建持久沙箱工作区。 |
 
 ## Gate 3.6 通过标准
 
@@ -261,9 +267,50 @@ verify 生成 `logos/resources/verify/acceptance-report.md`，包含：
 - [`smoke`](/zh/cli/smoke)：部署后冒烟验收（Gate 3.8）
 - [`status`](/zh/cli/status)：查看提案当前所处位置
 - [`launch`](/zh/cli/launch)：通常在首轮 verify 通过后运行，以启用变更管理
+- [`layered`](/zh/cli/layered) / [`select-tests`](/zh/cli/select-tests)：分层验收与测试入口收窄
 
 ## 模块范围与运行历史
 
 多模块项目至少有一个模块声明非空 `modules[].paths` 时，verify 可只执行受影响模块及共享测试。`openlogos verify --all` 强制全量，JSON 在 `data.scope` 中说明范围。提案基线不可用时可能回落全量。`data.history` 给出运行标识，结果路径已占用时返回 `RESULT_PATH_BUSY`（退出码 2）。
 
 持久化结果见[验收历史](/zh/cli/history/)。
+
+## 环境要求声明（`verify.requirements`）
+
+在 `logos/logos.config.json` 中声明本机需要的条件（按模块可写 `verify.modules.<id>.requirements`）：
+
+```json
+{
+  "verify": {
+    "requirements": {
+      "env": ["DB_URL"],
+      "commands": ["docker"],
+      "checks": [{ "name": "db-ready", "command": "node scripts/check-db.mjs" }]
+    }
+  }
+}
+```
+
+verify 在执行任何预跑命令之前检查：变量已设置且非空、命令能在 `PATH` 上找到、检查命令 60 秒内以 0 退出（经同一沙箱执行，必须只读）。缺任一项即门禁 FAIL（`verify_env_not_ready`），不启动测试；诊断只写变量名，不写变量值。声明格式非法为 `verify_requirements_invalid`；活跃提案「验收标准」段列出、配置却没有声明的要求为 `acceptance_requirement_undeclared`。这几类预检失败不计入提案的修复迭代。
+
+**平台跳过**：UT/ST 结果可带 `reason_code` / `detail`。`reason_code: "platform-unavailable"` 且 `detail` 非空的跳过是平台跳过，单独列为 `platform_skipped_cases`。活跃提案新增或修改的用例写其他跳过时判 FAIL（`case_tier_mismatch`）——要么准备好环境并声明，要么把用例改标 `[manual]`；存量用例的非平台跳过只给提醒 `unclassified_skipped_cases`。
+
+## 失败用例复跑（`verify.rerun_failed`）
+
+预跑后有 UT/ST 失败、且数量不超过 `max_cases` 时，verify 在同一执行环境内只把这些用例再跑一次（注入 `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` 与 `OPENLOGOS_VERIFY_RERUN=1`）。复跑通过的记为**偶发**：不再使门禁 FAIL，列入 `flaky_cases` 与报告「偶发用例」小节，PASS 时带警告 `flaky_cases_present`。复跑仍失败、被跳过或没有新结果的用例照常失败。
+
+```json
+{ "verify": { "rerun_failed": { "enabled": true, "max_cases": 10 } } }
+```
+
+缺省开启、上限 10；`enabled: false` 恢复旧行为。JSON 恒输出 `rerun`（各命令组首跑与复跑的退出码、未复跑原因）。
+
+## 分层验收
+
+开启[分层验收](/zh/cli/layered)后，提案级 verify 只执行本提案用例与主链路用例（完整档另加受影响场景）。JSON 带 `layers`，报告注明级别为「提案级」——提案级通过不等于可以发布。测试入口可用 [`select-tests`](/zh/cli/select-tests) 按清单收窄。
+
+## 发布级验收
+
+`openlogos verify --release` 对当前提交执行**全量**验收：要求 git 仓库、工作区干净、配置了测试命令。执行前固定提交号，对全部自动化用例严格判定（只接受平台跳过），收尾时 `HEAD` 或工作区有变化判 FAIL（`release_commit_changed`）。测试命令会收到 `OPENLOGOS_VERIFY_LEVEL=release`。报告写入 `logos/resources/verify/release/acceptance-report.md`，不触碰提案标记、提案级与模块验收报告。建议定期（如每日）与发布前执行。
+
+`openlogos verify --release --check [--commit <sha>]` 只读查询该提交在**本平台**上是否有有效的发布级结论：该提交、该平台最近一次有结论的发布级运行须为 PASS。JSON 给出 `valid` 与 `reason`（`latest_failed`、`other_platform_only`、`other_commit_only`、`no_conclusive_run`）；有效时退出码 0，否则 1。写有 `require_release_pass: true` 的环境在 [`deploy`](/zh/cli/deploy) 前使用同一判据。

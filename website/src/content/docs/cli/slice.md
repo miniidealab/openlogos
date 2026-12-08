@@ -107,7 +107,7 @@ After the command succeeds, read the `[code]` section back from disk to confirm 
 
 | Code | Exit | Cause |
 |------|------|-------|
-| `SLICE_PLAN_NO_ACTIVE_CHANGE` | 1 | No active change, the proposal directory does not exist, or it has no `tasks.md` |
+| `SLICE_PLAN_NO_ACTIVE_CHANGE` | 1 | No active change (no guard, or the guard cannot be parsed), `--slug` names a proposal that is not the active one, the proposal directory does not exist, or it has no `tasks.md`. Nothing is written. |
 | `SLICE_PLAN_INPUT_INVALID` | 1 | The file is missing, is not valid JSON, has no non-empty `slices` array, or a field has the wrong type |
 | `SLICE_PLAN_DUPLICATE_SLICE_ID` | 1 | Two slices share a `slice_id` |
 | `SLICE_PLAN_UNKNOWN_TEST_ID` | 1 | An owned ID is not in the merged specs or not changed by this proposal, a changed ID is owned by no slice, or an ID is owned by more than one slice |
@@ -128,3 +128,7 @@ When the validator rejects the input, every violation is printed with its `code`
 ## Frozen checkpoint scope
 
 `openlogos slice plan --file <path>` reports `verify_scope` and `verify_scope_source`. `verify.slice_scope` accepts `auto`, `baseline`, or `owned`. In `auto`, the configured `verify.slice_scope_threshold` (default 1,000) selects `owned` when the number of automated UT/ST cases reaches it. Replanning the same slice identities retains the frozen scope; final verify runs the full suite.
+
+## Active proposal and module
+
+`slice plan` only plans the **active** proposal. A `--slug` naming another proposal is refused with `SLICE_PLAN_NO_ACTIVE_CHANGE` and nothing is written, because verify would not trust a manifest written for an inactive proposal. The slice manifest and test change set use the proposal's module from the guard (trimmed; `core` when missing or blank), the same rule merge and verify use. Proposals registered in a module other than `core` therefore get a manifest that verify accepts.

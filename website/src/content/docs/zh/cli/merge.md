@@ -11,6 +11,7 @@ description: 一次调用把变更提案的规格 delta 合并进主文档——
 
 ```bash
 openlogos merge <slug> [--format json]
+openlogos merge <slug> --restore-drift [--format json]
 ```
 
 必须在项目根目录下运行。
@@ -21,6 +22,7 @@ openlogos merge <slug> [--format json]
 |-------------|------|------|
 | `slug` | **是** | 变更提案 slug（`logos/changes/` 下的目录）。存在 guard 时须与 `logos/.openlogos-guard` 的 `activeChange` 一致。 |
 | `--format json` | 否 | 在 stdout 输出 JSON envelope（进度行改走 stderr）。失败时 stderr 最后一行是带稳定错误码的错误 envelope。 |
+| `--restore-drift` | 否 | 合并后把对合并目标的直接改动存为补丁，再按 delta 写回（见[合并之后只改 delta](#合并之后只改-delta)）。 |
 
 ## 执行过程
 
@@ -33,6 +35,12 @@ openlogos merge <slug> [--format json]
 5. **按章节锚合成**——每个 `ADDED` / `MODIFIED` / `REMOVED`（以及 `REMOVED-ITEMS`）块作用于其标题锚定的章节。锚解析到 0 处或多处一律拒绝；可用标题路径（`父级 > 子级`）或序数后缀（`标题 [2]`）消歧。
 6. **原子落盘**——全部合成后的目标一次性写入（临时文件 + fsync + rename）。
 7. **最后写 `SPEC_MERGED`**——标记作为最后一步写入，记录结构化的 `test_change_set`（由测试规格语义差异得出的变更 / 删除测试 ID）以及供后续增量修正使用的合并基线。
+
+同一次调用还会把 `logos/logos-project.yaml` 的 `decision_counter.next_id` 对齐到最大决策编号 + 1（只升不降）。
+
+### 规格提交清单（`commit_paths`）
+
+结果给出应提交的规格文件清单：JSON `commit_paths`，文本输出附一行 `git add -f -- <清单>`。请按该清单用 `git add -f -- <清单>` 入库（被 `.gitignore` 排除的新规格也会入库），不要执行无路径参数的 `git add -u` / `git add .`。中断后重跑 `openlogos merge` 返回 `already-merged` 并取回同一份清单；合并后被编辑过的文件列入 `commit_paths_edited`，提示核对。
 
 ### delta 与目标的映射
 
@@ -100,10 +108,21 @@ openlogos merge <slug> [--format json]
 
 | 错误码 | 原因 | 处置 |
 |--------|------|------|
-| `MERGE_AMEND_DRIFT` | 上次合并后有目标主文档被手工修改 | 用 `git diff` 核对点名的文件，确定保留哪份修改，再另立新提案承载修正。不要用 checkout 类命令覆盖未提交的改动。 |
+| `MERGE_AMEND_DRIFT` | 上次合并后有目标主文档被手工修改，且与新 delta 的合并结果不同 | 把要保留的改动写进 delta，再执行 `openlogos merge <slug> --restore-drift`。不要用 checkout 类命令覆盖未提交的改动。 |
 | `MERGE_AMEND_BASELINE_MISSING` / `MERGE_AMEND_BASELINE_UNREADABLE` | `SPEC_MERGED` 没有可用的合并基线（如旧版本合并的提案） | 保持本提案现状，另立新提案承载修正。 |
 | `MERGE_AMEND_CREATE_WITHDRAW` | delta 不再覆盖首次合并时新建的文件 | 恢复对应 delta，或另立新提案删除该文件。 |
 | `MERGE_AMEND_PROTOTYPE_UNSUPPORTED` | 合并后 GUI 原型资产有变化 | 原型变化走新提案。 |
+
+## 合并之后只改 delta
+
+提案有 `SPEC_MERGED` 之后，其合并目标（包括根目录 `spec/`、`skills/` 等，不只 `logos/resources/`）**只能改本提案 `deltas/` 下对应的 delta**，再重跑 `openlogos merge <slug>` 落盘。Claude Code、ZCode、Qoder、WorkBuddy 的 guard 在归档前拒绝直接写合并目标，并给出应修改的 delta 路径；Bash 写入与 Cursor 编辑在事后报告。
+
+已经直接改过主文档时：
+
+- 改动与新 delta 的合并结果逐字相同，普通的 `openlogos merge <slug>` 会自动采用；
+- 否则执行 `openlogos merge <slug> --restore-drift`：直接改动存为提案目录 `reviews/drift/` 下的补丁，再按 delta 写回（`result:"drift-restored"`）；写回期间目标又被保存时报 `MERGE_AMEND_DRIFT_CHANGED`。
+
+`openlogos status --format json` 的 `spec_amend` 给出 `drift_adoptable` / `drift_blocked`。
 
 ## 合并失败时
 

@@ -2,7 +2,7 @@
  * release-gate-and-shared-coverage 切片 3：本仓 prod 发布入口（scripts/release-gate.mjs、publish.yml、website 部署脚本）。
  *
  * 覆盖 UT-S43-23～UT-S43-29、ST-S43-07（logos/resources/test/core-S43-test-cases.md
- * 「S43 部署前要求发布级验收通过测试（release-gate-and-shared-coverage）」）。
+ * 「S43 部署前要求发布级验收通过测试（release-gate-and-shared-coverage）」）。UT-S43-30（release-0-16-52 决策 C12）见 s43-release-proposal-channel.test.ts。
  * 规范源：功能规格 §2.116.8；部署方案「本仓 prod 发布（release-gate-and-shared-coverage）」；场景 S43 Step 1、12、13，
  * EX-43.22～EX-43.24、EX-43.26。
  *

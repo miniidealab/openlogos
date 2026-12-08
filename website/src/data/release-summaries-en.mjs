@@ -1,4 +1,18 @@
 export const RELEASE_SUMMARIES_EN = {
+  '0.16.52': {
+    valueSummaryEn: [
+      'The first public release since 0.16.22 includes the changes from 0.16.23 through 0.16.51.',
+      'Gate deployments on a full release-level run: `openlogos verify --release` verifies the current commit, `openlogos verify --release --check` reports whether a commit has a valid result, and environments with `require_release_pass: true` stop with `DEPLOY_RELEASE_UNVERIFIED` until it passes.',
+      'Layered verification runs only the proposal, affected-scenario and main-path cases, with `openlogos layered status` as a read-only self-check and `openlogos select-tests` choosing test files for vitest, pytest, jest and JUnit.',
+      'Record manual smoke results with the human-only `openlogos accept`, declare verification prerequisites in `verify.requirements`, and assemble version branches from archived proposal branches with `openlogos branch integrate`.',
+      'After upgrading from 0.16.22, run `openlogos sync` in each project to refresh generated instructions, the managed guard, hooks and Skills.',
+    ],
+    fixSummaryEn: [
+      'Failed cases are rerun once in the same environment, environment precheck failures no longer consume repair iterations, and verify no longer contacts remotes.',
+      'After a proposal is merged, guards reject direct edits to merged targets; `openlogos merge --restore-drift` and the `commit_paths` list keep specifications in sync with their deltas.',
+      'Guard, change-lint and merge fixes remove false rejections of read-only registry commands, plain JSON and incremental SQL deltas, and Cursor heredoc comparisons.',
+    ],
+  },
   '0.16.22': {
     valueSummaryEn: [
       'Use the Windows upgrade script to install the specified OpenLogos release from the official npm registry.',

@@ -12,6 +12,8 @@ The gate has exactly three criteria: the result ledger is consistent, there are 
 ```bash
 openlogos verify
 openlogos verify --format json
+openlogos verify --release
+openlogos verify --release --check [--commit <sha>]
 ```
 
 Run it from the project root.
@@ -21,6 +23,10 @@ Run it from the project root.
 | Option | Description |
 |--------|-------------|
 | `--format json` | Output a machine-readable JSON envelope. See [JSON output](#json-output) below. |
+| `--release` | Release-level full verification of the current commit (clean git tree required). See [Release-level verification](#release-level-verification). |
+| `--release --check [--commit <sha>]` | Read-only: does the commit (default `HEAD`) have a valid release-level conclusion on this platform. |
+| `--all` | Check every module (skip the module-scoped range). |
+| `--fresh-sandbox` | Rebuild the persistent sandbox workspace from scratch. |
 
 ## Gate 3.6 pass criteria
 
@@ -259,9 +265,50 @@ See [CLI JSON Output](/specs/cli-json-output) for the contract.
 - [`smoke`](/cli/smoke): post-deployment smoke verification (Gate 3.8)
 - [`status`](/cli/status): shows where the proposal stands
 - [`launch`](/cli/launch): usually run after the first verify passes, to activate change management
+- [`layered`](/cli/layered) / [`select-tests`](/cli/select-tests): layered verification and narrowing the test entry
 
 ## Module scope and run history
 
 In a multi-module project with at least one nonempty `modules[].paths`, verify can run only the affected modules and shared tests. Use `openlogos verify --all` to force full scope. JSON reports the selection in `data.scope`; missing or unusable proposal baselines can trigger full scope. `data.history` identifies the run, and an occupied result path returns `RESULT_PATH_BUSY` (exit 2).
 
 See [history](/cli/history/) for the saved evidence.
+
+## Environment requirements (`verify.requirements`)
+
+Declare what the machine needs in `logos/logos.config.json` (per module: `verify.modules.<id>.requirements`):
+
+```json
+{
+  "verify": {
+    "requirements": {
+      "env": ["DB_URL"],
+      "commands": ["docker"],
+      "checks": [{ "name": "db-ready", "command": "node scripts/check-db.mjs" }]
+    }
+  }
+}
+```
+
+Before any pre-run command, verify checks that each variable is set, each command is on `PATH`, and each check command exits 0 within 60 seconds (run through the same sandbox; it must be read-only). A missing item fails the gate with `verify_env_not_ready` and no test starts. Diagnostics name variables but never print their values. A malformed declaration fails with `verify_requirements_invalid`. If the active proposal's *Acceptance Criteria* section lists a requirement that the config does not declare, the result is `acceptance_requirement_undeclared`. These pre-check failures do not count against the proposal's fix-loop budget.
+
+**Platform skips**: a UT/ST result may carry `reason_code` / `detail`. A skip with `reason_code: "platform-unavailable"` and a non-empty `detail` is a platform skip, listed separately as `platform_skipped_cases`. For cases the active proposal adds or changes, any other skip fails with `case_tier_mismatch`. Either prepare the environment and declare it, or mark the case `[manual]`. Other non-platform skips only give the reminder `unclassified_skipped_cases`.
+
+## Failed-case rerun (`verify.rerun_failed`)
+
+When the pre-run leaves some UT/ST failures (no more than `max_cases`), verify reruns just those cases once, in the same execution environment, with `OPENLOGOS_VERIFY_ELIGIBLE_TEST_IDS` and `OPENLOGOS_VERIFY_RERUN=1`. A case that passes on rerun is recorded as **flaky**: it no longer fails the gate, appears in `flaky_cases` and the report's flaky section, and a PASS carries the warning `flaky_cases_present`. Cases that fail again, are skipped or produce no new result still fail.
+
+```json
+{ "verify": { "rerun_failed": { "enabled": true, "max_cases": 10 } } }
+```
+
+On by default (limit 10). Set `enabled: false` to restore the earlier behavior. JSON always includes `rerun` (exit codes of each first run and rerun, and why a case was not rerun).
+
+## Layered verification
+
+With [layered verification](/cli/layered) on, proposal-level verify runs only this proposal's cases plus main-path cases (and, in the full tier, affected scenarios). JSON includes `layers`, and the report marks the level as *proposal*. A proposal-level PASS does not mean the code is ready to release. Your test entry can narrow to the list with [`select-tests`](/cli/select-tests).
+
+## Release-level verification
+
+`openlogos verify --release` runs the **full** suite for the current commit. It requires a git repository, a clean working tree and a configured test command. The commit is fixed before running, every automated case is judged strictly (only platform skips are accepted), and a changed `HEAD` or working tree at the end fails with `release_commit_changed`. Test commands receive `OPENLOGOS_VERIFY_LEVEL=release`. The report goes to `logos/resources/verify/release/acceptance-report.md`; proposal markers and proposal or module reports are not touched. Run it regularly (for example daily) and before a release.
+
+`openlogos verify --release --check [--commit <sha>]` is read-only. It answers whether the commit has a valid release-level conclusion on **this platform**: the latest conclusive release run for that commit and platform must be PASS. JSON gives `valid` and `reason` (`latest_failed`, `other_platform_only`, `other_commit_only`, `no_conclusive_run`); exit code 0 when valid, otherwise 1. Environments with `require_release_pass: true` use the same check before [`deploy`](/cli/deploy).

@@ -26,7 +26,7 @@ description: 编写带影响分析与决策澄清的变更提案，规划 [delta
 1. 理解用户意图的变更（改什么、为什么、涉及哪些场景）
 2. 先查事实——项目索引、规格、代码、配置——只向用户询问仓库答不出的问题
 3. 扫描 `logos/resources/` 识别完整的受影响范围，确定变更类型
-4. 在 CLI 模板上原地填写 `proposal.md`，含部署影响与决策澄清
+4. 在 CLI 模板上原地填写 `proposal.md`，含部署影响、决策澄清、验收标准与受影响场景
 5. 规划 `tasks.md`：只写 `[delta]` 与 `[deploy]`；`[code]` 保持空标题
 6. GUI 项目且变更触及界面时，在计划阶段产出 UI 原型
 7. 方案批准后编写 delta
@@ -69,15 +69,36 @@ description: 编写带影响分析与决策澄清的变更提案，规划 [delta
 
 ### 提案默认部署环境（`proposal_default_env`）
 
-项目的[环境登记表](/zh/specs/environments) `logos/environments.yaml` 顶层写有 `proposal_default_env` 时，它是你事先做出的部署目标决定。对需要部署的提案，Skill：
+项目的[环境登记表](/zh/specs/environments) `logos/environments.yaml` 顶层写有 `proposal_default_env` 时，它是你事先做出的决定：**新提案默认需要部署到该环境**（0.16.45 起；多模块项目中只对拥有该环境的模块生效）。Skill：
 
-1. **仍按变更内容判断是否需要部署**——默认值不会让纯文档、纯规格的变更变成需要部署。
+1. **按顺序判断是否需要部署**（各模式含 `--auto` 相同）：你明确说「这次不部署」→ 不部署，把你的理由写进部署原因，并移除 `openlogos change` 预填的 `[deploy]` 段；你指定了另一个环境 → 部署到该环境，并改写预填的 `[deploy]` 任务；有适用的默认环境 → 需要部署，**纯文档、纯规格类提案也不例外**——Skill 自己认为不必部署不构成覆盖，也不会把它变成待确认的问题；没有适用的默认环境 → 按变更内容判断，纯文档、纯规格类变更仍判为无需部署。
 2. **只读结构化事实**：先用 `openlogos env list --format json` 取 `proposal_default_env`，再用 `openlogos env show <id> --format json` 取该环境的 `deploy` 配置、`current_ref`、`promote_from` 与 `require_approval`，不解析登记表原文。
 3. **确定目标环境**：你在本次需求中明确说了目标（含「这次不部署」）就按你的原话（`source: user`）；否则取 `proposal_default_env`（`source: policy`），**不再询问**；没有默认值、没有登记表或登记表不合法时照旧询问。提案「影响环境」写环境 id。
 4. **逐项核对部署方式、回滚与 smoke 证据**，依据只认已合并规格与登记表配置（如 `deploy` 引用的脚本或工作流、`current_ref` 存在时可用 `openlogos deploy --rollback` 回滚、已配置 smoke 命令）；本提案自己新写的部署方案不算依据。仍缺的项合并为一次提问——四项都有依据时，整条部署决定零提问。
 5. **注明门禁**：环境 `require_approval: true` 时，提案注明部署会停在等待审批；配置了 `promote_from` 时，注明需先在上游以同一 commit 通过 smoke。不会为避开门禁而改选环境。
 
-默认值不构成授权：它只决定部署到*哪里*，不决定部署能否执行，也不构成公开发布授权。change-writer 不写入、不修改、不删除 `proposal_default_env`；需要修改时请直接编辑登记表（不需立案）。
+默认值不构成授权：它让「需要部署」成为默认决定，但不授权执行部署，也不构成公开发布授权。change-writer 不写入、不修改、不删除 `proposal_default_env`；需要修改时请直接编辑登记表（不需立案）。
+
+### 验收标准
+
+模板的「验收标准」段（位于「决策澄清」与「变更概述」之间）让用户在批准方案时看到本次验收需要什么。三个字段都要填写，没有就写「无」：
+
+- **自动验收环境要求**——预期写入 `verify.requirements` 的条目：`` `env:<变量名>` ``（只写名字）、`` `command:<命令名>` ``、`` `check:<检查名>` ``（说明检查什么、什么条件下才要求）。条目来自 [`test-writer`](/zh/skills/test-writer)。写下条目即意味着要有 `[code]` 任务把它们写入 `logos/logos.config.json`——否则 verify 以 `acceptance_requirement_undeclared` 判 FAIL，规划切片时不要漏掉这项。
+- **平台限定用例**——只在特定平台、执行身份或平台能力下执行的用例 ID 与条件。条件成立却缺工具的情形写成 `check:` 条目，不属于平台限定。
+- **需要人参与的验收**——本次新增或修改的 `[manual]` UT / ST / SMOKE 用例 ID，以及它们将在哪个 `manual_acceptance.enabled: true` 的环境的冒烟阶段执行（或写明「累积到下一次开启人工验收的环境」）。test-writer 建议列为每次发布必跑的回归用例也写在这里，由你决定；change-writer 不修改登记表的 `manual_acceptance.regression`。
+
+缺段只警告（`acceptance_criteria_missing`）；字段缺失、为空、仍是占位或条目格式非法报违规 `acceptance_criteria_invalid`。
+
+### 受影响场景
+
+「受影响场景」段（位于「验收标准」之后）是一个 fenced YAML 块（`schema: openlogos/affected-scenarios@1`），回答：本提案的 delta 波及了哪些已有场景？它随方案一起审视。
+
+- **只声明有 delta 的场景**——本提案改了该场景的场景文档，或新增、修改、删除了其测试用例文档中的用例。每个场景一条：`id`（如 `S13`）与具体的 `reason`，点名改了什么、该场景哪里依赖它。只改代码带来的影响不写进来。
+- **`assessment`**：逐个评估后写 `assessed`（`scenarios: []` 也是合法结论）。不要用 `unknown` 表达「拿不准」——分层验收完整档下它会让验收判 FAIL。留着脚手架的 `pending` 会报违规。
+- **`shared_change: true`** 要求本次提案级验收执行全部用例（只在完整档生效）：改了共用模块且说不清波及范围，或改动风险高。依赖升级、构建或测试配置改动不必写——verify 会按改动文件自己识别。
+- **档位**：简易档不读这一段；完整档纳入有 delta 的场景与 `verify.layered.shared_paths` 覆盖的场景，声明不可用时在执行任何测试之前判 FAIL（`layered_declaration_unusable`）。两种档位下都要写对——项目随时可能切换档位。
+- **change-lint**：`affected_scenarios_missing` / `affected_scenarios_unknown` / `affected_scenarios_without_delta` 是警告（也要处理）；`pending`、结构非法、理由为空、编号重复或场景不存在报违规 `affected_scenarios_invalid`。交付前同时查看 `openlogos layered status --format json` 的 `plan.gate_block`。
+- 提案改动核心流程时，在提案中一并提出主链路用例是否需要调整，由用户在批准方案时决定。
 
 ## tasks.md
 
@@ -132,6 +153,31 @@ change-lint 只读，运行无需授权。通过它**不等于**授权合并—�
 - `MODIFIED` 中原样保留未变更的结构化 ID；删除条目用 `REMOVED-ITEMS` 显式点名。
 - 标题重复时使用标题路径锚（`父级 > 子级`）或序数锚（`标题 [2]`）。
 - 写完后从磁盘读回每个文件，再勾选对应的 `[delta]` 任务。
+- **同一目标只能有一份 delta**，按 effective view（已合并目标 + 本提案对它的 delta）书写。
+
+### 正文标题层级
+
+`ADDED` / `MODIFIED` 段的正文标题在合并时会被重定位：正文最浅标题不深于段标题下一级时，全部正文标题整体下沉，使最浅标题恰好落在段标题下一级，相对层级不变。顶层 `## ADDED` 合成为 H2，`父 > 子` 形式的 `ADDED` 为父章节级别加一，`MODIFIED` 为目标章节的级别。最终级别不能超过 H6——顶层 `ADDED` 段的正文标题最多相差 3 级。
+
+越界时 change-lint 报 `delta_heading_too_deep`，merge 同样拒绝。改法：保留最浅标题，只上提过深的小节（整体上提会被重定位补回），或改成加粗段落标题；不要在 H6 章节下 `ADDED` 子章节——挂到 H5 或更浅的父章节下。
+
+### 新建整篇 Markdown 文档
+
+| 写法 | 形态 | 标题 | 适用 |
+|------|------|------|------|
+| 整文件封装 | 首行 `## ADDED — <目标路径>（新文件，整文件）`（路径逐字等于合并目标），其后是文档最终字节 | 原样落盘 | 需要沿用较深层级的文档（如以 `#####` 写验收条件的需求文档）；只在目标尚不存在时受理 |
+| 章节 `ADDED` | 一个 `## ADDED — <文档标题>` 段，段标题即合并后的文档标题 | 按上面的规则重定位 | 层级较浅的文档 |
+
+章节写法下，段内不要再写与段标题同名的标题——合成后出现两个同名章节，锚无法解析（`delta_section_anchor_unresolvable`）。正文直接从第一个小节写起；0.16.49 起场景 CREATE 模板的正文也从 `## 场景目标` 写起。
+
+### 普通 JSON 与 SQL 增量迁移
+
+- `api/` 下未声明 `openapi` 的 `.json`（JSON Schema、追溯表等）是普通 JSON：只查重复键与语法。不要为过检查补 `openapi` / `info` / `paths`；整文件替换已有的 OpenAPI 文件时必须保留 `openapi` 声明。
+- `database/` 下给已有表加列、加约束、加索引，写成**独立的新迁移文件**（整文件 `ADDED`）：至少一条 `ALTER TABLE` 或 `CREATE [UNIQUE] INDEX`，并注明迁移与回滚。不要用增量迁移整份替换已有的建表文件。
+
+## 合并之后只改 delta
+
+提案合并之后（存在 `SPEC_MERGED`）、归档之前，所有合并目标——包括根目录 `spec/`、`skills/`——只能改本提案 `deltas/` 下对应的 delta，由增量合并 `openlogos merge <slug>` 落盘。不得直接修改主文档，也不得「delta 与主文档各改一遍」；guard 会拒绝，经 Bash 写入时事后报告。自测需要新内容时，改 delta、等合并落盘后再测。已直接改过的：与新 delta 合并结果逐字相同的由普通 merge 自动采用；其余用 `openlogos merge <slug> --restore-drift` 存为 `reviews/drift/` 下的补丁，再按 delta 写回。
 
 ## 产出
 

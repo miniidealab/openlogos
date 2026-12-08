@@ -31,6 +31,7 @@ Based on sequence diagrams, API specifications, and DB constraints, design unit 
 5. Extract scenario test cases from EX exception cases (exception paths)
 6. Reverse-validate coverage against Phase 1/2 acceptance criteria
 7. Build a table that traces each acceptance criterion to its test cases
+8. Mark cases that need a person as `[manual]`, list the machine requirements of the automated ones, and propose main-path cases
 
 ## Test Case ID Convention
 
@@ -88,6 +89,43 @@ This checklist is a self-check for the test designer. `openlogos verify` does no
 ```
 
 This table is a writing practice: it shows that every acceptance criterion has at least one test case. `openlogos verify` does not parse it. The Gate 3.6 verdict depends only on the test case IDs in the first column of the test tables and their results: the result ledger must be consistent, with zero failed and zero uncovered cases (see [`verify`](/cli/verify)).
+
+## `[manual]` cases: needs a person
+
+`[manual]` after the ID in the first cell marks a UT / ST / SMOKE case that **needs a person** (since 0.16.24); `[manual/<platform>]` marks one a person runs only on that platform. `openlogos verify` leaves UT/ST manual cases out of coverage and `openlogos smoke` leaves manual SMOKE out of the automated set; they are run by a person at smoke time in environments with manual acceptance enabled, and recorded with `openlogos accept` (see [Environments](/specs/environments)).
+
+**The test, for every case**: keep the prepared machine, switch to a new version under test, remove the previous version's results and manual evidence — can the verify command produce valid evidence for the new version on its own?
+
+- **Yes** → no person needed, no `[manual]`. Evidence the machine issues, collects or fetches itself (a container started in the test, a generated temporary certificate) is fine.
+- **No** → `[manual]`. Typical cases: watching real TTY/PTY or UI rendering, clicking system dialogs or keychain prompts, plugging devices or external hardware, installing a signed build on a real device, logging into a real account, entering a verification code, providing fresh credentials or evidence each version.
+
+Preparing the machine once (installing Docker, a JDK, a compiler, starting a local service) is **not** a person in the loop, provided that:
+
+1. **The requirements are listed** as entries handed to [`change-writer`](/skills/change-writer) for the proposal's Acceptance Criteria, which a `[code]` task writes into `verify.requirements`: `env:<NAME>`, `command:<name>`, or `check:<name>` with a **read-only** check command (a cross-platform `node` script is recommended).
+2. **Platform-limited cases skip only on their real condition**: when the platform, identity or capability does not apply, the reporter writes `reason_code: "platform-unavailable"` with a `detail` naming the condition. When the case does apply but a tool is missing, it must not skip — make the tool a `check:` entry so verify's pre-check reports `verify_env_not_ready`.
+
+Helper test code for manual cases must stay out of the default verify entry (separate file names, groups or entries) — filtering results afterwards is not enough, because a started test may hang on input or a system dialog.
+
+**Manual SMOKE** (since 0.16.25): write `| SMOKE-<module>-<seq> [manual] | … |` for checks a person must do every release; write no runner and no result rows for them (a result row fails the gate with `manual_smoke_result_id`), and describe what to do and what counts as a pass. Keep the first cell as "bare ID + marker". Cases that must be re-run on every release regardless of the change are chosen by people in the registry's `manual_acceptance.regression`; test-writer only **suggests** them in its hand-over.
+
+## Post-deployment smoke cases
+
+When the deployment plan says the module needs deployment, design `SMOKE-{module}-{seq}` cases from it (health checks, core entry points, migrations, static assets, configuration and secrets, a minimal critical path, logs). Each new or changed automated `SMOKE-*` case requires a smoke runner in the `[code]` tasks that writes its result to `smoke-results.jsonl`.
+
+## Main-path cases
+
+Main-path cases (since 0.16.27) are the cases whose failure means the product is unusable. With layered verification enabled, every proposal-level verify runs them, so they must be **few, fast and absolutely stable**. List them in a `## Main Path Cases` (or `## 主链路用例`) subsection of the test-case document — never as a marker in the table:
+
+```markdown
+- UT-S01-01 — the user can log in
+- ST-S01-02
+```
+
+- Include a case only if all three hold: its failure means the core task cannot be done; it is fast; it is stable. **A case that ever failed intermittently does not belong** — a main-path case that passes only on rerun fails the verify (`main_path_flaky`).
+- Never list `[manual]` or SMOKE cases, IDs not defined in this document, or duplicates; one subsection per document.
+- The project-wide total is capped by `verify.layered.main_path_max` (default 50); going over fails the verify.
+- The product owner and developers decide the main path. The Skill only proposes additions, removals or replacements in the proposal for the user to approve.
+- `openlogos change-lint` warns `main_path_invalid` / `main_path_over_limit`; with layered verification on, verify fails on them before running any test.
 
 ## Outputs
 

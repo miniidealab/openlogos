@@ -48,7 +48,7 @@ When the project has a `logos/environments.yaml` registry (see [Environment Regi
 
 - A `deploy` record is appended to the local deployment ledger `logos/.openlogos-runtime/deployments.jsonl` (the same ledger used by `smoke --env`, `deploy` and `env`). The ledger is written first and `DEPLOY_DONE` last, so a marker on disk always has its ledger record; if any step fails, tasks, markers and the ledger line are restored and the command ends with `DEPLOY_DONE_WRITE_FAILED`.
 - `--format json` adds a `deployment` object (`deploy_id`, `environment`, `ref`, `ref_source`, `observed_head`, `ledger_written`).
-- Environments with promotion or approval gates (`promote_from`, or `require_approval: true`) cannot be recorded by hand: `deploy-done --env` refuses them with `DEPLOY_DONE_GATED_ENV`. Deploy those environments with [`openlogos deploy`](/cli/deploy), which checks the gates first.
+- Environments with promotion, approval or release-level gates (`promote_from`, `require_approval: true`, or `require_release_pass: true`) cannot be recorded by hand: `deploy-done --env` refuses them with `DEPLOY_DONE_GATED_ENV`. Deploy those environments with [`openlogos deploy`](/cli/deploy), which checks the gates first. For `require_release_pass`, the only way through is a real `openlogos verify --release` PASS on the commit — not `deploy-done`.
 
 Without a registry, `deploy-done` behaves exactly as before: `--env` is stored as a plain label and no ledger is written.
 
@@ -86,7 +86,7 @@ If the proposal does not need smoke, the last line suggests `openlogos archive <
 | `ENV_REGISTRY_INVALID` | `logos/environments.yaml` exists but is invalid | Fix it; `openlogos env check` lists every problem |
 | `ENV_REQUIRED` / `ENV_UNKNOWN` | Registry present but `--env` missing, or it matches no id / alias | Pass a registered id or alias |
 | `ENV_REF_UNRESOLVED` | `--ref` does not resolve to a commit | Pass an existing tag, branch or commit |
-| `DEPLOY_DONE_GATED_ENV` | The environment has `promote_from` or `require_approval: true` | Use `openlogos deploy --env <id>` |
+| `DEPLOY_DONE_GATED_ENV` | The environment has `promote_from`, `require_approval: true` or `require_release_pass: true` | Use `openlogos deploy --env <id>` |
 | `DEPLOY_DONE_WRITE_FAILED` | A write step failed after the checks passed | Read the message (it says what was restored) and re-run |
 
 No tasks are checked, no marker is written and nothing is added to the ledger when any check fails.

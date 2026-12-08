@@ -73,8 +73,25 @@ launched 项目生成的 **Change Management** 章节写明 guard 机制、提�
 
 - **未收敛代码**——`gate:implement:loop-exhausted`：达到迭代上限仍未通过测试的代码绝不放行。
 - **部署审批与晋级**——目标环境要求审批而该版本未获审批，或晋级检查未通过（`DEPLOY_APPROVAL_REQUIRED` / `DEPLOY_PROMOTION_UNVERIFIED`）。部署停在「等待审批」或「晋级未满足」，由人审批后重新驱动即可继续。AI 不得自行执行 `openlogos approve`、不得加 `--force-promote`、不得换环境或版本、不得改用手工部署或 `deploy-done`，也不得修改已配置门禁的 `logos/environments.yaml` 来关闭门禁。
+- **发布级验收**——目标环境要求发布级验收（`require_release_pass: true`）而该提交在本机平台上没有发布级 PASS（`DEPLOY_RELEASE_UNVERIFIED`）。部署停在「发布级验收未满足」，没有越过参数，`--force-promote` 也不越过它。AI 不得修改 `require_release_pass` 关闭门禁、不得换环境或版本、不得改用手工部署或 `deploy-done`，也不得伪造或编辑发布级运行记录；满足它只能靠该提交上真实通过的 `openlogos verify --release`（按 verify 的授权规则执行）。
+- **等待人工验收**——冒烟阶段「等待人工验收」且仍有未记录的人工用例（`gate.result=PENDING` / `manual_acceptance_pending`，驻留态 `awaiting-manual-acceptance`）。人工验收结果只能由人记录：AI 不得执行 `openlogos accept`（任何参数形态），不得修改 `manual_acceptance` 关闭人工验收，也不得为人工用例伪造 smoke 结果；人在终端或 RunLogos 界面记录后，宿主重新驱动 `openlogos smoke` 即可继续。
+- **外部环境定义**——外部环境定义只能由派发部署任务的执行机（如 RunLogos Team 的执行机）提供，它覆盖的环境不再执行仓库登记表上的门禁。AI 不得设置或修改 `OPENLOGOS_EXTERNAL_ENVIRONMENTS`，不得生成、修改或替换外部环境定义文件，也不得借此改变部署目标或绕过审批、晋级、发布级验收与人工验收。
 
-旧版 CLI 生成的项目，升级后执行 `openlogos sync` 即获得第二条硬红线。
+旧版 CLI 生成的项目，升级后执行 `openlogos sync` 即获得新增的硬红线。
+
+同一章节还包含以下条款：
+
+- **规格提交清单**——流程第 5 步：`openlogos merge` 之后按它给出的规格提交清单入库（`git add -f -- <清单>`，被 `.gitignore` 排除的新规格也一并入库），不执行无路径参数的 `git add -u` / `git add .`。
+- **保护范围配置**——`.gitignore`、`.git/info/exclude` 与 `logos/logos.config.json` 的 `guard` 字段决定 guard 的保护范围，不得直接修改，改用 `openlogos ignore add|remove …` / `openlogos exempt add|remove …` 经宿主审批执行。`logos/logos.config.json` 的其他字段（如 `verify.requirements`）只在已立案且属于当前提案范围时，由实现任务直接修改。
+- **合并之后改规格**——提案存在 `SPEC_MERGED` 后，其中记录的合并目标（包括根目录 `spec/`、`skills/`，不只 `logos/resources/`）只能改本提案 `deltas/` 下对应的 delta，再经 `openlogos merge <slug>` 落盘。与新 delta 合并结果相同的直接改动由普通 merge 自动采用，其余用 `openlogos merge <slug> --restore-drift`。三种生命周期视图都生成这一条。
+
+## openlogos CLI 规则章节
+
+该章节除「运行 `openlogos` 前先 cd 到项目根目录」外，还说明分层验收。它在 `initial`、`launched`、`mixed` 三种视图中都生成，没有命令拦截的宿主也能收到：
+
+- 开启或关闭分层验收（`verify.layered.enabled`）不需要立案，也不要直接编辑配置文件。在 Claude Code 与 Cursor 中执行 `openlogos layered enable` / `openlogos layered disable`，由宿主原生审批决定；在其他宿主（Qoder、WorkBuddy、ZCode、Codex、OpenCode 等）中 AI 不得执行，由用户在终端执行。命令提示需要先同步时先执行 `openlogos sync`。`openlogos layered status` 不受限。
+- 两个档位：`openlogos layered enable --lite`（本提案用例 + 主链路用例）与 `openlogos layered enable`（另含有 delta 的受影响场景的用例）。完整档下「受影响场景」段缺失或无效、或提案起点不可用时，提案级验收在执行测试之前判失败；说不清波及范围时声明 `shared_change: true`。
+- 分层开启后，交付前自测只运行 `openlogos layered status --format json` 的 `plan.eligible_test_ids` 对应的测试，不自跑全量，也不为取清单运行 `openlogos verify`；`plan.gate_block` 不为空时先修正提案。全量回归在发布前用 `openlogos verify --release` 完成。
 
 ## Active Skills 章节
 

@@ -83,11 +83,17 @@ openlogos exempt add|remove|list <path>      # guard.exempt：无需立案的已
 
 两者都必须单独调用（只允许 `cd <目录> &&` 前缀），与其他命令组合一律阻断。Claude Code 在 `default` / `acceptEdits` 权限模式下由宿主对这一次调用弹出审批；其他权限模式或无人值守运行时直接阻断，请在终端自行执行。Cursor 经 `beforeShellExecution` 请求审批。RunLogos 等宿主 driver 不得代替用户批准这类审批。
 
+记录冒烟阶段人工验收结果的 `openlogos accept`（0.16.25 起）以同样方式受限，任何参数形态都受限；ZCode、Qoder、WorkBuddy 适配层在任何提前放行之前一律拒绝它。
+
 ### 已配置门禁的环境登记表
 
-`logos/environments.yaml` 平时是内置默认豁免（运维配置）。一旦文件中出现 `promote_from` 或 `require_approval` 字段名，它就是门禁策略来源：豁免与 `guard.exempt` 都不再适用，活跃提案也不构成放行理由，AI 对该文件的修改、shell 写入、移动与删除都要经宿主原生审批（宿主无法弹窗时阻断）。详见 [`openlogos ignore` / `openlogos exempt`](/zh/cli/ignore-exempt)。
+`logos/environments.yaml` 平时是内置默认豁免（运维配置）。一旦文件中出现 `promote_from`、`require_approval` 或 `require_release_pass` 字段名，或写了 `manual_acceptance` 字段，它就是门禁策略来源：豁免与 `guard.exempt` 都不再适用，活跃提案也不构成放行理由，AI 对该文件的修改、shell 写入、移动与删除都要经宿主原生审批（宿主无法弹窗时阻断）。0.16.46 起，只**读取**登记表的 shell 命令（带 `2>/dev/null` 或 `2>&1` 的查询、搜索词里含 `cp` 或 `>` 的 `grep` 等）不再被误判为写入。详见 [`openlogos ignore` / `openlogos exempt`](/zh/cli/ignore-exempt)。
 
-已知限制：ZCode、Qoder、WorkBuddy 适配层目前尚未实施上述部署审批类命令限制与受门登记表保护；使用这些宿主时，请在自己的终端里执行审批。
+已知限制：ZCode、Qoder、WorkBuddy 适配层目前尚未实施 `approve` / `--force-promote` 的限制与受门登记表保护；使用这些宿主时，请在自己的终端里执行审批。
+
+### 合并目标只经 delta 修改
+
+0.16.43 起，提案合并之后（存在 `SPEC_MERGED`）、归档之前，`SPEC_MERGED` 记录的合并目标——包括根目录 `spec/`、`skills/`，不只 `logos/resources/`——只能改本提案 `deltas/` 下对应的 delta，由增量合并 `openlogos merge <slug>` 落盘。Claude Code、ZCode、Qoder、WorkBuddy 的 guard 拒绝直接写这些文件，并给出应改的 delta 文件路径；Bash 写入与 Cursor 编辑在事后报告。见[修正已合并的提案](#修正已合并的提案)。
 
 ## 两档授权
 
@@ -95,6 +101,9 @@ openlogos exempt add|remove|list <path>      # guard.exempt：无需立案的已
 - **全自动（`openlogos next --auto`）**——选择 `--auto` 即对整个提案给出 standing 授权：可跳的 flow 门自动放行，verify、部署、smoke、archive 与 `git push` 无需逐步确认。每次自动放行都追加记录到 `GATE_AUTO_PASSED`。
 - **硬红线（任何模式）**——`gate:implement:loop-exhausted`：达到迭代上限仍未通过测试的代码绝不放行，`--auto` 也不例外。
 - **硬红线（任何模式）**——目标环境要求审批而该版本未获审批，或晋级检查未通过（`DEPLOY_APPROVAL_REQUIRED` / `DEPLOY_PROMOTION_UNVERIFIED`）：部署停在「等待审批」或「晋级未满足」，由人审批后重新驱动即可继续。AI 不得自行执行 `openlogos approve`、不得加 `--force-promote` 越过晋级、不得换环境或版本、不得改用手工部署或 `deploy-done`，也不得修改已配置门禁的 `logos/environments.yaml` 来关闭门禁。
+- **硬红线（任何模式）**——目标环境要求发布级验收（`require_release_pass: true`）而该提交在本机平台上没有发布级 PASS（`DEPLOY_RELEASE_UNVERIFIED`）：没有越过参数，`--force-promote` 也不越过它。满足它只能靠该提交上真实通过的 `openlogos verify --release`（按 verify 的授权规则执行）；AI 不得修改 `require_release_pass`、换环境或版本、改用手工部署或 `deploy-done`，也不得伪造发布级运行记录。
+- **硬红线（任何模式）**——冒烟阶段「等待人工验收」且仍有未记录的人工用例（`gate.result=PENDING`，驻留态 `awaiting-manual-acceptance`）：人工验收结果只能由人记录。AI 不得执行任何形态的 `openlogos accept`，不得修改登记表的 `manual_acceptance`，也不得为人工用例伪造 smoke 结果。
+- **硬红线（任何模式）**——外部环境定义（`OPENLOGOS_EXTERNAL_ENVIRONMENTS`）只能由派发部署任务的执行机（如 RunLogos Team 的执行机）提供。AI 不得设置或修改该环境变量，不得生成、修改或替换外部环境定义文件，也不得借此改变部署目标或绕过审批、晋级、发布级验收与人工验收。
 
 merge 之后、代码完成之后、归档之后，AI 都会自动提交（并告知用户）。详见 [`openlogos next`](/zh/cli/next)。
 
@@ -104,8 +113,40 @@ merge 之后、代码完成之后、归档之后，AI 都会自动提交（并�
 
 `openlogos change` 会写出完整模板；请在模板上原地逐段填写，不要整篇重写。必填章节由 `openlogos change-lint`（L0）检查：变更原因、变更类型、变更范围、部署影响、变更概述、决策澄清。模板还包含可选的「最小实现论证」和「UI/UX 变更声明」块（GUI 项目由 L7 检查）。
 
-- **部署影响**是提案级部署决策。「无需部署」即不写 `[deploy]` 分节；「需要部署」即写 `[deploy]` 分节，并更新部署方案（或引用一份已合并的部署方案）。
+- **部署影响**是提案级部署决策。「无需部署」即不写 `[deploy]` 分节；「需要部署」即写 `[deploy]` 分节，并更新部署方案（或引用一份已合并的部署方案）。0.16.45 起英文提案的 `Deployment required` / `Smoke required` / `Deployment reason` 与中文同样被读取；写了不部署却留着 `[deploy]` 分节时报 `deployment_decision_conflict`。
+- **提案默认部署环境**——[环境登记表](/zh/specs/environments)配置了 `proposal_default_env` 时，新提案默认需要部署到该环境，纯文档、纯规格类提案也一样（0.16.45 起）。`openlogos change` 据此预填「部署影响」（需要部署、影响环境、带环境 id 的部署原因占位）与 `[deploy]` 分节。只有用户的明确原话（「这次不部署」或指定其他环境）可以覆盖；AI 自己认为不必部署不构成覆盖。没有适用的默认环境时模板不变。
 - **决策澄清**中放 `openlogos/clarification@1` 块，覆盖五类影响——`data`、`compatibility`、`security_privacy`、`public_release`、`external_commitment`——以及用户做出的决定。部署与公开发布分别决策。该块是写给人看的记录，不是硬门。详见 [`openlogos change`](/zh/cli/change)。
+
+#### 验收标准
+
+0.16.24 起，模板在「决策澄清」与「变更概述」之间有「验收标准」段，让用户批准方案时就看到本次验收需要什么。三个字段都必须填写（没有就写「无」）：
+
+- **自动验收环境要求**——自动用例需要的机器条件，写成预期写入 `verify.requirements` 的反引号条目：`` `env:<变量名>` ``（只写名字）、`` `command:<命令名>` ``（`PATH` 上的命令）、`` `check:<检查名>` ``（由检查命令确认的条件）。`[code]` 任务须把它们写入 `logos/logos.config.json`；`openlogos verify` 在执行任何命令之前对账，漏写以 `acceptance_requirement_undeclared` 判 FAIL。
+- **平台限定用例**——只在特定平台、执行身份或平台能力下执行的用例 ID；条件不成立时写平台跳过原因。
+- **需要人参与的验收**——本次新增或修改的 `[manual]` UT / ST / SMOKE 用例，以及它们将在哪个开启了人工验收的环境的冒烟阶段执行。
+
+缺段只警告（`acceptance_criteria_missing`）；字段缺失、为空、仍是占位或条目格式非法报违规（`acceptance_criteria_invalid`）。详见[测试结果](/zh/specs/test-results)。
+
+#### 受影响场景
+
+0.16.27 起，模板在「验收标准」之后有「受影响场景」段——一个 fenced YAML 块，说明本提案的 delta 波及了哪些已有场景：
+
+```yaml
+schema: openlogos/affected-scenarios@1
+assessment: assessed         # pending（未填写）| assessed | unknown
+shared_change: false         # true 表示要求本次提案级验收执行全部用例
+scenarios:
+  - id: S13
+    reason: 修改了 verify 的门禁判定，S13 的结果读取用例依赖它
+```
+
+- **只声明有 delta 的场景**——本提案改了该场景的场景文档，或新增、修改、删除了其测试用例文档中的用例。声明了却没有 delta 的场景给出警告 `affected_scenarios_without_delta`，也不会为它额外执行用例。
+- **`shared_change: true`** 表示作者要求本次提案级验收执行全部用例（只在完整档生效）。改了共用模块、说不清波及范围时使用；依赖升级、构建或测试配置改动不必写 `true`。
+- **`assessment: unknown`** 是合法取值，但不要用它表达「拿不准」：分层开启时它会让验收判 FAIL。应写 `assessed` 并把 `shared_change` 写成 `true`。
+- **change-lint**：缺段与 `unknown` 只警告（`affected_scenarios_missing`、`affected_scenarios_unknown`）；仍为 `pending`、结构非法、理由为空、编号重复或场景不存在报违规（`affected_scenarios_invalid`）。
+- **verify 怎么用**（仅分层验收开启时）：**简易档**（`openlogos layered enable --lite`）不读这一段，只执行本提案用例与主链路用例。**完整档**纳入有 delta 的场景与 `verify.layered.shared_paths` 覆盖的场景；声明不可用（缺失、非法、`unknown`、场景不存在）时，提案级验收在执行任何测试之前判 FAIL（`layered_declaration_unusable`，0.16.39 起），提案起点不可用判 FAIL（`layered_base_ref_unavailable`）——声明了 `shared_change: true` 时除外。
+
+未开启分层验收的项目不读取这一段。详见[测试结果](/zh/specs/test-results)。
 
 ### tasks.md
 
@@ -148,6 +189,9 @@ Delta 文件使用带标记的章节：
 - 标题即**章节锚**，必须恰好命中目标文档中的一个章节；标题重复时用 `父级 > 子级` 或 `标题 [2]`。
 - `MODIFIED` 替换到下一个同级或更高级标题为止——改写多个章节时每节各写一个块。
 - `MODIFIED` 章节中未变更的结构化 ID 必须原样带上；部分删除写成 `MODIFIED`（剩余内容）+ `REMOVED-ITEMS`（点名被删 ID）。
+- **正文标题会被重定位。** 正文最浅标题浅于段标题下一级时，全部正文标题整体下沉，使它落在段标题下一级，相对层级不变（顶层 `ADDED` 段合成为 H2，正文从 H3 起）。最终级别不能超过 H6，所以顶层 `ADDED` 段的正文标题最多相差 3 级。越界时 `openlogos change-lint` 报 `delta_heading_too_deep`（exit 2），`merge` 同样拒绝（0.16.49 起）。整体上提无效——只上提过深的小节，或改成加粗段落标题；不要在 H6 章节下 `ADDED` 子章节。
+- **新建整篇 Markdown 文档**有两种写法：**整文件封装**——首行 `## ADDED — <目标路径>（新文件，整文件）`，其后是文档最终字节，标题原样落盘（只在目标尚不存在时受理）；或**章节 `ADDED`**——段标题即文档标题，段内不要再写同名标题。
+- 非 Markdown 目标使用整文件控制行。`api/` 下未声明 `openapi` 的 `.json` 是普通 JSON（只查重复键与语法）；`database/` 下只含 `ALTER TABLE` / `CREATE INDEX` 的 `.sql` 是增量迁移，写成独立的新文件并注明迁移与回滚（0.16.38 起）。
 
 delta 目录镜像主文档目录，嵌套路径原样保留：
 
@@ -180,7 +224,7 @@ delta 目录镜像主文档目录，嵌套路径原样保留：
    └── openlogos merge <slug>
    └── 一次调用：准入（= change-lint）→ 按章节锚合成 → 原子落盘
        → 最后写含 test_change_set 的 SPEC_MERGED。全有或全无。
-   └── AI 提交规格变更
+   └── AI 按规格提交清单提交规格变更（git add -f -- <清单>）
 
 5. 规划切片（slice-planner）
    └── slices.json → openlogos slice plan --file slices.json
@@ -204,7 +248,20 @@ delta 目录镜像主文档目录，嵌套路径原样保留：
 
 ### 修正已合并的提案
 
-第 4 步之后如需修改 delta，直接修改后再次运行 `openlogos merge <slug>`。命令按记录的合并基线增量修正（`result:"amended"`），清除 `VERIFY_*` / `DEPLOY_DONE` / `SMOKE_*`，使修正后的规格重新验收，`[code]` 与切片批准保持不变。`openlogos status --format json` 以 `spec_amend` 展示待应用状态。若有已合并目标被手工修改，修正会被拒绝并给出核对指引——这类修正请另立新提案。详见 [`openlogos merge`](/zh/cli/merge)。
+第 4 步之后如需修改 delta，直接修改后再次运行 `openlogos merge <slug>`。命令按记录的合并基线增量修正（`result:"amended"`），清除 `VERIFY_*` / `DEPLOY_DONE` / `SMOKE_*`，使修正后的规格重新验收，`[code]` 与切片批准保持不变。`openlogos status --format json` 以 `spec_amend` 展示待应用状态。详见 [`openlogos merge`](/zh/cli/merge)。
+
+**合并之后只改 delta。** 归档之前不要直接修改合并目标，也不要「delta 与主文档各改一遍」（guard 会拒绝，见[上文](#合并目标只经-delta-修改)）。自测需要新内容时，改 delta，等增量合并落盘后再测。已经直接改过合并目标（漂移）时，0.16.43 起：
+
+- 与新 delta 合并结果逐字相同的改动，由普通 `openlogos merge <slug>` **自动采用**；`status` 的 `spec_amend` 以 `drift_adoptable` / `drift_blocked` 给出判断；
+- 其他改动会使修正以 `MERGE_AMEND_DRIFT` 拒绝。执行 `openlogos merge <slug> --restore-drift`：先把直接改动存为提案目录 `reviews/drift/` 下的补丁，再按 delta 写回（结果为 `drift-restored`），补丁的去留交给评审。写回过程中目标又被保存时返回 `MERGE_AMEND_DRIFT_CHANGED`。`--restore-drift` 与 `merge` 属同一授权。
+
+### 合并后的规格提交：规格提交清单
+
+项目可能用 `.gitignore` 排除 `logos/resources/` 等规格目录，此时 `git add -u` 或 `git add .` 会悄悄漏掉合并新写出的文件。0.16.47 起，`openlogos merge` 成功后给出**规格提交清单**（JSON `commit_paths`，文本输出附一行 `git add -f -- <清单>`），包括合并写出的目标、撤回时写回原状的目标、采用或写回的漂移目标、资源索引或决策计数器有变化时的 `logos/logos-project.yaml`，以及已落盘的原型产物。
+
+- AI 只按该清单执行 `git add -f -- <清单>`；确需一并提交的其他已跟踪文件（如提案目录内的记录）逐一用 `git add -u -- <path>` 指定。
+- 不执行无路径参数的 `git add -u` / `git add .`——它们会把与本次合并无关的改动带进规格提交。不改 `.gitignore`，也不强制入库清单之外被忽略的文件。
+- 合并已落盘、尚未暂存时中断，重新执行 `openlogos merge <slug>` 返回 `already-merged` 并取回同一份清单；合并后被编辑过的文件列入 `commit_paths_edited`，提交前先核对。
 
 ## launched 流程
 
@@ -242,7 +299,7 @@ plan → spec → merge → slice → implement → deliver → close
 ## Git 集成
 
 - 每个变更提案对应一个 Git 分支：`change/{change-name}`
-- merge 后的规格提交、实现后的代码提交以及归档提交由 AI 自动完成；`git push` 是人类确认点
+- merge 后的规格提交（按[规格提交清单](#合并后的规格提交规格提交清单)暂存）、实现后的代码提交以及归档提交由 AI 自动完成；`git push` 是人类确认点
 - `logos/changes/archive/` 提供变更历史，仅供审计，从不用于还原主文档
 - CI 可用 [`openlogos impact`](/zh/cli/impact) 把只含归档的提交识别为生命周期记账
 
@@ -252,6 +309,7 @@ plan → spec → merge → slice → implement → deliver → close
 openlogos change add-remember-me            # 创建变更提案 + guard
 openlogos change-lint                       # 交付检查（须 exit 0）
 openlogos merge add-remember-me             # 一次调用原子合并 / 增量修正
+openlogos merge add-remember-me --restore-drift  # 把直接改动存为补丁，再按 delta 写回
 openlogos slice plan --file slices.json     # 写入 [code] 切片 + TEST_SLICE_MANIFEST.json
 openlogos verify                            # Gate 3.6
 openlogos archive add-remember-me           # 归档已完成的变更

@@ -32,6 +32,7 @@ export const CONFIG_REL = 'logos/logos.config.json';
 export const POLICY_REL = 'scripts/repo-release-policy.json';
 export const HISTORY_REL = 'logos/resources/verify/history';
 export const PENDING_DIR_REL = 'logos/.openlogos-runtime/deploy-pending';
+export const GUARD_REL = 'logos/.openlogos-guard';
 export const EVIDENCE_BEGIN = '<!-- openlogos-release-evidence:begin -->';
 export const EVIDENCE_END = '<!-- openlogos-release-evidence:end -->';
 const WIN = process.platform === 'win32';
@@ -43,8 +44,16 @@ export function loadPolicy(root) {
   return JSON.parse(readFileSync(join(root, POLICY_REL), 'utf-8'));
 }
 
+/**
+ * 只有需要经 shell 解析批处理入口（Windows 上的 openlogos.cmd）的命令才走 shell；git 直接以参数数组执行，
+ * 避免 cmd.exe 把 `<SHA>^{commit}` 中的 `^` 当作转义符吞掉（code-r1 F3）。
+ */
+export function needsShell(cmd, platform = process.platform) {
+  return platform === 'win32' && cmd !== 'git';
+}
+
 function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: 'utf-8', shell: WIN, maxBuffer: 64 * 1024 * 1024, ...opts });
+  const r = spawnSync(cmd, args, { encoding: 'utf-8', shell: needsShell(cmd), maxBuffer: 64 * 1024 * 1024, ...opts });
   return { status: r.error ? null : r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', error: r.error ?? null };
 }
 function git(root, args) {
@@ -253,12 +262,23 @@ export function tag(root, { commit, tag: name }, policy = loadPolicy(root)) {
   if (!name || name.startsWith('-')) fail('缺少 --tag <vX.Y.Z>');
   const sha = resolveCommit(root, commit);
   if (git(root, ['rev-parse', '--verify', '--quiet', `refs/tags/${name}`])) fail(`tag ${name} 已存在；失败的 tag 不删除、不复用，请以新 patch 版本重新发布`);
-  // tag 与 prod 版本通道未决记录必须是同一提交（code-r1 F4）：否则账本记的是未决记录的提交，发布的却是 tag 的提交
+  // tag 与 prod 未决记录必须是同一提交（code-r1 F4）：否则账本记的是未决记录的提交，发布的却是 tag 的提交
   const pendingPath = join(root, PENDING_DIR_REL, `${policy.prod.id}.json`);
-  if (!existsSync(pendingPath)) fail(`prod 没有未决部署记录；请先执行 openlogos deploy --env ${policy.prod.id} --channel version --ref ${sha} 过门`);
+  if (!existsSync(pendingPath)) fail(`prod 没有未决部署记录；请先过门：${channelsHint(policy, sha)}`);
   let pending = null;
   try { pending = JSON.parse(readFileSync(pendingPath, 'utf-8')); } catch { fail(`prod 未决部署记录无法解析：${pendingPath}`); }
-  if (pending.channel !== 'version' || pending.mode !== 'agent') fail(`prod 未决部署记录不是版本通道的 agent 部署（channel=${pending.channel}，mode=${pending.mode}）`);
+  if (pending === null || typeof pending !== 'object') fail(`prod 未决部署记录无法解析：${pendingPath}`);
+  if (pending.environment !== policy.prod.id) fail(`prod 未决部署记录的环境是 ${pending.environment}，不是 ${policy.prod.id}`);
+  if (pending.mode !== 'agent') fail(`prod 未决部署记录的 mode=${pending.mode}，不是 agent 部署；${channelsHint(policy, sha)}`);
+  if (pending.channel === 'proposal') {
+    // 发布提案内经提案通道过门（release-0-16-52 决策 C12）：未决记录的提案须是 guard 记录的唯一活跃提案
+    const active = activeChange(root);
+    if (typeof pending.slug !== 'string' || pending.slug === '') fail(`prod 未决部署记录是提案通道，但没有提案名；${channelsHint(policy, sha)}`);
+    if (active === null) fail(`prod 未决部署记录是提案通道（提案 ${pending.slug}），但 ${GUARD_REL} 缺失或无法解析，无法确认它是当前活跃提案；${channelsHint(policy, sha)}`);
+    if (active !== pending.slug) fail(`prod 未决部署记录的提案 ${pending.slug} 与 ${GUARD_REL} 的活跃提案 ${active} 不一致；提案通道须与 guard 的活跃提案一致。${channelsHint(policy, sha)}`);
+  } else if (pending.channel !== 'version') {
+    fail(`prod 未决部署记录的通道 channel=${pending.channel} 不受理；${channelsHint(policy, sha)}`);
+  }
   if (pending.ref_requested !== sha) fail(`prod 未决部署记录的提交是 ${pending.ref_requested}，不是要打 tag 的 ${sha}；tag、发布级运行与未决记录必须是同一提交`);
   const record = localReleaseRun(root, sha, policy);
   const dir = mkdtempSync(join(tmpdir(), 'openlogos-release-tag-'));
@@ -271,6 +291,23 @@ export function tag(root, { commit, tag: name }, policy = loadPolicy(root)) {
     rmSync(dir, { recursive: true, force: true });
   }
   return `已在 ${sha} 上创建注释 tag ${name}，嵌入发布级运行 ${record.run_id}`;
+}
+
+/** 两种合法过门通道的提示（release-0-16-52 决策 C12）。 */
+function channelsHint(policy, sha) {
+  return `合法通道有两种：没有活跃提案时用版本通道 openlogos deploy --env ${policy.prod.id} --channel version --ref ${sha}；在发布提案内（该提案即 ${GUARD_REL} 的活跃提案、处于 ready-to-deploy）用提案通道 openlogos deploy --env ${policy.prod.id}`;
+}
+
+/** guard 记录的活跃提案名；guard 缺失、无法解析或没有 activeChange 时为 null。 */
+function activeChange(root) {
+  const file = join(root, GUARD_REL);
+  if (!existsSync(file)) return null;
+  try {
+    const guard = JSON.parse(readFileSync(file, 'utf-8'));
+    return guard !== null && typeof guard === 'object' && typeof guard.activeChange === 'string' && guard.activeChange !== '' ? guard.activeChange : null;
+  } catch {
+    return null;
+  }
 }
 
 /* ─────────────────────────── check-tag ─────────────────────────── */

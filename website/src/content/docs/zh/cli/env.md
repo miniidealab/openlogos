@@ -51,6 +51,9 @@ openlogos env check [<id|alias>] [--probe] [--format json]
 | `last_deploy` | 最近一条任意结果的部署记录（`deploy_id`、`slug`、`ref`、`result`、`channel`、`mode`、`ref_requested`、`failure_reason` 等） |
 | `last_smoke` | 最近一次 smoke 记录（`result`、`env_evidence`、`fresh_results`、`deploy_env_confirmed`、`verified` 等） |
 | `promote_from` / `require_approval` / `open_approvals` / `promotion` | 只在配置了晋级或审批门禁的环境上出现，见 [`deploy`](/zh/cli/deploy) 与 [`approve`](/zh/cli/approve) |
+| `require_release_pass` | 只在环境条目写了该字段时出现：`deploy` 是否要求发布级 PASS，见 [`deploy`](/zh/cli/deploy) |
+| `manual_acceptance` | 只在配置了该字段时出现：`enabled`、`regression`，以及等待人工验收时的 `waiting`（`deploy_id` 与剩余人工用例 `remaining`），见 [`accept`](/zh/cli/accept) |
+| `source` / `target_sha256` | 只在提供了外部环境定义时出现（见下文） |
 
 `previous_ref`、`deploy_mode`、`deploy_in_progress` 只在启用部署执行后输出（某个环境配置了 `deploy`，或账本中已有 `openlogos deploy` 写出的记录）。`env show --format json` 另输出该环境经校验的 `deploy` 配置（脚本、工作流、方案章节等引用，不含命令与密钥值）。
 
@@ -94,6 +97,7 @@ openlogos env check --probe --format json
 | `ENV_PROBE_FAILED` | `--probe` 请求失败、超时或返回非 2xx |
 | `ENV_UNKNOWN` | id 或 alias 解析不到 |
 | `ENV_UNKNOWN_FIELD` | 仅警告：登记表含未知字段 |
+| `ENV_EXTERNAL_INVALID` | 设置了 `OPENLOGOS_EXTERNAL_ENVIRONMENTS`，但外部定义无法加载 |
 
 ## 相关命令
 
@@ -106,3 +110,11 @@ openlogos env check --probe --format json
 ## 查看模块环境
 
 多模块项目可在 `logos-project.yaml` 通过 `deployment_gates.<module>.environments` 声明模块的环境列表。`env list` 和 `env show` 仍读取项目登记表，模块声明用于指导 deploy 和 smoke 选取范围。
+
+## 发布级验收门禁
+
+环境写有 `require_release_pass` 时，`env show <id> --format json` 输出该字段。启用门禁前，请确认实际执行部署的 CLI 会输出它——旧版 CLI 上该字段只得警告、不生效。
+
+## 外部环境定义
+
+派发执行机设置了 `OPENLOGOS_EXTERNAL_ENVIRONMENTS`（一份 `openlogos/external-environments@1` JSON 文件的绝对路径）时，`env list` / `env show` / `env check` 读取登记表与该文件按环境 id 合并后的结果：每个环境标出来源 `source`（`repo`、`external` 或 `merged`），`data.external` 给出文件的 `path`、`sha256` 与 `source`。外部文件覆盖的环境不执行仓库登记表上的门禁。外部定义只能由派发部署的执行机提供，AI 助手不得设置该变量或写入该文件。详见 [`deploy`](/zh/cli/deploy#外部环境定义)。

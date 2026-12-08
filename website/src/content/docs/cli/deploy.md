@@ -3,7 +3,7 @@ title: "openlogos deploy"
 description: Run the deployment configured for an environment in logos/environments.yaml, record it in the deployment ledger, and roll back to the previous version.
 ---
 
-`openlogos deploy` runs the deployment that an environment declares under `deploy` in `logos/environments.yaml`, records the result in the local deployment ledger, and — in the proposal channel — writes the deployment report and the `DEPLOY_DONE` marker for you. It also enforces the environment's promotion and approval gates. See [Environments](/specs/environments) for the registry format.
+`openlogos deploy` runs the deployment that an environment declares under `deploy` in `logos/environments.yaml`, records the result in the local deployment ledger, and — in the proposal channel — writes the deployment report and the `DEPLOY_DONE` marker for you. It also enforces the environment's promotion, release-level verification and approval gates. See [Environments](/specs/environments) for the registry format.
 
 ## Synopsis
 
@@ -54,14 +54,17 @@ openlogos deploy --env staging --rollback
 
 Redeploys the environment's `previous_ref` using that version's own script, and records `rollback: true` and `rollback_from`. To go back further, deploy an explicit `--ref`. There are no snapshots — rollback is simply another deployment.
 
-## Promotion and approval gates
+## Promotion, release-level and approval gates
 
-Environments can declare two gates (see [Environments](/specs/environments)):
+Environments can declare three gates (see [Environments](/specs/environments)):
 
 - `promote_from: <upstream id>` — the requested commit must already have a **verified** smoke on the upstream environment. Otherwise the command stops with `DEPLOY_PROMOTION_UNVERIFIED` and executes nothing.
 - `require_approval: true` — the commit needs an unused approval from [`openlogos approve`](/cli/approve). Otherwise the command stops with `DEPLOY_APPROVAL_REQUIRED`; `error.details.approve_command` contains the exact command a human can run. An approval is used by one successful deployment.
+- `require_release_pass: true` — the commit must have a release-level PASS on **this platform**, judged exactly like [`openlogos verify --release --check`](/cli/verify#release-level-verification). Otherwise the command stops with `DEPLOY_RELEASE_UNVERIFIED` and executes nothing; `error.details` gives the `reason` and the `verify_command` (`openlogos verify --release`, run on that commit with a clean tree). There is no bypass option. The deployment record and output carry `release_run_id`. `--rollback` is not checked.
 
-`--force-promote "<reason>"` bypasses only the promotion check and records `promotion_override_reason`. Both `openlogos approve` and `deploy --force-promote` are **guard-restricted**: an AI assistant cannot run them without the host's native approval prompt, and unattended `--auto` runs stop at these gates instead of passing them.
+The gates are checked in the order promotion → release-level verification → approval, once before and again after the environment lock is taken.
+
+`--force-promote "<reason>"` bypasses only the promotion check and records `promotion_override_reason`. Both `openlogos approve` and `deploy --force-promote` are **guard-restricted**: an AI assistant cannot run them without the host's native approval prompt, and unattended `--auto` runs stop at these gates instead of passing them. `DEPLOY_RELEASE_UNVERIFIED` is also a hard stop under `--auto`: it is cleared only by a real `openlogos verify --release` PASS on that commit — never by editing `logos/environments.yaml`, switching environment or version, or recording the deployment by hand.
 
 ## Logs and secrets
 
@@ -89,6 +92,8 @@ openlogos deploy --env prod --ref v1.2.0 --format json
 | `DEPLOY_ROLLBACK_TARGET_MISSING` | `--rollback` but no `previous_ref` |
 | `DEPLOY_PROMOTION_UNVERIFIED` | Promotion check failed — nothing executed |
 | `DEPLOY_APPROVAL_REQUIRED` | No unused approval for this commit — nothing executed |
+| `DEPLOY_RELEASE_UNVERIFIED` | `require_release_pass: true` and no valid release-level PASS for this commit on this platform — nothing executed |
+| `ENV_EXTERNAL_INVALID` | `OPENLOGOS_EXTERNAL_ENVIRONMENTS` is set but the file cannot be loaded |
 | `DEPLOY_SECRETS_MISSING` | A declared secret is not set (names only) |
 | `DEPLOY_SCRIPT_MISSING` / `DEPLOY_SCRIPT_NOT_EXECUTABLE` | The script is missing or not executable in the requested commit |
 | `DEPLOY_WORKTREE_MISMATCH` | `workdir: in-place` with a different `HEAD` or uncommitted changes |
@@ -112,3 +117,14 @@ Warnings `DEPLOY_REF_UNCONFIRMED` (succeeded but the deployed version could not 
 ## Module environments and deployment reports
 
 When module environment scoping is enabled, the proposal channel applies to environments declared for the proposal module. Version deployments keep their own ref and deployment evidence. A successful deployment for a targeted initial module can also write a module-prefixed deployment report for its progress.
+
+## External environment definitions
+
+A dispatching executor (such as a RunLogos Team deploy machine) can supply environment governance fields — identity, tier, health and version URLs, secret names — through the environment variable `OPENLOGOS_EXTERNAL_ENVIRONMENTS`. It holds the absolute path of a JSON file (`schema: openlogos/external-environments@1`). The CLI merges it with `logos/environments.yaml` by environment id: governance fields come from the external file, `deploy` comes from the repository, and repository-only environments stay as they are. The working tree is never rewritten.
+
+- External definitions carry no gates. An environment they cover does not run the repository's approval, promotion, release-level or manual-acceptance gates; the dispatcher checks those before dispatching. A `deploy` or gate field in the external file is invalid.
+- A file that cannot be loaded fails with `ENV_EXTERNAL_INVALID`; invalid fields fail with `ENV_REGISTRY_INVALID`. There is no fallback to the repository-only registry.
+- Ledger records and the deployment report note the source, the file digest and the target fingerprint.
+- **Only the executor that dispatches the deployment may provide it.** AI assistants must never set or change `OPENLOGOS_EXTERNAL_ENVIRONMENTS`, nor create or edit an external definition file — in any mode, including `--auto`.
+
+When the variable is not set, every command behaves exactly as before.
