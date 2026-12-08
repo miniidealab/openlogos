@@ -84,7 +84,10 @@ describeOnPlatform(process.platform === 'win32', 'requires win32', '真实 Windo
   afterAll(() => {
     for (const key of registryKeys) spawnSync('reg.exe', ['delete', 'HKCU\\' + key, '/f'], { windowsHide: true });
     if (temporary) rmSync(temporary, { recursive: true, force: true, maxRetries: 3 });
-  });
+  }, 120_000);
+
+  // 真实 npm 安装与升级都是同步执行的长调用：各步之间让出事件循环，避免 vitest 60 秒 RPC（onTaskUpdate）超时
+  const yieldLoop = () => new Promise(resolve => setImmediate(resolve));
 
   function fixture(label: string) {
     const folder = join(temporary, label);
@@ -113,19 +116,22 @@ describeOnPlatform(process.platform === 'win32', 'requires win32', '真实 Windo
     return { folder, prefix, actual, runtime, npm, verify };
   }
 
-  it('ST-S19-35: 用真实 npm 原地安装候选包，新 CMD 输出目标版本', () => {
+  it('ST-S19-35: 用真实 npm 原地安装候选包，新 CMD 输出目标版本', async () => {
     const { prefix, actual, runtime, npm, verify } = fixture('original-prefix');
     actual.runShim(npm, ['install', '-g', '@miniidealab/openlogos@0.16.7', '--prefix', prefix, '--registry=' + official]);
+    await yieldLoop();
     actual.writeUserPath({ kind: null, value: null }, { kind: 'ExpandString', value: prefix });
     expect(verify(prefix)).toBe('0.16.7');
+    await yieldLoop();
     const result = runUpgrade(version, runtime);
+    await yieldLoop();
     expect(result).toMatchObject({ version, target: join(prefix, 'openlogos.cmd'), pathChanged: false });
     expect(verify(actual.readPaths().user.value)).toBe(version);
     expect(realpathSync.native(result.entry)).toBe(realpathSync.native(result.target));
     console.log('Windows upgrade ST-S19-35: CMD ' + version + ' | ' + result.entry);
-  }, 180_000);
+  }, 360_000);
 
-  it('ST-S19-36: 用户级旧入口可修复，机器级入口继续优先时保留原值', () => {
+  it('ST-S19-36: 用户级旧入口可修复，机器级入口继续优先时保留原值', async () => {
     const { folder, prefix, actual, runtime, verify } = fixture('中文用户入口');
     const old = join(folder, 'old');
     mkdirSync(old);
@@ -134,7 +140,9 @@ describeOnPlatform(process.platform === 'win32', 'requires win32', '真实 Windo
     const original = { kind: 'ExpandString', value: raw };
     actual.writeUserPath({ kind: null, value: null }, original);
     expect(verify(raw)).toBe('0.16.7');
+    await yieldLoop();
     const result = runUpgrade(version, runtime);
+    await yieldLoop();
     expect(result).toMatchObject({ version, pathChanged: true });
     expect(actual.readPaths().user.value).toBe(prefix + ';%SystemRoot%\\System32;' + old);
     expect(verify(actual.readPaths().user.value)).toBe(version);
@@ -143,6 +151,7 @@ describeOnPlatform(process.platform === 'win32', 'requires win32', '真实 Windo
     actual.writeUserPath(actual.readPaths().user, original);
     const blocked = { ...runtime, readPaths: () => ({ machine: old + ';' + dirname(process.execPath), user: actual.readPaths().user }) };
     const oldEntry = realpathSync.native(join(old, 'openlogos.cmd'));
+    await yieldLoop();
     expect(() => runUpgrade(version, blocked)).toThrow(
       '新 CMD 仍会命中 ' + oldEntry + '。已验证新版入口为："' + join(prefix, 'openlogos.cmd') + '" --version。',
     );
@@ -150,8 +159,9 @@ describeOnPlatform(process.platform === 'win32', 'requires win32', '真实 Windo
 
     const cwdEntry = join(folder, 'openlogos.cmd');
     writeFileSync(cwdEntry, '@echo off\r\necho 0.16.7\r\n');
+    await yieldLoop();
     expect(() => runUpgrade(version, runtime)).toThrow(realpathSync.native(cwdEntry));
     expect(actual.readPaths().user).toEqual(original);
     console.log('Windows upgrade ST-S19-36: CMD ' + version + ', machine and current directory shadows reported | ' + result.entry);
-  }, 180_000);
+  }, 360_000);
 });
