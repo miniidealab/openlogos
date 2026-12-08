@@ -1,0 +1,53 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261208T105728032Z-verify-f18993",
+  "kind": "verify",
+  "started_at": "2026-12-08T10:57:28.032Z",
+  "finished_at": "2026-12-08T10:57:49.278Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "release-0-16-52",
+    "run_dir": "verify-runs/20261208T105728032Z-verify-f18993"
+  },
+  "module_scope": null,
+  "verify_mode": "slice-checkpoint",
+  "attempted_slice_id": "slice-03-windows-gate3-regressions",
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 2,
+    "executed": 2,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 1,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [
+    "ST-S08-45"
+  ],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 2,
+    "inside_result_count": 2,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": false,
+  "result_source": "executed",
+  "commit": {
+    "head": "d493f47907f96e9670786a6ab772e6d377a19faf",
+    "dirty": true
+  },
+  "cli_version": "0.16.51",
+  "raw_location": "proposal"
+}
