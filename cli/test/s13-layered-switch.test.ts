@@ -597,7 +597,9 @@ describe('S13 分层验收的开启与自检 — 开关保护的安装检查', (
     expectRecoversAfterSync(codex, 'codex', env);
   });
 
-  it('UT-S13-369: 插件宿主的注册入口缺失、入口或判定脚本过期，都判为不具备开关保护', () => {
+  it('UT-S13-369: 插件宿主的注册入口缺失、入口或判定脚本过期，都判为不具备开关保护', async () => {
+    // 整条用例同步执行四个宿主共约 20 个项目，CI 上可超过 60 秒：每段之前让出事件循环，避免 vitest RPC（onTaskUpdate）超时
+    const yieldLoop = () => new Promise(resolve => setImmediate(resolve));
     interface Host {
       aiTool: string; registration: string; entry: string; judge: string | null;
       drop: (hooks: any) => void;
@@ -618,11 +620,13 @@ describe('S13 分层验收的开启与自检 — 开关保护的安装检查', (
       { aiTool: 'cursor', registration: '.cursor/hooks.json', entry: '.cursor/hooks/openlogos-runtime.cjs', judge: null, drop: hooks => { hooks.hooks.beforeShellExecution = []; }, narrow: cursorNarrow },
     ];
     for (const host of hosts) {
+      await yieldLoop();
       // 对照：sync 之后不做改动
       const control = lp({ aiTool: host.aiTool });
       expect(layered(control, 'status').data.managed_assets, host.aiTool).toMatchObject({ ok: true, reason: null, paths: [] });
       expect(layered(control, 'enable').status, host.aiTool).toBe(0);
 
+      await yieldLoop();
       // 甲：注册条目缺失，runtime 文件保持完整
       const jia = lp({ aiTool: host.aiTool });
       const hooks = JSON.parse(read(jia, host.registration));
@@ -631,6 +635,7 @@ describe('S13 分层验收的开启与自检 — 开关保护的安装检查', (
       expect(expectRefused(jia, 'hook_not_registered', 'current', `${host.aiTool} 甲`, ['enable']), host.aiTool).toEqual([host.registration]);
       expectRecoversAfterSync(jia, `${host.aiTool} 甲`);
 
+      await yieldLoop();
       // 甲二：条目还在，但收不到 shell 事件（分组 matcher 不覆盖 shell 工具，或条目被挪到别的事件下）
       const jia2 = lp({ aiTool: host.aiTool });
       const narrowed = JSON.parse(read(jia2, host.registration));
@@ -643,12 +648,14 @@ describe('S13 分层验收的开启与自检 — 开关保护的安装检查', (
       expect(expectRefused(jia2, 'hook_not_registered', 'current', `${host.aiTool} 甲二`), host.aiTool).toEqual([host.registration]);
       expectRecoversAfterSync(jia2, `${host.aiTool} 甲二`);
 
+      await yieldLoop();
       // 乙：注册指向的入口文件被改动，注册保持完整
       const yi = lp({ aiTool: host.aiTool });
       flipByte(yi, host.entry);
       expect(expectRefused(yi, 'guard_asset_drift', 'current', `${host.aiTool} 乙`, ['enable']), host.aiTool).toEqual([host.entry]);
       expectRecoversAfterSync(yi, `${host.aiTool} 乙`);
 
+      await yieldLoop();
       // 丙：仅判定脚本过期（入口与判定脚本是两个文件的宿主才有）
       if (host.judge) {
         const bing = lp({ aiTool: host.aiTool });
@@ -660,6 +667,7 @@ describe('S13 分层验收的开启与自检 — 开关保护的安装检查', (
       }
     }
 
+    await yieldLoop();
     // 评审 code-r1 F3：省略 aiTool 的存量配置——sync 按 cursor 部署，安装检查同样按 cursor 检查
     const omit = (root: string) => {
       const config = readConfig(root);

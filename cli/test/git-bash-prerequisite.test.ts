@@ -14,7 +14,7 @@ import { itOnPlatform } from './platform-skip.js';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { init } from '../src/commands/init.js';
 import { sync } from '../src/commands/sync.js';
@@ -178,10 +178,21 @@ describe('S08 sync 的 Git Bash 前提警告', () => {
         "catch (e) { process.stdout.write('ERR ' + String(e.message).split('\\n')[0]); }",
       ].join('\n')], { cwd: root, env: hidden, encoding: 'utf-8' });
       const whereGit = spawnSync('cmd.exe', ['/d', '/c', 'where', 'git'], { cwd: root, env: hidden, encoding: 'utf-8' });
+      // 同一隐去环境里直接加载构建产物中的检查模块：给出它的判定结果与读到的取值
+      const probeModule = pathToFileURL(join(dirname(CLI_ENTRY), 'lib', 'git-bash-prerequisite.js')).href;
+      const childProbe = spawnSync(process.execPath, ['--input-type=module', '-e', [
+        `const m = await import(${JSON.stringify(probeModule)});`,
+        'const d = m.defaultGitBashDeps();',
+        "let git = null; try { git = d.runGit(); } catch (e) { git = 'ERR ' + String(e.message).split('\\n')[0]; }",
+        'const pf = d.env.ProgramFiles ?? null;',
+        "const candidate = pf ? pf + '\\\\Git\\\\bin\\\\bash.exe' : null;",
+        'process.stdout.write(JSON.stringify({ result: m.probeGitBash(d), platform: d.platform, pf, configured: d.env.CLAUDE_CODE_GIT_BASH_PATH ?? null, git, candidateExists: candidate ? d.exists(candidate) : null, lines: m.gitBashWarningLines("zh", m.probeGitBash(d)) }));',
+      ].join('\n')], { cwd: root, env: hidden, encoding: 'utf-8' });
       const diag = JSON.stringify({
-        status: a.status, stdoutTail: a.stdout.slice(-600), execPath: probeGit.stdout,
+        status: a.status, stderrLength: a.stderr.length, stdoutTail: a.stdout.slice(-300), execPath: probeGit.stdout,
         whereGit: `${whereGit.stdout ?? ''}${whereGit.stderr ?? ''}`, programFiles: hidden.ProgramFiles,
-        gitBashEnvKeys: Object.keys(hidden).filter(k => /git|bash/i.test(k)),
+        gitBashEnvKeys: Object.keys(hidden).filter(k => /^(?!GITHUB_)/i.test(k) && /git|bash/i.test(k)),
+        childProbe: `${childProbe.stdout ?? ''}${childProbe.stderr ?? ''}`.slice(0, 1500),
       });
       expect(a.stderr, diag).toContain('winget install --id Git.Git -e');
       expect(a.status).toBe(0);

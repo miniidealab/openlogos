@@ -173,15 +173,20 @@ describe('S09 已配置门禁登记表的 shell 文本识别按段判定（guard
     readWriteMatrix('bash', GUARD_SRC, 'CB', BOTH_REGISTRIES);
   }, TIMEOUT);
 
-  it('UT-S09-580: CN：引擎不可用时只靠文本识别', () => {
+  it('UT-S09-580: CN：引擎不可用时只靠文本识别', async () => {
+    // 四段矩阵同步执行在 CI 上接近 60 秒：段间让出事件循环，避免 vitest RPC（onTaskUpdate）超时
+    const yieldLoop = () => new Promise(resolve => setImmediate(resolve));
     const guard = guardWithoutEngine();
     readWriteMatrix('bash', guard, 'CN', BOTH_REGISTRIES);
+    await yieldLoop();
     // 引号拆开的目标路径只能由去引号文本识别（引擎不可用）
     const root = registryRepo(GATED_REGISTRY);
     expectRegistryBlocked(runHook(root, 'Bash', 'cp /tmp/new-environments.yaml logos/environments.y"a"ml', guard), 'CN 引号拆开的目标路径');
     // node 也不可用（code-r1 F2）：由 Python 版本执行同一判据，#30 原始只读查询最终放行、既有拦截保持
+    await yieldLoop();
     const noNode = { PATH: pathWithoutNode() };
     readWriteMatrix('bash', guard, 'CN 无 node', [['已配置门禁', GATED_REGISTRY]], noNode);
+    await yieldLoop();
     // node 可定位但启动失败（退出码 126，code-r2 F2）：同样由 Python 版本判定，#30 原始查询最终放行
     const brokenNode = { PATH: pathWithoutNode(126) };
     readWriteMatrix('bash', guard, 'CN node 启动失败', [['已配置门禁', GATED_REGISTRY]], brokenNode);

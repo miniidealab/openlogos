@@ -20,9 +20,11 @@ jobs:
       release-bundle-id: ${{ steps.release-bundle.outputs.artifact-id }}
 
     steps:
+      # 全量测试含读取固定历史提交的旧版对照（如 UT-S09-584），需要完整历史而不是浅克隆
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:

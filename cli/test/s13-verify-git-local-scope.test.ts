@@ -134,12 +134,14 @@ describe('S13 验收期间的 git 调用只读本地 — 缺对象时不连接�
     expect(rc.data.scope.fallback_reason.detail).toContain('tree');
     // ④ 起点是本地完整的提交，但 git 因进程级配置错误而失败（两次 cat-file 都以 128 退出）：
     //    没有缺失的证据，只保留通用的「不可达」，不附缺对象说明，也不说它不是提交。
-    //    非法配置只加在 cat-file 调用上：git 2.39 的 rev-parse 也会校验这项配置并以 128 退出（判为不是 git 仓库），
-    //    git 2.48 不会；只给 cat-file 加，两种版本走到的都是本步要测的分支。
+    //    由 git 记录器让 cat-file 调用以 128 退出并给出配置错误（不转交真实 git）：用真实的非法配置触发时，
+    //    各 git 版本校验该配置的调用不同（2.39 的 rev-parse 也失败，2.56 的 cat-file 不再失败），走不到本步要测的分支。
     const d = msPlain();
-    const badConfig = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.logAllRefUpdates', GIT_CONFIG_VALUE_0: 'notabool' };
     const recD = installGitRecorder();
-    const rd = runMsVerify(CLI, d, { env: recD.env({ VGL_GIT_FAULT_MATCH: 'cat-file', VGL_GIT_FAULT_ENV: JSON.stringify(badConfig) }) });
+    const rd = runMsVerify(CLI, d, { env: recD.env({
+      VGL_GIT_FAULT_MATCH: 'cat-file', VGL_GIT_FAULT_EXIT: '128',
+      VGL_GIT_FAULT_STDERR: "fatal: bad boolean config value 'notabool' for 'core.logallrefupdates'\n",
+    }) });
     expect(hasCall(readGitCalls(recD), 'cat-file -e')).toBe(true);
     expect(rd.data.scope.fallback_reason.code).toBe('base_ref_unreachable');
     expect(rd.data.scope.fallback_reason.detail).toMatch(/^baseRef [0-9a-f]{40} 不可达$/);

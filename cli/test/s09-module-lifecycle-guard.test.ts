@@ -377,10 +377,12 @@ describe('S09 guard 按模块生命周期判定（module-lifecycle-guard）', ()
     }
   }, TIMEOUT);
 
-  it('UT-S09-477: 全 initial 与全 launched 项目零回归', () => {
+  it('UT-S09-477: 全 initial 与全 launched 项目零回归', async () => {
     for (const kind of ['A-initial', 'A-launched'] as MlgKind[]) {
       for (const state of ['none', 'delta-writing'] as MlgState[]) {
         for (const host of MLG_HOSTS) {
+          // 整组同步执行在 CI 上接近 60 秒：每个组合之前让出事件循环，避免 vitest RPC（onTaskUpdate）超时
+          await new Promise(resolve => setImmediate(resolve));
           for (const [key, r] of runCombo(REPO, host, kind, state)) {
             const want = base(host, kind, state, key);
             expect(r, `${host} ${kind} ${state} ${key}`).toEqual({ exit: want.exit, stdout: want.stdout });

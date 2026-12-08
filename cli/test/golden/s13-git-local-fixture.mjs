@@ -188,10 +188,11 @@ if (wait && args.join(' ').includes(wait)) {
   setTimeout(() => process.exit(0), 300000);
 } else {
   const fault = process.env.VGL_GIT_FAULT_MATCH;
-  const env = fault && args.join(' ').includes(fault)
-    ? { ...process.env, ...JSON.parse(process.env.VGL_GIT_FAULT_ENV || '{}') }
-    : process.env;
-  const r = spawnSync('git', args, { stdio: 'inherit', env });
+  if (fault && args.join(' ').includes(fault)) {
+    process.stderr.write(process.env.VGL_GIT_FAULT_STDERR || 'fatal: simulated git failure\\n');
+    process.exit(Number(process.env.VGL_GIT_FAULT_EXIT || 128));
+  }
+  const r = spawnSync('git', args, { stdio: 'inherit' });
   process.exit(r.status === null ? 1 : r.status);
 }
 `;
@@ -202,8 +203,9 @@ if (wait && args.join(' ').includes(wait)) {
  *   - GIT_TRACE 指向项目外的文件，由 git 自己记下进程树里的每一次调用；
  *   - 宿主的仓库定位变量被去掉。
  * extra 里的 VGL_GIT_WAIT_MATCH：参数（空格连接）包含该字符串的调用先把自己的 PID 写入 pidFile，然后长时间等待。
- * extra 里的 VGL_GIT_FAULT_MATCH：参数（空格连接）包含该字符串的调用，额外带上 VGL_GIT_FAULT_ENV（JSON 对象）中的环境变量
- *   再转交真实的 git——只让指定的调用遇到真实的 git 错误，不依赖其他调用在不同 git 版本中是否读取同一项配置。
+ * extra 里的 VGL_GIT_FAULT_MATCH：参数（空格连接）包含该字符串的调用不转交真实的 git，向 stderr 写 VGL_GIT_FAULT_STDERR
+ *   并以 VGL_GIT_FAULT_EXIT（缺省 128）退出——模拟 git 自身的进程级错误。不借非法配置触发：git 2.39 的 rev-parse 也校验
+ *   core.logAllRefUpdates，2.48 只有 cat-file 校验，2.56 的 cat-file 也不再校验，同一配置在各版本上失败的调用不同。
  */
 export function installGitRecorder() {
   const dir = scratchDir('gitrec');
