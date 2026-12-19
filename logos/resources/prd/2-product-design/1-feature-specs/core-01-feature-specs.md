@@ -9827,3 +9827,29 @@ change-writer 技能（`skills/change-writer/SKILL.md` Step 6）写明新建整�
 - 代码：`cli/src/lib/branch-sync.ts`（`runBranchIntegrate`，与 `runBranchSync` 共用前置检查、锁、占用检查、登记表合并、标记清除、冲突收集与失败回退；新增来源检查、三方清单处置与中止）；`cli/src/commands/branch.ts`（子命令、参数与输出）；`cli/src/i18n/` 中 zh/en 文案。
 - 测试：`core-S44-test-cases.md`「五、分支合入测试（branch-integrate）」UT-S44-29～42、ST-S44-06～09；安装态 smoke：`core-smoke-test-cases.md`「OpenLogos 0.16.51 分支合入安装态 smoke（SMOKE-core-466～467）」。
 - 部署：`core-01-deployment-plan.md`「OpenLogos 0.16.51 本机测试环境发布（branch-integrate）」。
+
+## 2.132 Antigravity CLI 与 Pi Coding Agent 的接入、守卫及诊断
+
+### 2.132.1 工具与资产（补充 §2.38）
+
+`--ai-tool antigravity`、`--ai-tool pi` 分别对应 agy 和 pi。注册表在 workbuddy 后依次加入两端。原菜单 1～9 保留，新增 10 和 11。all 按注册顺序展开可部署项，不含 other。历史显式数组按首现去重，不当作 all。未指定工具的默认选择不变。不按命令名前缀猜测工具。对未知配置在写前报错。
+
+| 对象 | 落盘范围 | 规则 |
+|---|---|---|
+| 共用 | AGENTS.md 的 OPENLOGOS 区块、`.agents/skills/<技能名>/`、`.agents/openlogos/` 内的公共运行文件和归属清单 | 按项目和规范相对路径去重，保留技能相对依赖。不得覆盖同名用户技能。 |
+| Antigravity | `.agents/hooks.json` 的 openlogos 条目、`.agents/openlogos/antigravity.cjs` | 只合并 SessionStart 和 PreToolUse 托管处理器，保留禁用选择。 |
+| Pi | `.pi/extensions/openlogos.ts` | 仅在项目扩展目录安装薄入口。不改 Pi 的 settings、授信、账户或全局扩展。 |
+
+新建和追加使用 init，存量首次接入使用 adopt，sync 按已配置集合更新，launch 按目标生命周期刷新。选中两端时同一目标只规划一次。先验证包、路径、归属与配置，再提交全部文件。冲突、回读不一致或提交失败要给出路径，恢复受影响文件，最后才提交生命周期与同步戳。已安装的相同版本仍核对资产内容。
+
+### 2.132.2 会话和权限（补充 §2.88.6、§2.113.8）
+
+首次信任、项目规则加载、守卫回调和工具审批分别判定。会话开始时给出模块、提案、阶段、允许范围与下一确认点。启动上下文不得缓存写入权限。恢复、重新加载或改变工作目录后重新绑定。同一会话切换提案、审批或归档时，下一次调用即适用新范围。
+
+对文件和 shell 共用 `spec/pretooluse-guard.md` 的范围规则。可判定的只读操作保留。无法判定的潜在写入、提案状态矛盾、越界及守卫内部错误均明确拒绝。手动模式保留流程确认点，自动授权仍受强制门禁约束。两端均拒绝 AI 修改 ignore/exempt、开关分层验收、代审批或代记录人工验收。分层开关的安装自检检查新入口、注册内容与运行文件，沿用 §2.113.8A 的失败顺序和原因。
+
+### 2.132.3 可观测性
+
+用户可在独立终端查询 status，即使项目扩展根本没有启动也能提醒。仅配置了新宿主时增加 `data.host_guards`，未配置的宿主不返回。每端分别给出安装结论、当前会话状态、稳定原因和可否无人值守，详见 S11、S16 与 `spec/cli-json-output.md`。诊断失败不阻断既有项目状态查询。
+
+D09 要求按实测声明。已安装、仅启动、实际处理过写前检查和允许无人值守是不同结论。只有版本和运行模式有真机证据、入口和运行资产匹配、当前实例具有有效写前证据且异常仍阻断时才可能允许。初始无合格版本时两端一律为 false。Antigravity 普通项目 Hook 异常时可能继续执行，必须显示此限制。Pi 授信不代替逐次审批。禁止用派发业务请求来探测。诊断只供调度预检，不产生授权。

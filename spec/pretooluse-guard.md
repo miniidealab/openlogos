@@ -1643,3 +1643,35 @@ guard 只为选择提示文字读取命令中的档位参数：
 ### 一致性与验证
 
 - 由 `core-S09-test-cases.md`「S09 合并目标漂移的拦截与自愈测试」（UT-S09-562～564）断言：Claude Code 与三个 JS 宿主对同一组测试向量结论相同，向量包含根目录目标与 `logos/resources/` 下的资源目标，两种语言的拒绝原因逐字核对 `<delta 路径>`；Bash 写入与 Cursor 的事后报告给出目标与处理办法。
+
+## Antigravity CLI 与 Pi 的工具执行前检查
+
+### 入口与协议
+
+遵循 [Antigravity 项目 Hook 协议](https://antigravity.google/docs/hooks/?tab=cli)、[Pi 扩展事件协议](https://docs.pi.dev/latest/extensions)及 [Pi 项目信任边界](https://docs.pi.dev/latest/security)。版本能力按 D09 以实测为准。旧宿主退出码合同保持不变。
+
+| 项目 | Antigravity CLI | Pi Coding Agent |
+|---|---|---|
+| 注册 | 在 .agents/hooks.json 合并名称为 openlogos 的对象。SessionStart 为命令处理器数组，PreToolUse 为覆盖全部工具的匹配组，处理器调用 .agents/openlogos/antigravity.cjs | 在 .pi/extensions/openlogos.ts 注册 session_start、before_agent_start、tool_call 和 session_shutdown 事件，各一次 |
+| 阶段 | SessionStart 将项目状态经 injectSteps 的 systemMessage 注入 | session_start 建立会话关联，在 before_agent_start 追加上下文，保留现有提示词。重载、恢复、新建及分支会话重新绑定 |
+| 输入 | 从标准输入只接收一个 JSON 对象。校验 hookEventName、cwd、工作区和 conversationId，PreToolUse 读取 toolCall.name、toolCall.args、toolCall.id | 从事件及宿主上下文读取 toolName、input、toolCallId、当前工作目录和会话身份。工具参数不能指定项目授信或改写会话身份 |
+| 工具 | write_file、edit_file 对应文件目标，run_command 对应命令和实际执行目录，read_file 为已知读取 | write、edit 读取 input.path，bash 读取 input.command，read 为已知读取 |
+| 允许 | 输出单一 `{"decision":"allow"}`，退出 0，继续宿主审批 | 不返回阻断，不替用户批准或篡改参数 |
+| 拒绝 | 输出单一 `{"decision":"deny","reason":"当前阶段禁止该写入"}`，退出 0，按实际原因替换文案 | 返回 `{block:true,reason:"当前阶段禁止该写入"}`，不能只抛异常或显示通知 |
+
+配置合并保留其他命名 Hook、同组第三方处理器及禁用值，不覆盖无法证明归属的同名键。处理器执行命令的路径必须正确引用并能在含空格的路径下工作。不拼接事件输入执行命令。入口相对位置与实测工作目录不匹配时报告不可用。不得在安装时执行用户定义的处理器或项目扩展。
+
+### 工具归一化和判定顺序
+
+1. 按宿主版本的内置工具表识别输入。Antigravity 文件目标覆盖 path、file_path、TargetFile，命令覆盖 CommandLine 和 command，工作目录按事件 cwd 及工具实际指定的 Cwd 或 cwd 解析。同义字段同时存在必须无歧义且一致。缺值、类型非法、冲突、未知潜在写工具或不支持的批量参数均拒绝。协议样本只验证适配，工具字段须经相应版本实测才可声明支持。
+2. 按真实项目根及有效工作目录解析路径。解析最深已存在祖先，处理不存在的叶子文件、绝对路径、跨目录和链接。越出受管项目、根归属不唯一、目标无法确认的潜在写入拒绝。多目标必须全部允许。已知只读工具继续宿主原检查。
+3. 复用既有命令分类，逐段考虑目录变化、引号、重定向、嵌套解释器和复合命令，不用命令前缀放行余下部分。优先拒绝人工专属操作、部署门禁规避及保护范围来源的直接修改。两端对 ignore/exempt add 或 remove、layered enable 或 disable 均拒绝 AI 代办，包括简易档。list、layered status 按普通只读路径处理。
+4. 依现有模块生命周期、受保护内容、豁免和合并目标规则，每次重读活动提案及阶段。已上线而缺少提案时拒绝受保护写入。初始模块只享受原有例外，不能覆盖人工约束。状态不一致时禁止写入。立案后也不得写其他提案、越过授权阶段或直接改合并目标。
+5. 按 S09 处理当前提案。写方案时限规划文件和已有原型例外，批准后才允许增量和相应任务勾选，待合并时停止。合并及切片批准后限当前实现范围。归档后立即恢复无提案判断。只读状态不得触发新的宿主钩子。
+6. 手动模式的流程确认按原有机制逐次取得。用户拒绝、取消、无法交互或无法确认权限时，不得执行需要确认的调用。全自动授权不覆盖强制人工操作。禁止代执行 approve、accept 或通过强制晋级参数绕过门禁。
+
+### 运行故障与证据
+
+- Antigravity 入口应对依赖缺失、解析异常和内部超时设置可捕获的拒绝路径。内部截止时间早于宿主超时，标准输出只写协议结果。未启动、宿主超时、非零退出、非法输出可能被宿主忽略。此类项目 Hook 不能声明异常时仍可靠拦截，普通项目模式的无人值守判断恒为 false。
+- Pi 在 tool_call 回调内捕获错误并返回阻断。项目扩展未执行时无法代宿主拒绝，须由独立查询发现证据缺失。其他扩展可能改变工具输入，无法保证最终参数一致的运行模式不得标为安全。
+- 启动、工具判定、重载、终止和故障按 S11 维护最小化记录。预期的规则拒绝是正常运行证据，技术故障不能计为正常检查。真实客户端验收必须核对事件、理由、工具是否执行与目标内容，响应本身不足以证明拦截生效。

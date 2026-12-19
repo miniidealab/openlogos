@@ -5243,3 +5243,49 @@ openlogos branch integrate <ref> [--expect-proposal <slug>]... [--abort-on-confl
 - `false`：中止合并也失败，仓库可能仍处于合并进行中。
 
 文本模式：成功时逐行打印结果、来源与目标、共同起点、引入的提案、被处置的文件、登记表状态、剩余冲突与被清除的标记；`aborted` 时说明已回到合入前。错误打印 `Error: [<code>] <message>`。
+
+## status 的 Antigravity CLI 与 Pi 会话诊断（S11、S16）
+
+### 出现条件
+
+在 `openlogos status --format json` 的正常响应中，若工具集合展开后含 antigravity 或 pi，在 data 增加可选对象 host_guards。仅输出所选新宿主，键是 antigravity 或 pi，每端一次。未配置时省略整个对象。已有命令名、通用字段、退出状态、错误和恢复分支不变。宿主读取故障不能污染 JSON 或改变其他端结论。
+
+调用方启动宿主前为该次启动生成 32 位小写十六进制随机值，通过 OPENLOGOS_GUARD_RUN_ID 同时传给该宿主进程和为其发起的 status 查询。每次启动独立取值，不能跨进程沿用。多宿主分别发起查询，仅消费与其进程对应的键。无标识或格式不正确时仍可查安装，运行证据不可关联。不得将此值写入仓库配置、日志或响应，不能把它用作授权。
+
+### 字段及判定
+
+| 每个宿主的字段 | 类型 | 取值 |
+|---|---|---|
+| installation | 字符串 | current 表示静态检查通过，missing 表示缺失，disabled 表示明确禁用，drift 表示内容或注册漂移，invalid 表示配置或读取错误 |
+| session | 字符串 | unknown 无可用关联，loaded 已观察到本次加载，checked 有有效的写前判定，expired 证据超时，error 运行故障或记录损坏 |
+| reason | 字符串 | 下表第一个匹配分支的稳定原因码 |
+| unattended_ready | 布尔 | 仅当 reason 为 ready 且 installation 为 current、session 为 checked 时为真 |
+
+所有字段必有，枚举区分大小写。主机未履行确认前置时只用稳定原因码，不拼入错误原文。
+
+| 优先顺序 | 条件 | session | reason |
+|---|---|---|---|
+| 1 | 安装异常，多个问题按 invalid、missing、disabled、drift 的顺序取首个 | unknown | install_invalid、asset_missing、host_disabled、asset_drift 之一 |
+| 2 | 未给出合法启动标识或没有对应记录 | unknown | not_observed |
+| 3 | 记录损坏、时间超前或不可安全读取 | error | evidence_invalid |
+| 4 | 项目、启动、宿主、会话、代次、版本或摘要不符，或存在歧义 | unknown | session_mismatch |
+| 5 | 入口报告执行错误 | error | guard_error |
+| 6 | 会话已关闭或未启动 | unknown | not_observed |
+| 7 | 只有本次启动记录 | loaded | awaiting_check |
+| 8 | 上次工具检查距今至少 60 秒 | expired | evidence_expired |
+| 9 | 宿主模式已知无法保证异常拒绝 | checked | partial_guard |
+| 10 | 无该版本及模式的真机合格结论 | checked | capability_unverified |
+| 11 | 全部条件均满足 | checked | ready |
+
+### 响应片段及消费
+
+```json
+{
+  "host_guards": {
+    "antigravity": {"installation":"current","session":"checked","reason":"partial_guard","unattended_ready":false},
+    "pi": {"installation":"current","session":"unknown","reason":"not_observed","unattended_ready":false}
+  }
+}
+```
+
+每次派活前重新查询。消费方对非成功响应、陈旧快照、缺键、类型或枚举不符、相互矛盾的组合一律拒绝无人值守。不能退回读取文件、匹配终端文案或用另一端的结论。ready 仅表达守卫前置成立，账号、宿主就绪、项目授信和工具权限由调用方另外确认。

@@ -411,3 +411,64 @@ EX-2.6 的四个退出点保持 `process.exitCode` + 返回，不回退；入口
 - 测试：`core-S16-test-cases.md`「CLI 退出时管道输出完整排空测试」（UT-S16-46～UT-S16-55、ST-S16-06）
 - 关联场景：S42 部署超时终止进程树与中断清理（`core-S42-environment-deploy.md`）
 - 来源：20261031 RunLogos run 驱动 `team-account-oauth-license` 停在 `merge-failed`（`lint-unparsed`）
+
+## S16 向 RunLogos 提供当前会话的守卫诊断
+
+### 场景目标
+
+使用现有 status JSON 通道，让消费者只依据选定宿主与该次启动的证据决定能否继续调度检查。
+
+### 参与者
+
+RunLogos 或终端、status、S11 诊断、JSON 输出层。
+
+### 前置条件
+
+读取现有项目状态，可携带与本次实例匹配的关联信息。
+
+### 成功后置条件
+
+保留现有命令、退出码和通用字段。额外诊断可识别缺失、加载、故障、过期和守卫限制。
+
+### 时序图
+
+```mermaid
+sequenceDiagram
+    participant R as 消费者
+    participant S as status
+    participant D as S11诊断
+    participant J as 输出层
+    R->>S: status --format json
+    S->>S: 派生原有项目状态
+    opt 选中 antigravity 或 pi 且正常返回
+        S->>D: 按实际项目根和本次启动读取
+        D-->>S: 分宿主返回状态和理由
+        S->>J: 追加 data.host_guards
+    end
+    J-->>R: 单个 JSON 结果
+    R->>R: 核对指定宿主后再检查账号及权限
+```
+
+### 步骤说明
+
+1. 沿用原有错误及恢复输出分支，不附加成功判断。未选新宿主时字段省略。
+2. 正常结果按宿主标识建对象，各值含 installation、session、reason、unattended_ready。字段枚举和原因顺序见 spec/cli-json-output.md。
+3. 消费侧需匹配本次启动、精确宿主和完整状态。只有严格布尔真且各字段一致才继续其他预检。禁止从其他端成功、进程退出码、文字或同步戳补推。
+
+### 异常与边界
+
+#### EX-16.401：不支持诊断的旧 CLI
+
+缺字段、未知枚举、错误类型、过期读数和解析失败均按不可无人值守处理。
+
+#### EX-16.402：两端结果不同
+
+保留独立原因，不合并为项目级通过。查询在缺少关联时仍可返回有效安装信息。
+
+#### EX-16.403：隐私
+
+标准输出不含原始标识、环境值、会话文本、工具参数、用户代码或入口异常堆栈。
+
+### 追溯
+
+AC-AP-07，UT-S16-56、UT-S16-57、ST-S16-56。对应功能规格 §2.132 与 `core-S16-test-cases.md`。
