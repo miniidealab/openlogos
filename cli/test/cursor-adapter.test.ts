@@ -102,7 +102,7 @@ describe('Cursor Adapter — S01 三件套初始化', () => {
   });
 
   it('UT-S01-130: all 稳定展开含 cursor、排除 other；空数组默认语义不变', () => {
-    expect(expandAiTools('all')).toEqual(['claude-code', 'opencode', 'codex', 'cursor', 'zcode', 'qoder', 'workbuddy']);
+    expect(expandAiTools('all')).toEqual(['claude-code', 'opencode', 'codex', 'cursor', 'zcode', 'qoder', 'workbuddy', 'antigravity', 'pi']);
     expect(expandAiTools('all')).not.toContain('other');
     expect(expandRegisteredAiTools([])).toEqual(['cursor']);
   });

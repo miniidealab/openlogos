@@ -59,7 +59,20 @@ export function buildAssetManifest(version: string, planContractVersion: string,
   return { ...payload, payloadHash: sha256(canonicalPayload(payload)) };
 }
 
-export function validateAssetManifest(manifest: AssetManifest, packageRoot: string): void {
+/** 只有当前开发仓库使用源码映射。安装包与显式指定的制品副本均不得向上查找。 */
+export function assetSourcePath(packageRoot: string, relative: string): string {
+  if (path.isAbsolute(relative) || relative.includes('\\') || relative.split('/').some(p => !p || p === '..' || p === '.')) {
+    throw new Error(`asset path 非法：${relative}`);
+  }
+  if (resolve(packageRoot) === dirname(bundledManifestPath()) && existsSync(join(packageRoot, 'src/commands/init.ts'))
+      && existsSync(join(packageRoot, 'scripts/build-asset-manifest.mjs'))) {
+    if (/^(skills|spec)\//.test(relative)) return resolve(packageRoot, '..', relative);
+    if (relative.startsWith('claude-plugin-template/')) return resolve(packageRoot, '../plugin', relative.slice('claude-plugin-template/'.length));
+  }
+  return resolve(packageRoot, relative);
+}
+
+export function validateAssetManifest(manifest: AssetManifest, packageRoot: string, packaged = false): void {
   if (manifest.schema !== ASSET_MANIFEST_SCHEMA || !manifest.version || !manifest.planContractVersion) {
     throw new Error('asset manifest schema 或版本字段非法');
   }
@@ -70,15 +83,8 @@ export function validateAssetManifest(manifest: AssetManifest, packageRoot: stri
   }
   for (const group of ['skills', 'templates', 'schemas', 'plugins'] as const) {
     for (const entry of manifest[group]) {
-      if (entry.path.startsWith('/') || entry.path.split('/').includes('..')) throw new Error(`asset path 非法：${entry.path}`);
-      let path = resolve(packageRoot, entry.path);
-      if (!existsSync(path)) {
-        const developmentFallbacks: Record<string, string> = {
-          'skills/': '../skills/', 'spec/': '../spec/', 'claude-plugin-template/': '../plugin/',
-        };
-        const prefix = Object.keys(developmentFallbacks).find(item => entry.path.startsWith(item));
-        if (prefix) path = resolve(packageRoot, developmentFallbacks[prefix], entry.path.slice(prefix.length));
-      }
+      const source = assetSourcePath(packageRoot, entry.path);
+      const path = packaged ? resolve(packageRoot, entry.path) : source;
       const actual = existsSync(path) ? sha256(readFileSync(path)) : 'missing';
       if (actual !== entry.sha256) throw new Error(`asset hash 不匹配：${entry.path} expected=${entry.sha256} actual=${actual}`);
     }

@@ -314,7 +314,7 @@ export interface SyncResourceIndexResult {
 }
 
 /** 扫描项目文档，将尚未收录的文件补录到 logos-project.yaml 的 resource_index */
-export function syncResourceIndex(root: string, locale: Locale): SyncResourceIndexResult {
+export function syncResourceIndex(root: string, locale: Locale, scanRoot = root): SyncResourceIndexResult {
   const yamlPath = join(root, 'logos', 'logos-project.yaml');
   if (!existsSync(yamlPath)) {
     return { added: 0, skipped: 0 };
@@ -328,7 +328,7 @@ export function syncResourceIndex(root: string, locale: Locale): SyncResourceInd
   }
   const existingPaths = parseExistingPaths(doc);
 
-  const candidates = scanCandidateFiles(root);
+  const candidates = scanCandidateFiles(scanRoot);
 
   const newEntries: NewEntry[] = [];
   let skipped = 0;

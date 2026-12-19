@@ -12,6 +12,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deriveManagedAssetsDiagnostic, readBundledAssetManifest } from './asset-manifest.js';
+import { checkProjectHosts, isProjectHost } from './project-hosts.js';
 import { QODER_PLUGIN_REL_DIR, WORKBUDDY_PLUGIN_REL_DIR, ZCODE_PLUGIN_REL_DIR, resolveConfiguredAiTools } from './ai-tool-adapter.js';
 import { CLAUDE_ENGINE_REL, CLAUDE_HOOK_EVENT_SPECS, isClosedTableEntry } from './claude-hook-registry.js';
 import {
@@ -301,7 +302,7 @@ function checkPlugin(root: string, source: string | null, relDir: string, runtim
  * 这份配置解释为「保护已确认」。能识别的宿主仍照常检查——`all` 经注册表展开为全部部署 guard 的宿主，不因为同一份
  * 列表里另有未知取值而被丢弃。
  */
-function guardedHosts(rawAiTool: unknown): { hosts: Array<keyof HostTemplateSources>; resolved: boolean } {
+function guardedHosts(rawAiTool: unknown): { hosts: Array<keyof HostTemplateSources>; project: string[]; resolved: boolean } {
   const raw = rawAiTool ?? 'cursor';
   const map: Record<string, keyof HostTemplateSources> = {
     'claude-code': 'claude', cursor: 'cursor', qoder: 'qoder', workbuddy: 'workbuddy', zcode: 'zcode',
@@ -314,10 +315,10 @@ function guardedHosts(rawAiTool: unknown): { hosts: Array<keyof HostTemplateSour
   } catch {
     resolved = false;
     // 逐项识别：all 展开为注册表中的全部宿主，已知取值保留，未知取值只影响 resolved
-    ids = (Array.isArray(raw) ? raw : [raw]).flatMap(value => (value === 'all' ? Object.keys(map) : typeof value === 'string' ? [value] : []));
+    ids = (Array.isArray(raw) ? raw : [raw]).flatMap(value => (value === 'all' ? resolveConfiguredAiTools('all') : typeof value === 'string' ? [value] : []));
   }
   const out = new Set(ids.map(id => map[id]).filter((host): host is keyof HostTemplateSources => host !== undefined));
-  return { hosts: all.filter(host => out.has(host)), resolved };
+  return { hosts: all.filter(host => out.has(host)), project: ids.filter(isProjectHost), resolved };
 }
 
 /**
@@ -334,7 +335,7 @@ export function checkSwitchProtection(root: string, config: Record<string, unkno
 
   const drift: string[] = [];
   const unregistered: string[] = [];
-  const { hosts, resolved } = guardedHosts(config.aiTool);
+  const { hosts, project, resolved } = guardedHosts(config.aiTool);
   // 宿主配置无法解析：sync 对这份配置不会部署任何东西，未知宿主的 guard 无从定位、无法证明在位——与随包副本缺失时
   // 相同，按「无法证明一致」判为漂移，并指向配置文件。同步戳只比较资产哈希，不会因宿主列表的变化自动失效。
   if (!resolved) drift.push(LAYERED_CONFIG_REL);
@@ -354,6 +355,11 @@ export function checkSwitchProtection(root: string, config: Record<string, unkno
   if (stamp === 'missing') return fail('stamp_missing', [SYNC_STAMP_REL]);
   if (stamp === 'stale') return fail('stamp_stale', [SYNC_STAMP_REL]);
   if (stamp === 'invalid') return fail('stamp_invalid', [SYNC_STAMP_REL]);
+  if (project.length) {
+    const finding = checkProjectHosts(root, project);
+    drift.push(...finding.drift);
+    unregistered.push(...finding.unregistered);
+  }
   if (drift.length > 0) return fail('guard_asset_drift', drift);
   if (unregistered.length > 0) return fail('hook_not_registered', unregistered);
   return { ok: true, reason: null, paths: [], sync_stamp: stamp };

@@ -13,6 +13,7 @@ import { listFiles } from '../lib/list-files.js';
 import { makeEnvelope, makeErrorEnvelope } from '../lib/json-output.js';
 import { computeReleaseDebt, releaseDebtLines, type ReleaseDebtResult } from '../lib/release-debt.js';
 import { readRawLayeredConfig } from '../lib/layered-check.js';
+import { collectHostGuards, hostGuardLines, type HostGuards } from '../lib/host-guard-status.js';
 import { normalizeLayeredConfig } from '../lib/verify-config.js';
 import { collectStatusEnvironmentFields } from '../lib/environments.js';
 import type { OutputFormat } from '../lib/json-output.js';
@@ -282,6 +283,7 @@ export interface CmdGate {
 }
 
 export interface StatusData {
+  host_guards?: HostGuards;
   // contract-self-description 切片2（C5）：机器契约版本握手（语义化，独立于 envelope 的 CLI version）。
   contract: { version: string };
   phases: Array<{ key: string; label: string; done: boolean; skipped: boolean; files: string[] }>;
@@ -1394,6 +1396,12 @@ export function status(format: OutputFormat = 'text', moduleId?: string) {
     throw e;
   }
 
+  // 仅 status 正常结果追加会话诊断，不进入 next、watch、恢复或错误响应。
+  if (!data.yaml_diagnostics) {
+    const raw = readRawLayeredConfig(root);
+    const guards = raw.ok && collectHostGuards(root, raw.config.aiTool);
+    if (guards) data.host_guards = guards;
+  }
   if (format === 'json') {
     // environment-registry（S11 环境视图，spec/environments.md §7.3）：登记表不存在时不追加任何字段，输出逐字不变
     const environmentFields = collectStatusEnvironmentFields(root);
@@ -1408,6 +1416,7 @@ export function status(format: OutputFormat = 'text', moduleId?: string) {
 
   // AC-YAMLW-04：降级必须在人类可读通道可见，且与 next 同源；健康项目零新增输出
   for (const line of formatYamlDegradedLines(data.yaml_diagnostics, locale)) console.log(line);
+  if (data.host_guards) for (const line of hostGuardLines(data.host_guards, locale)) console.log(line);
   // layered-lite-tier（§2.118.9）：分层开启时给出全量回归提醒（一行为主，另有说明时各占一行）；未开启时没有任何输出
   { const debt = collectStatusReleaseDebt(root); if (debt) { const [first, ...rest] = releaseDebtLines(locale, debt); console.log(`🔁 ${t(locale, 'releaseDebt.title')}：${first}`); for (const line of rest) console.log(`   ${line}`); console.log(`   ${t(locale, 'releaseDebt.howTo')}`); } }
   // knowledge-direct-intake（功能规格 §2.103.13）：知识检查有问题时的文本提示；JSON 输出不变

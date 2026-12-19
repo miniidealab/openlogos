@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildAssetManifest, validateAssetManifest } from '../dist/lib/asset-manifest.js';
@@ -22,16 +22,9 @@ const source = (packaged, repository) => (sourceMode === 'package' ? join(cliRoo
 const packageJson = JSON.parse(readFileSync(join(cliRoot, 'package.json'), 'utf8'));
 const sources = [
   { group: 'schemas', path: 'spec/authority-closure.md', sourcePath: source('spec/authority-closure.md', 'spec/authority-closure.md') },
-  { group: 'skills', path: 'skills/architecture-designer/SKILL.md', sourcePath: source('skills/architecture-designer/SKILL.md', 'skills/architecture-designer/SKILL.md') },
-  { group: 'skills', path: 'skills/change-writer/SKILL.md', sourcePath: source('skills/change-writer/SKILL.md', 'skills/change-writer/SKILL.md') },
-  { group: 'skills', path: 'skills/change-writer/SKILL.en.md', sourcePath: source('skills/change-writer/SKILL.en.md', 'skills/change-writer/SKILL.en.md') },
-  { group: 'skills', path: 'skills/merge-executor/SKILL.md', sourcePath: source('skills/merge-executor/SKILL.md', 'skills/merge-executor/SKILL.md') },
-  { group: 'skills', path: 'skills/merge-executor/SKILL.en.md', sourcePath: source('skills/merge-executor/SKILL.en.md', 'skills/merge-executor/SKILL.en.md') },
-  { group: 'skills', path: 'skills/scenario-architect/SKILL.md', sourcePath: source('skills/scenario-architect/SKILL.md', 'skills/scenario-architect/SKILL.md') },
-  { group: 'skills', path: 'skills/deployment-designer/SKILL.md', sourcePath: source('skills/deployment-designer/SKILL.md', 'skills/deployment-designer/SKILL.md') },
-  { group: 'skills', path: 'skills/deployment-executor/SKILL.md', sourcePath: source('skills/deployment-executor/SKILL.md', 'skills/deployment-executor/SKILL.md') },
-  { group: 'skills', path: 'skills/test-writer/SKILL.md', sourcePath: source('skills/test-writer/SKILL.md', 'skills/test-writer/SKILL.md') },
-  { group: 'skills', path: 'skills/code-reviewer/SKILL.md', sourcePath: source('skills/code-reviewer/SKILL.md', 'skills/code-reviewer/SKILL.md') },
+  ...['antigravity.cjs', 'openlogos.ts', 'guard.cjs', 'evidence.cjs'].map(name => ({
+    group: 'plugins', path: 'host-templates/' + name, sourcePath: join(cliRoot, 'host-templates', name),
+  })),
   { group: 'templates', path: 'dist/i18n.js', sourcePath: join(cliRoot, 'dist/i18n.js') },
   { group: 'schemas', path: 'spec/schema/next.schema.json', sourcePath: source('spec/schema/next.schema.json', 'spec/schema/next.schema.json') },
   { group: 'schemas', path: 'spec/schema/status.schema.json', sourcePath: source('spec/schema/status.schema.json', 'spec/schema/status.schema.json') },
@@ -50,6 +43,18 @@ const sources = [
   { group: 'plugins', path: 'claude-plugin-template/skills/test-writer/SKILL.md', sourcePath: source('claude-plugin-template/skills/test-writer/SKILL.md', 'plugin/skills/test-writer/SKILL.md') },
   { group: 'plugins', path: 'claude-plugin-template/skills/code-reviewer/SKILL.md', sourcePath: source('claude-plugin-template/skills/code-reviewer/SKILL.md', 'plugin/skills/code-reviewer/SKILL.md') },
 ];
+
+// 两端使用原生技能目录，语言副本与多文件技能的脚本和数据逐文件纳入摘要。
+function collectSkills(dir) {
+  for (const item of readdirSync(source(dir, dir), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (item.name.startsWith('.') || item.name === '__pycache__' || item.name.endsWith('.pyc')) continue;
+    const path = dir + '/' + item.name;
+    if (item.isDirectory()) collectSkills(path);
+    else if (item.isFile()) sources.push({ group: 'skills', path, sourcePath: source(path, path) });
+    else throw new Error('技能目录中存在非普通文件：' + path);
+  }
+}
+collectSkills('skills');
 if (sourceMode === 'package') {
   const missing = sources.filter(row => !existsSync(row.sourcePath)).map(row => row.path);
   if (missing.length > 0) {
@@ -69,6 +74,6 @@ if (checkOnly) {
   console.log(`asset manifest 一致: ${manifest.payloadHash}`);
 } else {
   if (!existsSync(target) || readFileSync(target, 'utf8') !== text) writeFileSync(target, text);
-  if (sourceMode === 'package') validateAssetManifest(manifest, cliRoot);
+  if (sourceMode === 'package') validateAssetManifest(manifest, cliRoot, true);
   console.log(`asset manifest: ${manifest.payloadHash}`);
 }

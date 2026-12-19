@@ -121,7 +121,7 @@ describe('TRAE hard guard 非适配闭环 — S09', () => {
     const hardGuardIds = aiToolAdapterRegistry.list({ deployableOnly: true })
       .filter(item => item.capabilities.preToolUse)
       .map(item => item.id);
-    expect(hardGuardIds).toEqual(['qoder', 'workbuddy']);
+    expect(hardGuardIds).toEqual(['qoder', 'workbuddy', 'antigravity', 'pi']);
     expect(parseRegisteredAiTool('trae')).toBeUndefined();
     expect(existsSync(join(repoRoot, 'plugin-trae'))).toBe(false);
     expect(runtime.normalizeHookEvent({

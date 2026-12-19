@@ -28,6 +28,7 @@ import {
   deployWorkBuddyAssets,
   deployZCodeAssets,
   expandRegisteredAiTools,
+  resolveConfiguredAiTools,
   localizedQoderResult,
   localizedWorkBuddyResult,
   localizedZCodeResult,
@@ -44,6 +45,9 @@ import {
   localizedCursorResult,
   preflightCursorTarget,
 } from '../lib/cursor-adapter.js';
+import { commitInit, readState } from '../lib/init-transaction.js';
+import { isProjectHost, planProjectHosts } from '../lib/project-hosts.js';
+import { writeSyncStamp } from '../lib/asset-manifest.js';
 import { removeTree } from '../lib/fs-remove.js';
 import { CLAUDE_HOOK_EVENT_SPECS, mergeClaudeHookEvent, type ClaudeHookEventSpec } from '../lib/claude-hook-registry.js';
 import { memberOf, nodeValue, parseJsonText, setObjectMember } from '../lib/json-text-edit.js';
@@ -104,8 +108,8 @@ export function resolveDocsAiToolForTarget(rawAiTool: unknown, target: 'agents' 
 }
 
 export function mergeAiToolConfig(existingRawAiTool: unknown, requestedAiTool: AiTool): AiTool | AiToolId[] {
-  const existingTools = expandAiTools(existingRawAiTool ?? 'cursor');
-  const mergedTools = requestedAiTool === 'all'
+  const existingTools = resolveConfiguredAiTools(existingRawAiTool === undefined ? 'cursor' : existingRawAiTool);
+  const mergedTools = requestedAiTool === 'all' && !Array.isArray(existingRawAiTool)
     ? [
         ...expandRegisteredAiTools('all'),
         ...existingTools.filter(tool => !expandRegisteredAiTools('all').includes(tool)),
@@ -215,7 +219,7 @@ async function chooseLocale(): Promise<Locale> {
   if (!isTTY()) {
     console.error('Error: --locale is required in non-interactive mode.');
     console.error('');
-    console.error('Usage: openlogos init --locale <en|zh> [--ai-tool <claude-code|opencode|codex|cursor|zcode|qoder|workbuddy|other|all>] [name]');
+    console.error('Usage: openlogos init --locale <en|zh> [--ai-tool <claude-code|opencode|codex|cursor|zcode|qoder|workbuddy|antigravity|pi|other|all>] [name]');
     console.error('');
     console.error('Ask the user to choose a language first:');
     console.error('  --locale en    English');
@@ -243,18 +247,18 @@ export async function chooseAiTool(locale: Locale): Promise<AiTool> {
   console.log(t(locale, 'init.aiToolAll') + '\n');
   console.log('  7. ZCode');
   console.log('  8. Qoder');
-  console.log('  9. WorkBuddy\n');
+  console.log('  9. WorkBuddy');
+  console.log('  10. Google Antigravity CLI (agy)');
+  console.log('  11. Pi Coding Agent (pi)\n');
+  return parseAiToolChoice(await askQuestion(t(locale, 'init.aiToolPrompt')));
+}
 
-  const answer = await askQuestion(t(locale, 'init.aiToolPrompt'));
-  if (answer === '2') return 'opencode';
-  if (answer === '3') return 'codex';
-  if (answer === '4') return 'cursor';
-  if (answer === '5') return 'other';
-  if (answer === '6') return 'all';
-  if (answer === '7') return 'zcode';
-  if (answer === '8') return 'qoder';
-  if (answer === '9') return 'workbuddy';
-  return 'claude-code';
+export function parseAiToolChoice(answer: string): AiTool {
+  const choices: AiTool[] = ['claude-code', 'opencode', 'codex', 'cursor', 'other', 'all',
+    'zcode', 'qoder', 'workbuddy', 'antigravity', 'pi'];
+  const key = answer.trim() || '1';
+  if (!/^(?:[1-9]|10|11)$/.test(key)) throw new Error('请选择 1～11 中的一个工具编号');
+  return choices[Number(key) - 1];
 }
 
 export const SKILL_NAMES = [
@@ -281,7 +285,7 @@ const MULTI_FILE_SKILLS = new Set<string>([
   'ui-ux-pro-max',
 ]);
 
-const SKILL_DESCRIPTIONS: Record<string, { en: string; zh: string }> = {
+export const SKILL_DESCRIPTIONS: Record<string, { en: string; zh: string }> = {
   'project-init': { en: 'Project initialization and structure setup', zh: '项目初始化与结构搭建' },
   'prd-writer': { en: 'Requirements document authoring', zh: '需求文档编写' },
   'product-designer': { en: 'Product design and prototyping', zh: '产品设计与原型' },
@@ -803,13 +807,13 @@ function installCodexPersonalPlugin(): { status: 'installed' | 'skipped' | 'fail
   }
 }
 
-function deployCodexPersonalPlugin(root: string, locale: Locale): {
+function deployCodexPersonalPlugin(root: string, locale: Locale, deferred = false): {
   skipped: boolean;
   plugin: { created: boolean; updated: boolean; path?: string };
   marketplace: { created: boolean; updated: boolean; path?: string };
   install: { status: 'installed' | 'skipped' | 'failed'; error?: string };
 } {
-  if (shouldSkipCodexPersonalSync()) {
+  if (deferred || shouldSkipCodexPersonalSync()) {
     return {
       skipped: true,
       plugin: { created: false, updated: false },
@@ -874,7 +878,7 @@ function detectCodexProjectSkillBoundary(
   };
 }
 
-export function deployCodexPlugin(root: string, locale: Locale = 'en'): {
+export function deployCodexPlugin(root: string, locale: Locale = 'en', deferPersonal = false): {
   target: string;
   config: { created: boolean; updated: boolean };
   marketplace: { created: boolean; updated: boolean };
@@ -910,7 +914,7 @@ export function deployCodexPlugin(root: string, locale: Locale = 'en'): {
   const configResult = mergeCodexConfig(root);
   const legacyOpenLogosPluginRemoved = removeLegacyOpenLogosCodexPlugin(root);
   const compatibilityPlugin = writeCodexRootCompatibilityPlugin(root);
-  const personal = deployCodexPersonalPlugin(root, locale);
+  const personal = deployCodexPersonalPlugin(root, locale, deferPersonal);
   const boundary = detectCodexProjectSkillBoundary(root, legacyOpenLogosPluginRemoved);
 
   const targetLabel = locale === 'zh'
@@ -1274,16 +1278,18 @@ export function deployAiToolAssets(
   locale: Locale,
   isLaunched: boolean,
   mode: DeployLogMode = 'deployed',
+  log: (line: string) => void = console.log,
+  deferPersonal = false,
 ) {
   const skillMessageKey = mode === 'synced' ? 'init.skillsSynced' : 'init.skillsDeployed';
   const opencodeMessageKey = mode === 'synced' ? 'init.opencodePluginSynced' : 'init.opencodePluginDeployed';
   const codexMessageKey = mode === 'synced' ? 'init.codexPluginSynced' : 'init.codexPluginDeployed';
   const claudeMessageKey = mode === 'synced' ? 'init.claudePluginSynced' : 'init.claudePluginDeployed';
 
-  for (const tool of aiTools.filter(tool => tool !== 'zcode' && tool !== 'qoder' && tool !== 'workbuddy' && tool !== 'cursor')) {
+  for (const tool of aiTools.filter(tool => !isProjectHost(tool) && tool !== 'zcode' && tool !== 'qoder' && tool !== 'workbuddy' && tool !== 'cursor')) {
     const deployResult = deploySkills(root, tool, locale, isLaunched);
     if (deployResult && deployResult.count > 0) {
-      console.log(`  ✓ ${t(locale, skillMessageKey, { count: String(deployResult.count), target: deployResult.target })}`);
+      log(`  ✓ ${t(locale, skillMessageKey, { count: String(deployResult.count), target: deployResult.target })}`);
     }
   }
 
@@ -1300,37 +1306,37 @@ export function deployAiToolAssets(
       // 事后检查引擎包内唯一源（与 .claude/openlogos/bin/guard-post-check.cjs 同一份字节）
       engine: claudeTemplate ? join(claudeTemplate, 'bin', 'guard-post-check.cjs') : null,
     }, SKILL_NAMES, locale);
-    console.log(`  ✓ ${localizedCursorResult(locale, result)}`);
+    log(`  ✓ ${localizedCursorResult(locale, result)}`);
     // guard 部分强度提示行（capability honesty，固定必显，不随 locale 翻译协议表述）
-    console.log(`  ℹ ${CURSOR_GUARD_STRENGTH_NOTICE_ZH}`);
+    log(`  ℹ ${CURSOR_GUARD_STRENGTH_NOTICE_ZH}`);
   }
 
   if (aiTools.includes('opencode')) {
     const pluginResult = deployOpenCodePlugin(root, locale);
     if (pluginResult) {
-      console.log(`  ✓ ${t(locale, opencodeMessageKey, { target: pluginResult.target })}`);
+      log(`  ✓ ${t(locale, opencodeMessageKey, { target: pluginResult.target })}`);
       if (pluginResult.config.created) {
-        console.log(`  ✓ ${t(locale, 'init.opencodeConfigCreated')}`);
+        log(`  ✓ ${t(locale, 'init.opencodeConfigCreated')}`);
       } else if (pluginResult.config.updated) {
-        console.log(`  ✓ ${t(locale, 'init.opencodeConfigUpdated')}`);
+        log(`  ✓ ${t(locale, 'init.opencodeConfigUpdated')}`);
       }
       if (pluginResult.commandCount > 0) {
-        console.log(`  ✓ ${t(locale, 'init.opencodeCommandsDeployed', { count: String(pluginResult.commandCount) })}`);
+        log(`  ✓ ${t(locale, 'init.opencodeCommandsDeployed', { count: String(pluginResult.commandCount) })}`);
       }
     }
   }
 
   if (aiTools.includes('codex')) {
-    const codexResult = deployCodexPlugin(root, locale);
+    const codexResult = deployCodexPlugin(root, locale, deferPersonal);
     if (codexResult) {
-      console.log(`  ✓ ${t(locale, codexMessageKey, { target: codexResult.target })}`);
+      log(`  ✓ ${t(locale, codexMessageKey, { target: codexResult.target })}`);
       if (codexResult.config.created) {
-        console.log(`  ✓ ${t(locale, 'init.codexConfigCreated')}`);
+        log(`  ✓ ${t(locale, 'init.codexConfigCreated')}`);
       } else if (codexResult.config.updated) {
-        console.log(`  ✓ ${t(locale, 'init.codexConfigUpdated')}`);
+        log(`  ✓ ${t(locale, 'init.codexConfigUpdated')}`);
       }
       if (codexResult.personal.install.status === 'installed') {
-        console.log(`  ✓ ${t(locale, 'init.codexPersonalPluginInstalled')}`);
+        log(`  ✓ ${t(locale, 'init.codexPersonalPluginInstalled')}`);
       } else if (codexResult.personal.install.status === 'failed') {
         console.warn(`  ⚠ ${t(locale, 'init.codexPersonalPluginInstallFailed')}`);
       }
@@ -1339,7 +1345,7 @@ export function deployAiToolAssets(
         || codexResult.boundary.projectPluginCount > 0
         || codexResult.boundary.hasLegacyPlugin
       ) {
-        console.log(`  ℹ ${t(locale, 'init.codexProjectSkillsPreserved')}`);
+        log(`  ℹ ${t(locale, 'init.codexProjectSkillsPreserved')}`);
       }
     }
   }
@@ -1348,11 +1354,11 @@ export function deployAiToolAssets(
     const claudeResult = deployClaudeCodePlugin(root, locale);
     if (claudeResult) {
       if (claudeResult.skipped) {
-        console.log(`  ℹ ${t(locale, 'init.claudePluginSkipped')}`);
+        log(`  ℹ ${t(locale, 'init.claudePluginSkipped')}`);
       } else {
-        console.log(`  ✓ ${t(locale, claudeMessageKey, { commandCount: String(claudeResult.commandCount), agentCount: String(claudeResult.agentCount) })}`);
+        log(`  ✓ ${t(locale, claudeMessageKey, { commandCount: String(claudeResult.commandCount), agentCount: String(claudeResult.agentCount) })}`);
         if (claudeResult.hooksUpdated) {
-          console.log(`  ✓ ${t(locale, 'init.claudeHooksUpdated')}`);
+          log(`  ✓ ${t(locale, 'init.claudeHooksUpdated')}`);
         }
       }
     }
@@ -1370,7 +1376,7 @@ export function deployAiToolAssets(
       commands: claudeTemplate ? join(claudeTemplate, 'commands') : null,
       agents: claudeTemplate ? join(claudeTemplate, 'agents') : null,
     });
-    console.log(`  ✓ ${localizedZCodeResult(locale, result)}`);
+    log(`  ✓ ${localizedZCodeResult(locale, result)}`);
   }
 
   if (aiTools.includes('qoder')) {
@@ -1382,7 +1388,7 @@ export function deployAiToolAssets(
       commands: claudeTemplate ? join(claudeTemplate, 'commands') : null,
       agents: claudeTemplate ? join(claudeTemplate, 'agents') : null,
     });
-    console.log(`  ✓ ${localizedQoderResult(locale, result)}`);
+    log(`  ✓ ${localizedQoderResult(locale, result)}`);
   }
 
   if (aiTools.includes('workbuddy')) {
@@ -1394,7 +1400,7 @@ export function deployAiToolAssets(
       commands: claudeTemplate ? join(claudeTemplate, 'commands') : null,
       agents: claudeTemplate ? join(claudeTemplate, 'agents') : null,
     });
-    console.log(`  ✓ ${localizedWorkBuddyResult(locale, result)}`);
+    log(`  ✓ ${localizedWorkBuddyResult(locale, result)}`);
   }
 }
 
@@ -1419,7 +1425,8 @@ export function createManagedInstructionBlock(generatedContent: string): string 
 }
 
 export function mergeInstructionFileContent(existingContent: string | null, generatedContent: string): string {
-  const block = createManagedInstructionBlock(generatedContent);
+  const eol = existingContent?.includes('\r\n') ? '\r\n' : '\n';
+  const block = createManagedInstructionBlock(generatedContent).replace(/\r?\n/g, eol);
   if (existingContent === null || existingContent.length === 0) return block;
 
   const beginCount = countMarker(existingContent, OPENLOGOS_BEGIN_MARKER);
@@ -1443,8 +1450,8 @@ export function mergeInstructionFileContent(existingContent: string | null, gene
   }
 
   let prefix = existingContent;
-  if (!prefix.endsWith('\n')) prefix += '\n';
-  if (!prefix.endsWith('\n\n')) prefix += '\n';
+  if (!prefix.endsWith('\n')) prefix += eol;
+  if (!prefix.endsWith(eol + eol)) prefix += eol;
   return prefix + block;
 }
 
@@ -1689,11 +1696,12 @@ export function printVerifyPreRunBackfillResult(
   locale: Locale,
   result: { status: 'exists' | 'added' | 'todo'; command?: string },
   prefix = '  ',
+  log: (line: string) => void = console.log,
 ): void {
   if (result.status === 'added' && result.command) {
-    console.log(`${prefix}✓ ${t(locale, 'verify.preRunConfigAdded', { command: result.command })}`);
+    log(`${prefix}✓ ${t(locale, 'verify.preRunConfigAdded', { command: result.command })}`);
   } else if (result.status === 'todo') {
-    console.log(`${prefix}⚠ ${t(locale, 'verify.preRunConfigTodo')}`);
+    log(`${prefix}⚠ ${t(locale, 'verify.preRunConfigTodo')}`);
   }
 }
 
@@ -1744,6 +1752,7 @@ function shouldIncludeActiveSkills(aiTool: AiTool, target: 'agents' | 'claude'):
 }
 
 function skillBasePath(aiTool: AiTool | undefined, target: 'agents' | 'claude' | undefined): string {
+  if (aiTool === 'antigravity' || aiTool === 'pi') return '.agents/skills';
   if (aiTool === 'codex' && target === 'agents') {
     return CODEX_OPENLOGOS_SKILLS_REL_DIR;
   }
@@ -2324,6 +2333,98 @@ ${conventionsForAgentsMd(locale)}
   return content;
 }
 
+// 只暂存目标文件。旧宿主继续由自己的安装器处理，未选新宿主时走原来的直接写入路径。
+export function renderProjectAssets(root: string, locale: Locale, configured: unknown, requested: AiToolId[],
+  operation: 'init' | 'append' | 'adopt' | 'sync' | 'launch',
+  render: (stage: string, log: (line: string) => void) => void) {
+  const tools = resolveConfiguredAiTools(configured);
+  if (!tools.some(isProjectHost)) return render(root, console.log);
+  if (operation === 'sync' || operation === 'launch') preflightAiToolAssets(root, requested);
+  if (operation === 'adopt' && readState(root, 'logos/logos-project.yaml')) {
+    throw new Error('现有项目索引归属不明：logos/logos-project.yaml');
+  }
+  const plan = planProjectHosts(root, tools, locale, SKILL_DESCRIPTIONS);
+  const seed = ['.gitattributes', 'logos/logos.config.json', 'logos/logos-project.yaml',
+    'logos/.openlogos-sync.json', 'logos/spec'];
+  if (operation === 'init' || operation === 'adopt') seed.push('.gitignore', ...DIRECTORIES.map(dir => dir + '/.gitkeep'));
+  if (operation === 'sync') seed.push('.gitignore', 'logos/logos-project.yaml.bak', 'logos/flow/launched.yaml');
+  if (tools.includes('pi')) seed.push('.pi/settings.json');
+  const legacySelected = tools.some(t => !isProjectHost(t));
+  for (const file of ['AGENTS.md', 'CLAUDE.md']) {
+    if (file === 'CLAUDE.md' && !legacySelected) continue;
+    const matches = readdirSync(root).filter(p => p.toLowerCase() === file.toLowerCase());
+    if (matches.length > 1) throw new Error('指令文件大小写冲突：' + matches.join('、'));
+    if (matches.length) {
+      const state = readState(root, matches[0]);
+      plan.expected.set(matches[0], state);
+      try { mergeInstructionFileContent(state?.bytes.toString() ?? null, ''); }
+      catch { throw new Error('托管区块标记冲突：' + matches[0]); }
+    }
+    seed.push(...matches);
+  }
+  if (requested.some(t => !isProjectHost(t))) seed.push('logos/skills');
+  const legacy: Partial<Record<AiToolId, string[]>> = {
+    cursor: ['.cursor/hooks.json', '.cursor/hooks', '.cursor/agents', '.cursor/skills', '.cursor/rules'],
+    codex: ['.codex/config.toml', '.codex-plugin', '.agents/plugins/openlogos', '.agents/plugins/marketplace.json'],
+    'claude-code': ['.claude/settings.json', '.claude/agents', '.claude/commands/openlogos', '.claude/openlogos'],
+    opencode: ['opencode.json', '.opencode/commands', '.opencode/plugins'],
+    zcode: [ZCODE_PLUGIN_REL_DIR], qoder: [QODER_PLUGIN_REL_DIR],
+    workbuddy: [WORKBUDDY_PLUGIN_REL_DIR, '.workbuddy/settings.json'],
+  };
+  for (const tool of requested) seed.push(...(legacy[tool] ?? []));
+  // 渲染成功只说明暂存副本可用。项目全部提交并读回前，不输出任何安装成功提示。
+  const messages: string[] = [];
+  commitInit(root, seed, plan.expected, stage => {
+    render(stage, line => messages.push(line));
+    for (const [rel, bytes] of plan.files) {
+      const target = join(stage, rel);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, bytes, { mode: plan.expected.get(rel)?.mode });
+    }
+    writeSyncStamp(join(stage, 'logos/.openlogos-sync.json'), plan.manifest);
+  });
+  for (const line of [...messages, ...plan.summary(locale)]) console.log(line);
+  // Codex 个人目录在项目事务之外。接入、同步或上线失败时，不得提前刷新个人副本。
+  if (requested.includes('codex') && ['adopt', 'sync', 'launch'].includes(operation)) {
+    try {
+      const result = deployCodexPersonalPlugin(root, locale);
+      if (result.install.status === 'installed') console.log('  ✓ ' + t(locale, 'init.codexPersonalPluginInstalled'));
+      if (result.install.status === 'failed') console.warn('  ⚠ ' + t(locale, 'init.codexPersonalPluginInstallFailed'));
+    } catch { console.warn('  ⚠ ' + t(locale, 'init.codexPersonalPluginInstallFailed')); }
+  }
+  if (operation === 'sync' || operation === 'launch') console.log(locale === 'zh'
+    ? '请核对托管资产，重新打开会话后用 openlogos status 检查守卫。'
+    : 'Review the managed files and restart the session, then check openlogos status.');
+}
+
+export function writeProjectInstructions(root: string, locale: Locale, configured: unknown, lifecycle: LifecycleInput) {
+  const tools = resolveConfiguredAiTools(configured);
+  const hosts = tools.filter(isProjectHost);
+  if (!hosts.length) return writeInstructionFiles(root, locale, configured, lifecycle);
+  const others = tools.filter(t => !isProjectHost(t));
+  const primary = others.length ? resolveDocsAiToolForTarget(others, 'agents') : hosts[0];
+  const notes = (locale === 'zh' ? [
+    '## OpenLogos 项目入口',
+    '项目技能共用 .agents/skills/，用户技能与项目自有技能保留各自归属。',
+    hosts.includes('antigravity') && 'Antigravity CLI 在 .agents/hooks.json 注册 .agents/openlogos/antigravity.cjs，项目 Hook 未运行时可能放行。',
+    hosts.includes('pi') && 'Pi 在 .pi/extensions/openlogos.ts 加载扩展，项目信任不能替代每次工具审批。',
+    others.includes('codex') && 'Codex 插件及技能单独位于 .agents/plugins/openlogos/。',
+    '首次使用须由本人授信。规则和技能可读不代表当前守卫已加载，请核对实际回调，异常时在独立终端运行 openlogos status。',
+    '两端均须本人在独立终端修改 ignore、exempt 或开关分层验收。禁止代审批、代记录人工验收或绕过晋级、发布级验收。',
+  ] : [
+    '## OpenLogos project integrations',
+    'Project skills share .agents/skills/. User and project-specific skills keep their ownership.',
+    hosts.includes('antigravity') && 'Antigravity CLI registers .agents/openlogos/antigravity.cjs in .agents/hooks.json. A missing hook may allow execution.',
+    hosts.includes('pi') && 'Pi loads .pi/extensions/openlogos.ts. Project trust does not approve tool calls.',
+    others.includes('codex') && 'The Codex plugin and its skills are separate in .agents/plugins/openlogos/.',
+    'Review trust at first use and check actual callbacks. Run openlogos status in a separate terminal if needed.',
+    'Only a human at a terminal may modify ignore or exempt rules or toggle layered verification. Never approve deployments, record manual acceptance or bypass promotion and release checks.',
+  ]).filter(Boolean).join('\n');
+  writeManagedInstructionFile(root, 'AGENTS.md', createAgentsMd(locale, primary, 'agents', lifecycle) + '\n' + notes);
+  if (others.length) writeManagedInstructionFile(root, 'CLAUDE.md',
+    createAgentsMd(locale, resolveDocsAiToolForTarget(others, 'claude'), 'claude', lifecycle));
+}
+
 export async function init(name?: string, options?: { locale?: string; aiTool?: string }) {
   const root = process.cwd();
   const configPath = join(root, 'logos', 'logos.config.json');
@@ -2333,7 +2434,7 @@ export async function init(name?: string, options?: { locale?: string; aiTool?: 
       const requestedAiTool = parseAiTool(options.aiTool);
       if (!requestedAiTool) {
         console.error(`Error: unsupported AI tool "${options.aiTool}".`);
-        console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, other, all');
+        console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, antigravity, pi, other, all');
         process.exit(1);
       }
 
@@ -2348,35 +2449,31 @@ export async function init(name?: string, options?: { locale?: string; aiTool?: 
       const locale: Locale = config.locale === 'zh' ? 'zh' : 'en';
       const requestedTools = expandAiTools(requestedAiTool);
       try {
+        config.aiTool = mergeAiToolConfig(config.aiTool, requestedAiTool);
         preflightAiToolAssets(root, requestedTools);
         if (requestedTools.includes('zcode') || requestedTools.includes('qoder') || requestedTools.includes('workbuddy')) {
-          preflightInstructionFiles(root, locale, mergeAiToolConfig(config.aiTool, requestedAiTool), readLifecycleView(root));
+          preflightInstructionFiles(root, locale, config.aiTool, readLifecycleView(root));
         }
       } catch (error) {
         console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
         return;
       }
-      config.aiTool = mergeAiToolConfig(config.aiTool, requestedAiTool);
       const verifyBackfill = ensureVerifyPreRunConfig(root, config);
-      writeFileSync(configPath, JSON.stringify(config, null, 2));
-
+      const view = readLifecycleView(root);
       const isLaunched = readProjectLaunched(root);
       console.log(`\nAdding AI tool target(s) to existing OpenLogos project: ${requestedTools.join(', ')}\n`);
-
-      writeInstructionFiles(root, locale, config.aiTool, readLifecycleView(root));
-      console.log('  ✓ AGENTS.md updated');
-      console.log('  ✓ CLAUDE.md updated');
-      printVerifyPreRunBackfillResult(locale, verifyBackfill);
-
-      deployAiToolAssets(root, requestedTools, locale, isLaunched, 'synced');
-      ensureManagedGitattributes(root);
-
-      const specResult = deploySpecs(root);
-      if (specResult && specResult.count > 0) {
-        console.log(`  ✓ ${specResult.count} specs synced to logos/spec/`);
-      }
-
+      renderProjectAssets(root, locale, config.aiTool, requestedTools, 'append', stage => {
+        writeFileSync(join(stage, 'logos/logos.config.json'), JSON.stringify(config, null, 2));
+        writeProjectInstructions(stage, locale, config.aiTool, view);
+        console.log('  ✓ AGENTS.md updated');
+        if (!expandAiTools(config.aiTool).every(isProjectHost)) console.log('  ✓ CLAUDE.md updated');
+        printVerifyPreRunBackfillResult(locale, verifyBackfill);
+        deployAiToolAssets(stage, requestedTools, locale, isLaunched, 'synced');
+        ensureManagedGitattributes(stage);
+        const specResult = deploySpecs(stage);
+        if (specResult && specResult.count > 0) console.log(`  ✓ ${specResult.count} specs synced to logos/spec/`);
+      });
       console.log('\nAI tool target update complete.\n');
       return;
     }
@@ -2399,7 +2496,7 @@ export async function init(name?: string, options?: { locale?: string; aiTool?: 
     const parsedAiTool = parseAiTool(options.aiTool);
     if (!parsedAiTool) {
       console.error(`Error: unsupported AI tool "${options.aiTool}".`);
-      console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, other, all');
+      console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, antigravity, pi, other, all');
       process.exit(1);
     }
     aiTool = parsedAiTool;
@@ -2441,39 +2538,41 @@ export async function init(name?: string, options?: { locale?: string; aiTool?: 
 
   console.log(`\n${t(locale, 'init.creating', { name: projectName, source: sourceLabel[nameSource] })}\n`);
 
-  for (const dir of DIRECTORIES) {
-    const fullPath = join(root, dir);
-    mkdirSync(fullPath, { recursive: true });
-    writeFileSync(join(fullPath, '.gitkeep'), '');
-    console.log(`  ✓ ${dir}/`);
-  }
+  const projectRoot = root;
+  renderProjectAssets(root, locale, aiTool, deployTools, 'init', root => {
+    for (const dir of DIRECTORIES) {
+      const fullPath = join(root, dir);
+      mkdirSync(fullPath, { recursive: true });
+      writeFileSync(join(fullPath, '.gitkeep'), '');
+      console.log(`  ✓ ${dir}/`);
+    }
 
-  const initialConfig = JSON.parse(createLogosConfig(projectName, locale, aiTool)) as Record<string, unknown>;
-  // Step 6：接受时写入 guard.unversioned；拒绝 / 无建议 / 非交互不写该字段，guard.exempt 缺省即内置默认
-  if (unversioned) initialConfig.guard = { unversioned };
-  const verifyBackfill = ensureVerifyPreRunConfig(root, initialConfig);
-  writeFileSync(join(root, 'logos', 'logos.config.json'), JSON.stringify(initialConfig, null, 2));
-  console.log(`  ✓ logos/logos.config.json`);
-  printVerifyPreRunBackfillResult(locale, verifyBackfill);
-  // Step 6a / 11：渲染 .gitignore 托管区块（运行时目录直接写入并告知）
-  applyIgnoreBlock(root, locale, ignorePlan, { log: line => console.log(line), warn: line => console.warn(line) });
+    const initialConfig = JSON.parse(createLogosConfig(projectName, locale, aiTool)) as Record<string, unknown>;
+    // Step 6：接受时写入 guard.unversioned；拒绝 / 无建议 / 非交互不写该字段，guard.exempt 缺省即内置默认
+    if (unversioned) initialConfig.guard = { unversioned };
+    const verifyBackfill = ensureVerifyPreRunConfig(projectRoot, initialConfig);
+    writeFileSync(join(root, 'logos', 'logos.config.json'), JSON.stringify(initialConfig, null, 2));
+    console.log(`  ✓ logos/logos.config.json`);
+    printVerifyPreRunBackfillResult(locale, verifyBackfill);
+    // Step 6a / 11：渲染 .gitignore 托管区块（运行时目录直接写入并告知）
+    const ignoreWritten = applyIgnoreBlock(root, locale, ignorePlan, { log: line => console.log(line), warn: line => console.warn(line) });
 
-  writeFileSync(join(root, 'logos', 'logos-project.yaml'), createLogosProject(projectName, locale));
-  console.log(`  ✓ logos/logos-project.yaml`);
+    if (!ignoreWritten && deployTools.some(isProjectHost)) throw new Error('.gitignore 写入失败');
+    writeFileSync(join(root, 'logos', 'logos-project.yaml'), createLogosProject(projectName, locale));
+    console.log(`  ✓ logos/logos-project.yaml`);
 
-  writeManagedInstructionFile(root, 'AGENTS.md', createAgentsMd(locale, resolveDocsAiToolForTarget(aiTool, 'agents'), 'agents', false));
-  console.log(`  ✓ AGENTS.md`);
+    writeProjectInstructions(root, locale, aiTool, false);
+    console.log('  ✓ AGENTS.md');
+    if (!deployTools.every(isProjectHost)) console.log('  ✓ CLAUDE.md');
 
-  writeManagedInstructionFile(root, 'CLAUDE.md', createAgentsMd(locale, resolveDocsAiToolForTarget(aiTool, 'claude'), 'claude', false));
-  console.log(`  ✓ CLAUDE.md`);
+    deployAiToolAssets(root, deployTools, locale, false, 'deployed');
+    if (ensureManagedGitattributes(root)) console.log('  ✓ .gitattributes');
 
-  deployAiToolAssets(root, deployTools, locale, false, 'deployed');
-  if (ensureManagedGitattributes(root)) console.log('  ✓ .gitattributes');
-
-  const specResult = deploySpecs(root);
-  if (specResult && specResult.count > 0) {
-    console.log(`  ✓ ${specResult.count} specs deployed to logos/spec/`);
-  }
+    const specResult = deploySpecs(root);
+    if (specResult && specResult.count > 0) {
+      console.log(`  ✓ ${specResult.count} specs deployed to logos/spec/`);
+    }
+  });
 
   const isAutoDetected = nameSource !== 'argument';
   const nameHint = isAutoDetected

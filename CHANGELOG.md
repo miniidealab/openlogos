@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-18
+
+本机测试候选版本，尚未公开发布。
+
+### Added
+
+- 新项目用 `openlogos init --ai-tool antigravity` 或 `--ai-tool pi` 选择宿主。存量项目可用 `adopt` 接入，已初始化项目用 `init --ai-tool` 追加。`all` 包含两端。
+- 两端共用 `AGENTS.md` 和 `.agents/skills/`。升级后执行 `openlogos sync`，核对资产并重开会话。同步和上线会保留用户配置、第三方扩展及禁用项，遇到归属冲突时提示具体路径。
+- `openlogos status` 按启动实例报告安装、加载、检查和故障。项目授信须由本人决定，不能替代工具审批。Antigravity 项目 Hook 未运行或超时时可能放行，Pi 扩展也须实际加载。检查记录满 60 秒即过期，缺少对应版本和模式的真机验证时不可无人值守。
+
 ## [0.16.52] - 2026-12-08
 
 自 0.16.22 以来的首个公开版本，合并 0.16.23～0.16.51 的全部能力，同步发布 npm、GitHub Release 与官网文档。

@@ -1,6 +1,6 @@
 {
   "name": "@miniidealab/openlogos",
-  "version": "0.16.52",
+  "version": "0.17.0",
   "description": "CLI tool for the OpenLogos software engineering methodology",
   "type": "module",
   "bin": {
@@ -49,6 +49,7 @@
   "files": [
     "README.md",
     "asset-manifest.json",
+    "host-templates",
     "dist",
     "skills",
     "spec",

@@ -85,7 +85,7 @@ describe('WorkBuddy Adapter — S01/S20', () => {
   });
 
   it('UT-S01-117: all 在 Qoder 后稳定包含 WorkBuddy、排除 other 且无重复', () => {
-    expect(expandAiTools(['all', 'workbuddy'])).toEqual(['claude-code', 'opencode', 'codex', 'cursor', 'zcode', 'qoder', 'workbuddy']);
+    expect(expandAiTools(['all', 'workbuddy'])).toEqual(['claude-code', 'opencode', 'codex', 'cursor', 'zcode', 'qoder', 'workbuddy', 'antigravity', 'pi']);
     expect(() => new AiToolAdapterRegistry([
       aiToolAdapterRegistry.get('workbuddy'),
       aiToolAdapterRegistry.get('workbuddy'),

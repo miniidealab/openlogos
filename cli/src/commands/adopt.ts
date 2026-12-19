@@ -16,10 +16,11 @@ import {
   expandAiTools,
   preflightAiToolAssets,
   preflightInstructionFiles,
-  writeInstructionFiles,
+  renderProjectAssets,
+  writeProjectInstructions,
 } from './init.js';
 import type { Locale } from '../i18n.js';
-import { readLifecycleView } from '../lib/lifecycle-view.js';
+import { isProjectHost } from '../lib/project-hosts.js';
 import { acceptedEntries, applyIgnoreBlock, managedBlockPrecheck, planIgnoreSuggestions } from '../lib/ignore-suggest.js';
 
 function isTTY(): boolean {
@@ -73,11 +74,11 @@ function detectSourceLabel(root: string): string {
 export async function adopt(name?: string, options?: { locale?: string; aiTool?: string }) {
   const root = process.cwd();
   const configPath = join(root, 'logos', 'logos.config.json');
-  const yamlPath = join(root, 'logos', 'logos-project.yaml');
+
 
   if (existsSync(configPath)) {
     console.error('✗ 该项目已初始化（logos/logos.config.json 已存在）');
-    console.error('  若要重新配置，请先备份并删除 logos/ 目录。');
+    console.error('  请使用 openlogos init --ai-tool 追加工具或 openlogos sync 刷新现有配置。');
     process.exit(1);
   }
 
@@ -92,7 +93,7 @@ export async function adopt(name?: string, options?: { locale?: string; aiTool?:
     const parsedAiTool = parseAiTool(options.aiTool);
     if (!parsedAiTool) {
       console.error(`Error: unsupported AI tool "${options.aiTool}".`);
-      console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, other, all');
+      console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, antigravity, pi, other, all');
       process.exit(1);
     }
     aiTool = parsedAiTool;
@@ -134,33 +135,27 @@ export async function adopt(name?: string, options?: { locale?: string; aiTool?:
   });
   const unversioned = acceptedEntries(ignorePlan);
 
-  ensureDirectories(root);
-  console.log('✓ 创建 logos/ 标准目录结构');
-
+  const projectHosts = deployTools.some(isProjectHost);
   const config = JSON.parse(createLogosConfig(projectName, locale, aiTool)) as Record<string, unknown>;
-  // Step 8：接受时含 guard.unversioned
   if (unversioned) config.guard = { unversioned };
   const verifyBackfill = ensureVerifyPreRunConfig(root, config);
-  writeFileSync(configPath, JSON.stringify(config, null, 2));
+  renderProjectAssets(root, locale, aiTool, deployTools, 'adopt', (stage, log) => {
+    ensureDirectories(stage);
+    writeFileSync(join(stage, 'logos/logos.config.json'), JSON.stringify(config, null, 2));
+    const written = applyIgnoreBlock(stage, locale, ignorePlan, { log, warn: line => console.warn(line) });
+    if (projectHosts && !written) throw new Error('.gitignore 写入失败');
+    writeFileSync(join(stage, 'logos/logos-project.yaml'), createAdoptLogosProject(projectName, locale));
+    writeProjectInstructions(stage, locale, aiTool, true);
+    deployAiToolAssets(stage, deployTools, locale, true, 'deployed', log, projectHosts);
+    const specResult = deploySpecs(stage);
+    if (specResult && specResult.count > 0) log(`✓ ${specResult.count} specs deployed to logos/spec/`);
+  });
+  console.log('✓ 创建 logos/ 标准目录结构');
   console.log('✓ 写入 logos.config.json');
   printVerifyPreRunBackfillResult(locale, verifyBackfill, '');
-  // Step 8a / 10：渲染托管区块，区块外逐字节保留
-  applyIgnoreBlock(root, locale, ignorePlan, { log: line => console.log(line), warn: line => console.warn(line) });
-
-  writeFileSync(yamlPath, createAdoptLogosProject(projectName, locale));
   console.log('✓ 写入 logos-project.yaml（bootstrap: adopted, lifecycle: launched）');
   console.log('✓ 标记待建现状基线（baseline_seed_state: required）');
-
-  // 混合生命周期（module-lifecycle-guard）按写入后的 yaml 生成 mixed 文字；其余情况与修改前相同（launched）
-  const lifecycleView = readLifecycleView(root);
-  writeInstructionFiles(root, locale, aiTool, lifecycleView.kind === 'mixed' ? lifecycleView : true);
-  console.log('✓ 写入 AGENTS.md / CLAUDE.md');
-
-  deployAiToolAssets(root, deployTools, locale, true, 'deployed');
-  const specResult = deploySpecs(root);
-  if (specResult && specResult.count > 0) {
-    console.log(`✓ ${specResult.count} specs deployed to logos/spec/`);
-  }
+  console.log(deployTools.every(isProjectHost) ? '✓ 写入 AGENTS.md' : '✓ 写入 AGENTS.md / CLAUDE.md');
 
   console.log('\n🎉 已有项目接入完成！\n');
   console.log('项目已进入存量项目接入模式（bootstrap: adopted）：');

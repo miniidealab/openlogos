@@ -2,7 +2,9 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { readLocale, t } from '../i18n.js';
-import { deployAiToolAssets, expandAiTools, writeInstructionFiles } from './init.js';
+import { deployAiToolAssets, renderProjectAssets, writeProjectInstructions } from './init.js';
+import { resolveConfiguredAiTools } from '../lib/ai-tool-adapter.js';
+import { isProjectHost } from '../lib/project-hosts.js';
 import { readLifecycleView } from '../lib/lifecycle-view.js';
 import { syncLogosProjectName } from './sync.js';
 import { migrateProjectLifecycle } from '../lib/migrate-lifecycle.js';
@@ -54,13 +56,16 @@ export function launch(moduleArg?: string) {
 
   const config = JSON.parse(readFileSync(configPath, 'utf-8'));
 
-  // Run migration for old projects before deriving state
-  const migration = migrateProjectLifecycle(root);
-  if (migration.migrated && migration.autoMarked) {
-    console.log(t(locale, 'launch.migrationAuto', { module: migration.autoMarked }));
-  } else if (migration.migrated && migration.warned) {
-    console.error(t(locale, 'launch.migrationWarn'));
-  }
+  const rawAiTool = config.aiTool ?? 'cursor';
+  const aiTools = resolveConfiguredAiTools(rawAiTool);
+  const transactional = aiTools.some(isProjectHost);
+  // 新宿主的迁移也属于最后提交的生命周期变更，门禁失败时不得先改原项目。
+  const migration = transactional ? null : migrateProjectLifecycle(root);
+  const reportMigration = (result: ReturnType<typeof migrateProjectLifecycle>) => {
+    if (result.autoMarked) console.log(t(locale, 'launch.migrationAuto', { module: result.autoMarked }));
+    else if (result.warned) console.error(t(locale, 'launch.migrationWarn'));
+  };
+  if (migration) reportMigration(migration);
 
   const yamlPath = join(root, 'logos', 'logos-project.yaml');
   if (!existsSync(yamlPath)) {
@@ -94,101 +99,82 @@ export function launch(moduleArg?: string) {
   }
 
   const isBootstrapAdopted = isAdoptedBootstrap(mod.bootstrap);
-  if (isBootstrapAdopted) {
-    if (mod.lifecycle !== 'launched') {
-      mod.lifecycle = 'launched';
-      writeFileSync(yamlPath, stringifyYaml(yaml, { lineWidth: 0 }));
-    }
-
-    const rawAiTool = config.aiTool ?? 'cursor';
-    const aiTools = expandAiTools(rawAiTool);
-    const projectName = config.name || 'Unnamed Project';
-
-    syncLogosProjectName(root, projectName);
-    // 按目标模块已切换为 launched 后的状态计算视图；仍有 initial 模块时生成 mixed 文字（module-lifecycle-guard）
-    const adoptedView = readLifecycleView(root, { launched: [targetId] });
-    writeInstructionFiles(root, locale, rawAiTool, adoptedView.kind === 'mixed' ? adoptedView : true);
-
-    deployAiToolAssets(root, aiTools, locale, true, 'synced');
-
-    console.log(`\n${t(locale, 'launch.done', { module: targetId })}`);
-    console.log(t(locale, 'launch.hint1'));
-    console.log(t(locale, 'launch.hint2'));
-    console.log('');
-    return;
-  }
-
-  if (mod.lifecycle === 'launched' && migration.autoMarked !== targetId) {
+  const already = mod.lifecycle === 'launched' && migration?.autoMarked !== targetId;
+  if (!isBootstrapAdopted && already && !transactional) {
     console.log(`\n${t(locale, 'launch.moduleAlreadyLaunched', { module: targetId })}\n`);
     return;
   }
 
-  // module-scoped-phase-reports：多模块项目的 initial 模块改认本模块报告（功能规格 §2.99.8），
-  // 判据与 status 派生同一实现；单模块项目保留既有判定。
-  // 走到这里目标模块尚未 launched（lifecycle 缺省即 initial）
-  const moduleReports = usesModuleReports({ lifecycle: 'initial' }, modules.length >= 2);
-  const requireModuleReport = (phase: ReportPhase, key: string) => {
-    if (isModuleReportComplete(root, targetId, phase)) return;
-    console.error(t(locale, key, { module: targetId, path: moduleReportPath(targetId, phase) }));
-    process.exit(1);
-  };
-
-  if (moduleReports) {
-    requireModuleReport('acceptance', 'launch.moduleVerifyRequired');
-  } else {
-    const verifyReportPath = join(root, 'logos', 'resources', 'verify', 'acceptance-report.md');
-    if (!reportHasPass(verifyReportPath)) {
-      console.error(t(locale, 'launch.verifyRequired', { module: targetId }));
+  if (!isBootstrapAdopted && !already) {
+    // module-scoped-phase-reports：多模块项目的 initial 模块改认本模块报告（功能规格 §2.99.8），
+    // 判据与 status 派生同一实现；单模块项目保留既有判定。
+    // 走到这里目标模块尚未 launched（lifecycle 缺省即 initial）
+    const moduleReports = usesModuleReports({ lifecycle: 'initial' }, modules.length >= 2);
+    const requireModuleReport = (phase: ReportPhase, key: string) => {
+      if (isModuleReportComplete(root, targetId, phase)) return;
+      console.error(t(locale, key, { module: targetId, path: moduleReportPath(targetId, phase) }));
       process.exit(1);
-    }
-  }
+    };
 
-  if (moduleDeploymentRequired(yaml as Record<string, unknown>, mod)) {
     if (moduleReports) {
-      requireModuleReport('deployment', 'launch.moduleDeployRequired');
+      requireModuleReport('acceptance', 'launch.moduleVerifyRequired');
     } else {
-      const deploymentReportPath = join(root, 'logos', 'resources', 'verify', 'deployment-report.md');
-      if (!hasFile(deploymentReportPath)) {
-        console.error(t(locale, 'launch.deployRequired', { module: targetId }));
+      const verifyReportPath = join(root, 'logos', 'resources', 'verify', 'acceptance-report.md');
+      if (!reportHasPass(verifyReportPath)) {
+        console.error(t(locale, 'launch.verifyRequired', { module: targetId }));
         process.exit(1);
+      }
+    }
+
+    if (moduleDeploymentRequired(yaml as Record<string, unknown>, mod)) {
+      if (moduleReports) {
+        requireModuleReport('deployment', 'launch.moduleDeployRequired');
+      } else {
+        const deploymentReportPath = join(root, 'logos', 'resources', 'verify', 'deployment-report.md');
+        if (!hasFile(deploymentReportPath)) {
+          console.error(t(locale, 'launch.deployRequired', { module: targetId }));
+          process.exit(1);
+        }
+      }
+    }
+
+    if (moduleSmokeRequired(yaml as Record<string, unknown>, mod)) {
+      if (moduleReports) {
+        requireModuleReport('smoke', 'launch.moduleSmokeRequired');
+      } else {
+        const smokeReportPath = join(root, 'logos', 'resources', 'verify', 'smoke-report.md');
+        if (!reportHasPass(smokeReportPath)) {
+          console.error(t(locale, 'launch.smokeRequired', { module: targetId }));
+          process.exit(1);
+        }
       }
     }
   }
 
-  if (moduleSmokeRequired(yaml as Record<string, unknown>, mod)) {
-    if (moduleReports) {
-      requireModuleReport('smoke', 'launch.moduleSmokeRequired');
-    } else {
-      const smokeReportPath = join(root, 'logos', 'resources', 'verify', 'smoke-report.md');
-      if (!reportHasPass(smokeReportPath)) {
-        console.error(t(locale, 'launch.smokeRequired', { module: targetId }));
-        process.exit(1);
-      }
-    }
-  }
-
-  const isLaunched = true;
-  const rawAiTool = config.aiTool ?? 'cursor';
-  const aiTools = expandAiTools(rawAiTool);
   const projectName = config.name || 'Unnamed Project';
-
-  syncLogosProjectName(root, projectName);
-
-  // lifecycle 在全部资产成功后才提交：按目标模块切换后的状态计算视图（module-lifecycle-guard）
   const lifecycleView = readLifecycleView(root, { launched: [targetId] });
-  writeInstructionFiles(root, locale, rawAiTool, lifecycleView.kind === 'mixed' ? lifecycleView : isLaunched);
+  let migrated: ReturnType<typeof migrateProjectLifecycle> | undefined;
+  renderProjectAssets(root, locale, rawAiTool, aiTools, 'launch', (stage, log) => {
+    if (transactional) migrated = migrateProjectLifecycle(stage);
+    syncLogosProjectName(stage, projectName);
+    writeProjectInstructions(stage, locale, rawAiTool, lifecycleView.kind === 'mixed' ? lifecycleView : true);
+    deployAiToolAssets(stage, aiTools, locale, true, 'synced', log, transactional);
 
-  deployAiToolAssets(root, aiTools, locale, isLaunched, 'synced');
-
-  // 所有 Adapter 资产成功后才提交 lifecycle，防止 ZCode 或其它宿主失败造成伪 launched。
-  mod.lifecycle = 'launched';
-  writeFileSync(yamlPath, stringifyYaml(yaml, { lineWidth: 0 }));
-
-  // Fix 5: remove stale project-level lifecycle from config
-  if ('lifecycle' in config) {
-    delete config['lifecycle'];
-    writeFileSync(configPath, JSON.stringify(config, null, 2));
-  }
+    // 只改目标模块，沿用刚才可能已迁移、已对齐项目名的视图。
+    const indexPath = join(stage, 'logos/logos-project.yaml');
+    const updated = parseYaml(readFileSync(indexPath, 'utf8'));
+    const target = updated.modules.find((m: { id: string }) => m.id === targetId);
+    if (!target) throw new Error('模块已变化：logos/logos-project.yaml');
+    if (target.lifecycle !== 'launched') {
+      target.lifecycle = 'launched';
+      writeFileSync(indexPath, stringifyYaml(updated, { lineWidth: 0 }));
+    }
+    if ('lifecycle' in config && !isBootstrapAdopted) {
+      delete config.lifecycle;
+      writeFileSync(join(stage, 'logos/logos.config.json'), JSON.stringify(config, null, 2));
+    }
+  });
+  if (migrated) reportMigration(migrated);
 
   console.log(`\n${t(locale, 'launch.done', { module: targetId })}`);
   console.log(t(locale, 'launch.hint1'));

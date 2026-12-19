@@ -86,7 +86,7 @@ export interface BaselineMigrateResult {
  * 锁纪律：调用方（sync）已在 `withRecoveredReadLocks` 的**全模块读锁区间**内执行本迁移——
  * 派生一律 `assumeLocked: true` 复用该区间，不自取锁（自取会与已持锁互斥而误判 commit_in_progress）。
  */
-export function migrateBaselineProvenance(root: string): BaselineMigrateResult {
+export function migrateBaselineProvenance(root: string, evidenceRoot = root): BaselineMigrateResult {
   const yamlPath = join(root, 'logos', 'logos-project.yaml');
   if (!existsSync(yamlPath)) return { migrated: false, changes: [] };
 
@@ -128,7 +128,7 @@ export function migrateBaselineProvenance(root: string): BaselineMigrateResult {
     const moduleId = typeof m['id'] === 'string' ? m['id'] : null;
     if (!hasEnumNow && moduleId && isAdoptedBootstrap(m['bootstrap'])) {
       // 调用方（sync）持全模块读锁 → assumeLocked 复用；不在此处自取锁。
-      const eff = effectiveBaselineSeedState(root, moduleId, null, { assumeLocked: true });
+      const eff = effectiveBaselineSeedState(evidenceRoot, moduleId, null, { assumeLocked: true });
       const basis = eff.state === 'required'
         ? '无逆向候选'
         : eff.state === 'seeded'

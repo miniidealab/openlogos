@@ -1,31 +1,59 @@
 {
   "schema": "openlogos/asset-manifest@1",
-  "version": "0.16.52",
+  "version": "0.17.0",
   "planContractVersion": "1.4.0",
   "skills": [
+    {
+      "path": "skills/api-designer/SKILL.en.md",
+      "sha256": "5ef52efba629bd2abe791935d894d7c583ea6af81396a0a8b2d8cb0522a9ea73"
+    },
+    {
+      "path": "skills/api-designer/SKILL.md",
+      "sha256": "a5ca956fcf4d903719258538c55d1c27612b54144da6af27118a73ed7902d26a"
+    },
+    {
+      "path": "skills/architecture-designer/SKILL.en.md",
+      "sha256": "419513d5797ffae8d2766fe17261670f7520d8b424aeaf0bde18a99fb82db5d2"
+    },
     {
       "path": "skills/architecture-designer/SKILL.md",
       "sha256": "6056344746d542d14b87586880fee0a70ba66b556f738f9c84a63fa1f30e60ac"
     },
     {
-      "path": "skills/change-writer/SKILL.md",
-      "sha256": "dced66f74d54604c4770d32124448c7885e07a284d7b31befcf755a9a8cfc343"
+      "path": "skills/brownfield-adopter/SKILL.md",
+      "sha256": "9952a54a3f059dbbd888391a42f24a4e6cf5b83237dbe8445fc5b0c1440a52f7"
     },
     {
       "path": "skills/change-writer/SKILL.en.md",
       "sha256": "aa72170faefbd7d24c504e67de263df3061b4ce1f2cfd122df743a57fcb9de6b"
     },
     {
-      "path": "skills/merge-executor/SKILL.md",
-      "sha256": "2fbd1493c17ebf414e3666b9f622788f1c4cfec6f77db046fc54a796f6a149a0"
+      "path": "skills/change-writer/SKILL.md",
+      "sha256": "dced66f74d54604c4770d32124448c7885e07a284d7b31befcf755a9a8cfc343"
     },
     {
-      "path": "skills/merge-executor/SKILL.en.md",
-      "sha256": "202d89fbad142545a3b527ba87598dbb7da82bb04530518b572d8022484c0653"
+      "path": "skills/code-implementor/SKILL.en.md",
+      "sha256": "08f9c9bae3822af8dab6af3b778e1919e001d48b2161008a9a51bfc8eb33aaed"
     },
     {
-      "path": "skills/scenario-architect/SKILL.md",
-      "sha256": "04a65d0760c309e9d078fe95a2f4e55f8174d144737cecdc3231365be03d468c"
+      "path": "skills/code-implementor/SKILL.md",
+      "sha256": "9b20712062e6859711cf296d0bb7c13344d6c050ca20398ebbc781c3e5f1918e"
+    },
+    {
+      "path": "skills/code-reviewer/SKILL.en.md",
+      "sha256": "92945bad8a4e6054e0bf133b544a217c69346324b7897a04f257bb11aecbc30c"
+    },
+    {
+      "path": "skills/code-reviewer/SKILL.md",
+      "sha256": "94dcf9e59a1e279e4ad71ea0b4a15b73d9624c12b05024fdbbe68f704d1f5009"
+    },
+    {
+      "path": "skills/db-designer/SKILL.en.md",
+      "sha256": "43e963d3a2b1960677d3f74fc2b3dac583351fbcb495eb31af41f5d3c550f205"
+    },
+    {
+      "path": "skills/db-designer/SKILL.md",
+      "sha256": "0f84224d8007de0a957ff0301a73cd456223d13bb641936c606216b42119b5ec"
     },
     {
       "path": "skills/deployment-designer/SKILL.md",
@@ -36,18 +64,190 @@
       "sha256": "d534ed07f30c993574850f0c2c21bf26919b1d7ca053ac39dc5e2ecd2b2d75e1"
     },
     {
+      "path": "skills/merge-executor/SKILL.en.md",
+      "sha256": "202d89fbad142545a3b527ba87598dbb7da82bb04530518b572d8022484c0653"
+    },
+    {
+      "path": "skills/merge-executor/SKILL.md",
+      "sha256": "2fbd1493c17ebf414e3666b9f622788f1c4cfec6f77db046fc54a796f6a149a0"
+    },
+    {
+      "path": "skills/prd-writer/SKILL.en.md",
+      "sha256": "8f08627f3b1c54ad452dd69f3882e009ee708b6b9b5783851c423e30358caa85"
+    },
+    {
+      "path": "skills/prd-writer/SKILL.md",
+      "sha256": "c6ee179c11239dd3b5cc2372e13cf6327d3bfbff9ce9def643cdfd4626c4c148"
+    },
+    {
+      "path": "skills/product-designer/SKILL.en.md",
+      "sha256": "d244c765c81cb0c886cc41c52129f692d1308e58581a8ac962ae852ca8c60aa4"
+    },
+    {
+      "path": "skills/product-designer/SKILL.md",
+      "sha256": "c7746948adf79de025cbe74c993181f107c5c5ded1661963aed2635aa2fc9a43"
+    },
+    {
+      "path": "skills/project-init/SKILL.en.md",
+      "sha256": "8a7324e6b25cac34d1928c5db636676856053bef11d97fc9be6c6618d1286430"
+    },
+    {
+      "path": "skills/project-init/SKILL.md",
+      "sha256": "f40e62bf9c57b16bac4b15cc07c3cd8e150d6f336f6c7822115ad8d56a65ba84"
+    },
+    {
+      "path": "skills/scenario-architect/SKILL.en.md",
+      "sha256": "4e739032f0b492f33e8ef177e8392d9d63ce2de41cbe189a1c13cbe71b971b2f"
+    },
+    {
+      "path": "skills/scenario-architect/SKILL.md",
+      "sha256": "04a65d0760c309e9d078fe95a2f4e55f8174d144737cecdc3231365be03d468c"
+    },
+    {
+      "path": "skills/slice-planner/SKILL.md",
+      "sha256": "33386bf397e824a6f296dc0225acad407212b871d615c1f42405c887231675c2"
+    },
+    {
+      "path": "skills/test-orchestrator/SKILL.en.md",
+      "sha256": "ee383f7f4a86d34490c554878a571aa054154b8488aebcee4901cc49f1150004"
+    },
+    {
+      "path": "skills/test-orchestrator/SKILL.md",
+      "sha256": "527a95e991706f8d4a3b94e456145d22559e1085a2617dce0c4b26d78dbcfb6f"
+    },
+    {
+      "path": "skills/test-writer/SKILL.en.md",
+      "sha256": "06f726368e32623070c60f7cedabb6a8510e973313cb59ddcb4b9d5894c29585"
+    },
+    {
       "path": "skills/test-writer/SKILL.md",
       "sha256": "c92368777a4070e1df2221a5716f30d9344fe9fa419fcbc58d4ef748540529f1"
     },
     {
-      "path": "skills/code-reviewer/SKILL.md",
-      "sha256": "94dcf9e59a1e279e4ad71ea0b4a15b73d9624c12b05024fdbbe68f704d1f5009"
+      "path": "skills/ui-ux-pro-max/data/charts.csv",
+      "sha256": "b754c0efffcf54cb889114a9314be1d5af6ceebe65c4c436d713b52018e752c9"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/colors.csv",
+      "sha256": "4cc0df2785f340b8bd0ace50bd4068dc13a7c4c6fa4d9d2723271244ce904614"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/icons.csv",
+      "sha256": "351fe61ba45b8146c66de6ea7d67297654639d79a94f537b4d0bad570058c28f"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/landing.csv",
+      "sha256": "010e1e46db271b94e0af6f18973bea86ddba62feeccd62aeeaa6ed40e2ae2db1"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/products.csv",
+      "sha256": "5359e3037dcb84e99c792ea13dd44f5b78ab6a53557afb309cf19140512aaf5b"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/react-performance.csv",
+      "sha256": "904c8afcda229629545912dde0e8ac37503757131f0169f80b016f1f58c4fd3f"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/astro.csv",
+      "sha256": "ad18dae3ab6d148d37d144592df80dc1825b6c9e86d9d2d68fdda77434206a37"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/flutter.csv",
+      "sha256": "e470e6bc2bcd8562667cc764d1e1afb0be0a30ca4dc9ec12fa18b19d46f156bd"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/html-tailwind.csv",
+      "sha256": "1f004891dd189f6bc2a7717401e3100244326e7e2f3963a79bf7b2349d85e091"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/jetpack-compose.csv",
+      "sha256": "6c8fd4b0391c342c12b0af15610cd5becbeccaef0bbe8dcfc01d928c3195d93e"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/nextjs.csv",
+      "sha256": "06a8e8c13bd44696c6ebb4cb6c4d8dea440e3de8cce77616512529ed29258f0c"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/nuxt-ui.csv",
+      "sha256": "05d6e74501b2b6a636faed32450622759f49a5bcafad971f5f4e7eba0eb7be71"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/nuxtjs.csv",
+      "sha256": "f7a3f2d9542856d00199f85c6c023b7c284cc698e2e6e12d61afce2edacb24d6"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/react-native.csv",
+      "sha256": "a08ca77fcf6b6d9531982dce465366296013bfcf12d2938ac72ad57cf0c4f085"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/react.csv",
+      "sha256": "b6e3eb0e4c9c01bd00ffb951d5ca224a19d488b4544c75436f48cf92ff12bf45"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/shadcn.csv",
+      "sha256": "395c2e415ef6f48a474acccdc8eb2c7258a6ed751a5037ba171a2d8823e02ded"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/svelte.csv",
+      "sha256": "bc8d158994a8bdf412830a9dd5e5a5534edd2f367a6e50e0ebd4d76f592dfa3f"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/swiftui.csv",
+      "sha256": "e87cb9eee208bb753bdab96d4a261c7f830c4317ee90ec098316b248fc32be85"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/stacks/vue.csv",
+      "sha256": "9b793c3f4eec85f77a758c09322f2b62f3b3ca549bb713ccf0849ef885934395"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/styles.csv",
+      "sha256": "ad3c3236134d833bda01a2faf31ddeaaa1dbd5005fa430dec571fa91b26e5fea"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/typography.csv",
+      "sha256": "64695e05ac335ba534aff396c4ba9241c642f80ea53b424251d2669b71c4772b"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/ui-reasoning.csv",
+      "sha256": "58fc52fff69f62709f8c7dd460de6f6693699ea820f24287f3301a427c2b554e"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/ux-guidelines.csv",
+      "sha256": "1870ee048f2a2bdd60709f8f7adf7f3b6dcad560bc005c8b2915a8ac8639820d"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/data/web-interface.csv",
+      "sha256": "10bfc24e09a6a15db8309e6ef9b6881e1d4af97dffb7c99418aefb8e30df7d54"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/LICENSE",
+      "sha256": "738f69dfa83db5c347c678fb9d90e560877059f0de93a327c39001bff92dc014"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/scripts/core.py",
+      "sha256": "5459d1f04eea03dfb913742d0c03edc5065ac67f6227e4807fa87699662588cb"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/scripts/design_system.py",
+      "sha256": "4da1d341f3c7749df51b51db4a543a48a427c3c746eb0e9882a1ab86acf3bb54"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/scripts/search.py",
+      "sha256": "a449e57060ef5134e98e62fd11f6e240153afd68c27dab89cbb72a3ce55f1498"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/SKILL.md",
+      "sha256": "204f140fa96713c27fc54d570d22703993ad78ed14eb22706eaee690ede3bb82"
+    },
+    {
+      "path": "skills/ui-ux-pro-max/UPSTREAM.md",
+      "sha256": "deabd96e6ffb2e4c0d523fd6cf253bfad4b963ed273a7ad4896e896fb9d15a85"
     }
   ],
   "templates": [
     {
       "path": "dist/i18n.js",
-      "sha256": "b22d82d672fcc5cf1a513e65e8e68b23452f0a6e0cc21659e4c66cbda0afe85c"
+      "sha256": "bff9e22c57e61e259b59a8e10f2d7ec8de949322b8b4cdda49898fd782aa1fbb"
     }
   ],
   "schemas": [
@@ -70,8 +270,24 @@
   ],
   "plugins": [
     {
+      "path": "host-templates/antigravity.cjs",
+      "sha256": "424bf00880f0358b04a38c929120610d26e2f6eeb40cb0b6c9f1e49ba30a626c"
+    },
+    {
+      "path": "host-templates/openlogos.ts",
+      "sha256": "747df2f94e21ab7601d62c40a22a2b6721080ee3e89b0aba97a3bcb4db707f05"
+    },
+    {
+      "path": "host-templates/guard.cjs",
+      "sha256": "42bcb2742645222cd004d70f910e6469de8bf9ac078c41d0fb02e237a95f569d"
+    },
+    {
+      "path": "host-templates/evidence.cjs",
+      "sha256": "e43de027ec4594446d992bf3ca5badaf95fa9dc676ef250ec40fed39201a82fd"
+    },
+    {
       "path": "claude-plugin-template/.claude-plugin/plugin.json",
-      "sha256": "6f55d1fc883ed37087d2e38b82e5ea72d518aaa1d27890d71ddf8e7ac1001044"
+      "sha256": "ef0175c095eebcce889f6067d3d37b35119f2ee987a7ba0e4cd6318259aa34f5"
     },
     {
       "path": "claude-plugin-template/bin/guard-check",
@@ -114,5 +330,5 @@
       "sha256": "e7dfaa666b8c5a8a3aaa70a5a44fbd36afaa10d9a91e47738a803968353b594d"
     }
   ],
-  "payloadHash": "29eec83acb9fc1b48d1c4e52a8375f2ab4e49131383d20e4244d1d40d921d47a"
+  "payloadHash": "8570d4d313994c1654d610b3bc165c452b0cab35b2ce7539f6c6d8f4253582d0"
 }

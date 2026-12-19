@@ -13,7 +13,7 @@ import { basename, dirname, join } from 'node:path';
 import { removeTree } from './fs-remove.js';
 import { renameWithRetry } from './fs-retry.js';
 
-export type AiToolId = 'claude-code' | 'opencode' | 'codex' | 'cursor' | 'zcode' | 'qoder' | 'workbuddy' | 'other';
+export type AiToolId = 'claude-code' | 'opencode' | 'codex' | 'cursor' | 'zcode' | 'qoder' | 'workbuddy' | 'antigravity' | 'pi' | 'other';
 export type AiTool = AiToolId | 'all';
 
 export interface AiToolCapabilities {
@@ -81,6 +81,12 @@ const DEFAULT_ADAPTERS: AiToolAdapterDefinition[] = [
       preToolUse: true,
     },
   },
+  ...(['antigravity', 'pi'] as const).map((id): AiToolAdapterDefinition => ({
+    id, capabilities: {
+      lifecycle: ['init', 'sync', 'launch', 'adopt'], assets: ['agents', 'hooks'], instructions: true,
+      skills: true, sessionStart: true, preToolUse: true,
+    },
+  })),
   { id: 'other', capabilities: { lifecycle: ['init', 'sync', 'launch', 'adopt'], assets: ['agents'] } },
 ];
 
