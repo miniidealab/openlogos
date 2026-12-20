@@ -1,0 +1,27 @@
+{
+  "schema": "openlogos/test-slice-manifest@1",
+  "change": "change-writer-reference-alignment",
+  "module": "core",
+  "task_fingerprint": "sha256:c54d04a57b1bbb9ad740cc93dea37d245a3c59e4d45e122ba402a4d7addc0ad1",
+  "spec_fingerprint": "sha256:9c1eff1fe64f53bcda7a5173583b665592a6cb3a6c319a893a2b061e6cd22919",
+  "generated_at": "2026-12-20T14:36:27.234Z",
+  "slices": [
+    {
+      "slice_id": "slice-01-reference-alignment-release-and-smoke",
+      "task_text": "单切片（六维打分 2/12，删后续自检：单切片涵盖随包构建、单测、升版与安装态 smoke runner，自身独立闭环）：运行 cd cli && npm run build 同步 plugin/skills/change-writer/SKILL.md 与 cli/asset-manifest.json，在既有 cli/test/s09-single-source-proposal.test.ts 新增 UT-S09-605（含 OpenLogos reporter），执行 node cli/scripts/bump-version.mjs 0.17.1 并更新 CHANGELOG.md，新增由 scripts/run-smoke.js 自动发现的隔离安装态 runner scripts/smoke-change-writer-reference-alignment-0-17-1.mjs 写 smoke-results.jsonl reporter 并完成 smoke 覆盖预检（覆盖 UT-S09-605、SMOKE-core-479）",
+      "owned_test_ids": [
+        "UT-S09-605",
+        "SMOKE-core-479"
+      ],
+      "runner_selectors": [
+        "UT-S09-605",
+        "SMOKE-core-479"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S09-test-cases.md",
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    }
+  ],
+  "verify_scope": "owned"
+}
