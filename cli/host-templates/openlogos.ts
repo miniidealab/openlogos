@@ -7,8 +7,26 @@ import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-a
 const guard = fileURLToPath(new URL('../../.agents/openlogos/guard.cjs', import.meta.url));
 const load = createRequire(import.meta.url);
 interface Ledger {
-  begin(host: 'pi', session: string, mode: string): object | undefined;
+  begin(host: 'pi', session: string, mode: string, version?: string): object | undefined;
   finish(ticket: object, event: 'check' | 'fault' | 'close'): object | undefined;
+}
+
+function detectVersion(ctx: ExtensionContext): string | undefined {
+  const fromCtx = 'version' in ctx && typeof (ctx as { version?: unknown }).version === 'string'
+    ? (ctx as { version: string }).version.trim()
+    : '';
+  if (fromCtx) return fromCtx;
+  if (typeof process.env.PI_VERSION === 'string' && process.env.PI_VERSION.trim()) {
+    return process.env.PI_VERSION.trim();
+  }
+  try {
+    const probe = spawnSync('pi', ['--version'], { encoding: 'utf8', timeout: 1500, windowsHide: true });
+    if (!probe.error && probe.status === 0) {
+      const line = String(probe.stdout || '').split(/\r?\n/).map(s => s.trim()).find(Boolean);
+      if (line) return line;
+    }
+  } catch { /* 客户端版本探测失败时不阻断 session_start */ }
+  return undefined;
 }
 interface Binding { id: string; cwd: string; ledger: Ledger; ticket?: object }
 function record(current: Binding | undefined, event: 'check' | 'fault' | 'close') {
@@ -50,7 +68,7 @@ export default function register(pi: ExtensionAPI) {
       if (typeof id !== 'string' || !id.trim()) return;
       const ledger: Ledger = load('../../.agents/openlogos/evidence.cjs');
       const mode = 'mode' in ctx && typeof ctx.mode === 'string' ? ctx.mode : 'unknown';
-      binding = { id, cwd: ctx.cwd, ledger, ticket: ledger.begin('pi', id, mode) };
+      binding = { id, cwd: ctx.cwd, ledger, ticket: ledger.begin('pi', id, mode, detectVersion(ctx)) };
       if (binding.ticket && !check(ctx).context) throw new Error(failure);
     } catch {
       fault(binding);

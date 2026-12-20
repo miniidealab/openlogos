@@ -32,6 +32,7 @@ import {
   localizedQoderResult,
   localizedWorkBuddyResult,
   localizedZCodeResult,
+  parseAiToolList,
   parseRegisteredAiTool,
   preflightQoderTarget,
   preflightWorkBuddyTarget,
@@ -1981,10 +1982,12 @@ export const DIRECTORIES = [
 /** @deprecated use isLaunched: boolean instead */
 export type Lifecycle = 'initial' | 'active';
 
-export function createLogosConfig(name: string, locale: Locale, aiTool: AiTool = 'cursor'): string {
-  const aiToolValue: AiTool | AiTool[] = aiTool === 'all'
-    ? expandRegisteredAiTools('all')
-    : aiTool;
+export function createLogosConfig(name: string, locale: Locale, aiTool: AiTool | AiTool[] = 'cursor'): string {
+  const aiToolValue: AiTool | AiToolId[] = Array.isArray(aiTool)
+    ? expandRegisteredAiTools(aiTool)
+    : aiTool === 'all'
+      ? expandRegisteredAiTools('all')
+      : aiTool;
   return JSON.stringify({
     name,
     locale,
@@ -2425,15 +2428,16 @@ export function writeProjectInstructions(root: string, locale: Locale, configure
     createAgentsMd(locale, resolveDocsAiToolForTarget(others, 'claude'), 'claude', lifecycle));
 }
 
-export async function init(name?: string, options?: { locale?: string; aiTool?: string }) {
+export async function init(name?: string, options?: { locale?: string; aiTool?: string | string[] }) {
   const root = process.cwd();
   const configPath = join(root, 'logos', 'logos.config.json');
 
   if (existsSync(configPath)) {
     if (options?.aiTool !== undefined) {
-      const requestedAiTool = parseAiTool(options.aiTool);
-      if (!requestedAiTool) {
-        console.error(`Error: unsupported AI tool "${options.aiTool}".`);
+      const requestedList = parseAiToolList(options.aiTool);
+      if (!requestedList) {
+        const display = Array.isArray(options.aiTool) ? options.aiTool.join(',') : options.aiTool;
+        console.error(`Error: unsupported AI tool "${display}".`);
         console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, antigravity, pi, other, all');
         process.exit(1);
       }
@@ -2447,9 +2451,11 @@ export async function init(name?: string, options?: { locale?: string; aiTool?: 
       }
 
       const locale: Locale = config.locale === 'zh' ? 'zh' : 'en';
-      const requestedTools = expandAiTools(requestedAiTool);
+      const requestedTools = expandAiTools(requestedList);
       try {
-        config.aiTool = mergeAiToolConfig(config.aiTool, requestedAiTool);
+        for (const reqTool of requestedList) {
+          config.aiTool = mergeAiToolConfig(config.aiTool, reqTool);
+        }
         preflightAiToolAssets(root, requestedTools);
         if (requestedTools.includes('zcode') || requestedTools.includes('qoder') || requestedTools.includes('workbuddy')) {
           preflightInstructionFiles(root, locale, config.aiTool, readLifecycleView(root));
@@ -2491,15 +2497,16 @@ export async function init(name?: string, options?: { locale?: string; aiTool?: 
   }
 
   const locale: Locale = options?.locale === 'zh' ? 'zh' : options?.locale === 'en' ? 'en' : await chooseLocale();
-  let aiTool: AiTool;
+  let aiTool: AiTool | AiTool[];
   if (options?.aiTool !== undefined) {
-    const parsedAiTool = parseAiTool(options.aiTool);
-    if (!parsedAiTool) {
-      console.error(`Error: unsupported AI tool "${options.aiTool}".`);
+    const parsedList = parseAiToolList(options.aiTool);
+    if (!parsedList) {
+      const display = Array.isArray(options.aiTool) ? options.aiTool.join(',') : options.aiTool;
+      console.error(`Error: unsupported AI tool "${display}".`);
       console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, antigravity, pi, other, all');
       process.exit(1);
     }
-    aiTool = parsedAiTool;
+    aiTool = parsedList.length === 1 ? parsedList[0] : parsedList;
   } else {
     aiTool = await chooseAiTool(locale);
   }

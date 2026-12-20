@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-20
+
+本机测试候选版本，尚未公开发布。
+
+### Changed
+
+- 调整 Antigravity CLI 与 Pi 的宿主守卫状态语义：移除 `antigravity project-hook` 的硬编码阻断，统一按 `measured` 实测表与版本摘要比对判定；登记本机实测版本 `antigravity@1.6.1`（`project-hook`）与 `pi@1.10.0`（`tui`/`rpc`/`print`/`json`），入口启动时采集客户端版本写入运行证据，观测到工具检查后返回 `ready` / `unattended_ready=true`，安装或运行故障继续严格阻断，文本输出明确区分「故障阻断」「运行观测中」与「已就绪」。
+- `openlogos init --ai-tool` 与 `openlogos adopt --ai-tool` 支持逗号分隔与重复传参一次性配置多宿主（如 `--ai-tool claude-code,antigravity,pi`），保留 `.agents/hooks.json`、`.agents/openlogos/antigravity.cjs`、`.pi/extensions/openlogos.ts` 守卫资产与 `openlogos sync` 幂等同步。
+
 ## [0.17.2] - 2026-12-20
 
 本机测试候选版本，尚未公开发布。

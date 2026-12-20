@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   type AiTool,
-  parseAiTool,
   detectProjectName,
   createLogosConfig,
   createAdoptLogosProject,
@@ -19,6 +18,7 @@ import {
   renderProjectAssets,
   writeProjectInstructions,
 } from './init.js';
+import { parseAiToolList } from '../lib/ai-tool-adapter.js';
 import type { Locale } from '../i18n.js';
 import { isProjectHost } from '../lib/project-hosts.js';
 import { acceptedEntries, applyIgnoreBlock, managedBlockPrecheck, planIgnoreSuggestions } from '../lib/ignore-suggest.js';
@@ -71,7 +71,7 @@ function detectSourceLabel(root: string): string {
   return 'directory';
 }
 
-export async function adopt(name?: string, options?: { locale?: string; aiTool?: string }) {
+export async function adopt(name?: string, options?: { locale?: string; aiTool?: string | string[] }) {
   const root = process.cwd();
   const configPath = join(root, 'logos', 'logos.config.json');
 
@@ -88,15 +88,16 @@ export async function adopt(name?: string, options?: { locale?: string; aiTool?:
       ? 'zh'
       : await chooseLocale();
 
-  let aiTool: AiTool;
+  let aiTool: AiTool | AiTool[];
   if (options?.aiTool !== undefined) {
-    const parsedAiTool = parseAiTool(options.aiTool);
-    if (!parsedAiTool) {
-      console.error(`Error: unsupported AI tool "${options.aiTool}".`);
+    const parsedList = parseAiToolList(options.aiTool);
+    if (!parsedList) {
+      const display = Array.isArray(options.aiTool) ? options.aiTool.join(',') : options.aiTool;
+      console.error(`Error: unsupported AI tool "${display}".`);
       console.error('Supported values: claude-code, opencode, codex, cursor, zcode, qoder, workbuddy, antigravity, pi, other, all');
       process.exit(1);
     }
-    aiTool = parsedAiTool;
+    aiTool = parsedList.length === 1 ? parsedList[0] : parsedList;
   } else {
     aiTool = await chooseAiTool(locale);
   }
@@ -124,7 +125,7 @@ export async function adopt(name?: string, options?: { locale?: string; aiTool?:
   console.log('\n$ openlogos adopt\n');
   console.log(`? 检测到已有项目：${projectName}（来自 ${sourceLabel}）`);
   console.log(`? 文档语言 (locale)：${locale}`);
-  console.log(`? AI 工具：${aiTool}\n`);
+  console.log(`? AI 工具：${Array.isArray(aiTool) ? aiTool.join(', ') : aiTool}\n`);
   console.log('✓ 读取项目信息完成\n');
 
   // Step 5a–5e：与 init 同一套技术栈建议忽略（问答在写配置之前）

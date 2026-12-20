@@ -236,32 +236,38 @@ async function main() {
     case 'init': {
       const initArgs = args.slice(1);
       let initName: string | undefined;
-      const initOpts: { locale?: string; aiTool?: string } = {};
+      const initOpts: { locale?: string; aiTool?: string | string[] } = {};
+      const initTools: string[] = [];
       for (let i = 0; i < initArgs.length; i++) {
         if (initArgs[i] === '--locale' && initArgs[i + 1]) {
           initOpts.locale = initArgs[++i];
         } else if ((initArgs[i] === '--ai-tool' || initArgs[i] === '--aitool') && initArgs[i + 1]) {
-          initOpts.aiTool = initArgs[++i];
+          initTools.push(initArgs[++i]);
         } else if (!initArgs[i].startsWith('--')) {
           initName = initArgs[i];
         }
       }
+      if (initTools.length === 1) initOpts.aiTool = initTools[0];
+      else if (initTools.length > 1) initOpts.aiTool = initTools;
       await init(initName, Object.keys(initOpts).length > 0 ? initOpts : undefined);
       break;
     }
     case 'adopt': {
       const adoptArgs = args.slice(1);
       let adoptName: string | undefined;
-      const adoptOpts: { locale?: string; aiTool?: string } = {};
+      const adoptOpts: { locale?: string; aiTool?: string | string[] } = {};
+      const adoptTools: string[] = [];
       for (let i = 0; i < adoptArgs.length; i++) {
         if (adoptArgs[i] === '--locale' && adoptArgs[i + 1]) {
           adoptOpts.locale = adoptArgs[++i];
         } else if ((adoptArgs[i] === '--ai-tool' || adoptArgs[i] === '--aitool') && adoptArgs[i + 1]) {
-          adoptOpts.aiTool = adoptArgs[++i];
+          adoptTools.push(adoptArgs[++i]);
         } else if (!adoptArgs[i].startsWith('--')) {
           adoptName = adoptArgs[i];
         }
       }
+      if (adoptTools.length === 1) adoptOpts.aiTool = adoptTools[0];
+      else if (adoptTools.length > 1) adoptOpts.aiTool = adoptTools;
       await adopt(adoptName, Object.keys(adoptOpts).length > 0 ? adoptOpts : undefined);
       break;
     }

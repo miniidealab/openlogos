@@ -125,6 +125,26 @@ export function parseRegisteredAiTool(value: unknown): AiTool | undefined {
   return aiToolAdapterRegistry.has(value) ? value : undefined;
 }
 
+/**
+ * 解析命令行传入的一个或多个 AI 工具（支持逗号分隔与重复传参，Team #43）。
+ * 任一 token 非法或整体为空均 fail-closed 返回 null；合法时去重保序返回 AiTool[]。
+ */
+export function parseAiToolList(raw: string | readonly string[]): AiTool[] | null {
+  const inputs = Array.isArray(raw) ? raw : [raw];
+  const parsed: AiTool[] = [];
+  for (const item of inputs) {
+    if (typeof item !== 'string') return null;
+    const parts = item.split(',').map(p => p.trim());
+    if (parts.length === 0 || parts.some(p => !p)) return null;
+    for (const part of parts) {
+      const tool = parseRegisteredAiTool(part);
+      if (!tool) return null;
+      if (!parsed.includes(tool)) parsed.push(tool);
+    }
+  }
+  return parsed.length > 0 ? parsed : null;
+}
+
 export function expandRegisteredAiTools(rawAiTool: unknown): AiToolId[] {
   const rawValues = Array.isArray(rawAiTool) ? rawAiTool : [rawAiTool];
   const result: AiToolId[] = [];

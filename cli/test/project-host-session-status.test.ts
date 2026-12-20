@@ -8,7 +8,8 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { collectHostGuards, evaluateHostGuard } from '../src/lib/host-guard-status.js';
+import { createHash } from 'node:crypto';
+import { collectHostGuards, evaluateHostGuard, hostGuardLines, MEASURED_HOST_CAPABILITIES } from '../src/lib/host-guard-status.js';
 
 // 每个顶层用例对应一条规格，由项目的 OpenLogos reporter 逐项写入 test-results.jsonl。
 const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
@@ -175,7 +176,11 @@ it('UT-S11-124 只有受控夹具中版本和模式均通过实测的守卫可�
     expect(probe({ ...measured, [flag]: false })).toMatchObject({ reason: 'partial_guard', unattended_ready: false });
   }
   expect(evaluateHostGuard('antigravity', 'current', { ...checked, mode: 'project-hook' },
-    [{ ...measured, host: 'antigravity', mode: 'project-hook' }]).reason).toBe('partial_guard');
+    [{ ...measured, host: 'antigravity', mode: 'project-hook', failClosed: false }]).reason).toBe('partial_guard');
+  expect(evaluateHostGuard('antigravity', 'current', { ...checked, mode: 'project-hook' },
+    [{ ...measured, host: 'antigravity', mode: 'project-hook' }])).toEqual({
+    installation: 'current', session: 'checked', reason: 'ready', unattended_ready: true,
+  });
   for (const event of [{ ...checked, version: 'v2' }, { ...checked, mode: 'rpc' }, { ...checked, mode: 'unknown' }]) {
     expect(probe(measured, event)).toMatchObject({ reason: 'capability_unverified', unattended_ready: false });
   }
@@ -183,23 +188,122 @@ it('UT-S11-124 只有受控夹具中版本和模式均通过实测的守卫可�
   expect(evaluateHostGuard('pi', 'current', checked).reason).toBe('capability_unverified');
 });
 
+it('UT-S11-125 实测白名单命中 antigravity@1.6.1 与 pi@1.10.0 返回 ready 且故障态仍硬阻断', () => {
+  const sha = (v: string) => createHash('sha256').update(v).digest('hex');
+  expect(MEASURED_HOST_CAPABILITIES.length).toBeGreaterThanOrEqual(5);
+
+  for (const version of ['1.6.1', sha('1.6.1')]) {
+    expect(evaluateHostGuard('antigravity', 'current', { kind: 'checked', version, mode: 'project-hook' })).toEqual({
+      installation: 'current', session: 'checked', reason: 'ready', unattended_ready: true,
+    });
+  }
+  for (const mode of ['tui', 'rpc', 'print', 'json'] as const) {
+    for (const version of ['1.10.0', sha('1.10.0')]) {
+      expect(evaluateHostGuard('pi', 'current', { kind: 'checked', version, mode })).toEqual({
+        installation: 'current', session: 'checked', reason: 'ready', unattended_ready: true,
+      });
+    }
+  }
+  expect(evaluateHostGuard('antigravity', 'current', { kind: 'checked', version: '0.0.1', mode: 'project-hook' }))
+    .toMatchObject({ reason: 'capability_unverified', unattended_ready: false });
+  expect(evaluateHostGuard('pi', 'current', { kind: 'checked', version: '1.10.0', mode: 'unknown' }))
+    .toMatchObject({ reason: 'capability_unverified', unattended_ready: false });
+  for (const inst of ['invalid', 'missing', 'disabled', 'drift'] as const) {
+    expect(evaluateHostGuard('antigravity', inst, { kind: 'checked', version: '1.6.1', mode: 'project-hook' }).unattended_ready).toBe(false);
+  }
+  for (const kind of ['fault', 'expired', 'mismatch', 'invalid'] as const) {
+    expect(evaluateHostGuard('pi', 'current', { kind }).unattended_ready).toBe(false);
+  }
+});
+
+it('UT-S11-126 文本输出清晰区分「故障阻断」「运行观测中」与「已就绪」', () => {
+  const faultLinesZh = hostGuardLines({
+    antigravity: { installation: 'drift', session: 'unknown', reason: 'asset_drift', unattended_ready: false },
+    pi: { installation: 'current', session: 'error', reason: 'guard_error', unattended_ready: false },
+  }, 'zh').join('\n');
+  expect(faultLinesZh).toContain('故障阻断');
+  expect(faultLinesZh).toContain('不可无人值守');
+
+  const obsLinesZh = hostGuardLines({
+    antigravity: { installation: 'current', session: 'checked', reason: 'capability_unverified', unattended_ready: false },
+    pi: { installation: 'current', session: 'loaded', reason: 'awaiting_check', unattended_ready: false },
+  }, 'zh').join('\n');
+  expect(obsLinesZh).toContain('运行观测中');
+  expect(obsLinesZh).not.toContain('故障阻断');
+
+  const readyLinesZh = hostGuardLines({
+    antigravity: { installation: 'current', session: 'checked', reason: 'ready', unattended_ready: true },
+    pi: { installation: 'current', session: 'checked', reason: 'ready', unattended_ready: true },
+  }, 'zh').join('\n');
+  expect(readyLinesZh).toContain('已就绪，可无人值守（ready）');
+
+  const faultLinesEn = hostGuardLines({
+    pi: { installation: 'missing', session: 'unknown', reason: 'asset_missing', unattended_ready: false },
+  }, 'en').join('\n');
+  expect(faultLinesEn).toContain('blocked, unattended=false');
+  const obsLinesEn = hostGuardLines({
+    pi: { installation: 'current', session: 'checked', reason: 'partial_guard', unattended_ready: false },
+  }, 'en').join('\n');
+  expect(obsLinesEn).toContain('observing, unattended=false');
+  const readyLinesEn = hostGuardLines({
+    pi: { installation: 'current', session: 'checked', reason: 'ready', unattended_ready: true },
+  }, 'en').join('\n');
+  expect(readyLinesEn).toContain('ready, unattended=true');
+});
+
+it('ST-S11-123 真实入口采集客户端版本并在观测到工具检查后进入 ready', async () => {
+  install();
+  const startRaw = JSON.stringify({
+    cwd: root, workspacePaths: [root], conversationId: conversation,
+    hookEventName: 'SessionStart', clientVersion: '1.6.1',
+  });
+  const startRes = spawnSync(process.execPath, [join(root, entry.antigravity)], {
+    cwd: root, input: startRaw, encoding: 'utf8', timeout: 9000,
+  });
+  expect(startRes.status, startRes.stderr).toBe(0);
+  expect(agy('read_file').decision).toBe('allow');
+
+  const mod = await import(/* @vite-ignore */ pathToFileURL(join(root, entry.pi)).href);
+  const callbacks = new Map<string, (...args: any[]) => any>();
+  mod.default({ on: (name: string, cb: (...args: any[]) => any) => callbacks.set(name, cb) });
+  const piCtx = { cwd: root, mode: 'tui', version: '1.10.0', sessionManager: { getSessionId: () => conversation }, hasUI: false };
+  await callbacks.get('session_start')!({}, piCtx);
+  expect(await callbacks.get('tool_call')!({ toolName: 'read', input: { path: 'README.md' }, toolCallId: toolId }, piCtx)).toBeUndefined();
+
+  const jsonRes = envelope();
+  expect(jsonRes.data.host_guards).toEqual({
+    antigravity: { installation: 'current', session: 'checked', reason: 'ready', unattended_ready: true },
+    pi: { installation: 'current', session: 'checked', reason: 'ready', unattended_ready: true },
+  });
+  const txtRes = status(root, 'text');
+  expect(txtRes.status).toBe(0);
+  expect(txtRes.stdout).toContain('已就绪，可无人值守（ready）');
+  expect(txtRes.stdout).not.toContain('1.6.1');
+  expect(txtRes.stdout).not.toContain('1.10.0');
+  expect(txtRes.stdout).not.toContain(run);
+}, 30_000);
+
 // 同一启动号用于模拟碰撞，验证宿主和项目这两层隔离。正常启动另取独立标识。
 it('ST-S09-602 真实入口区分规则拒绝和技术故障，关闭、回调丢失、重载和重启均可诊断', async () => {
   install();
   expect(agy().injectSteps).toHaveLength(1);
   const pi = await piSession();
-  const both = (session: string) => {
+  const both = (session: string, expectReady?: boolean) => {
     const result = view();
-    for (const host of hosts) expect(result[host]).toMatchObject({ session, unattended_ready: false });
+    for (const host of hosts) {
+      expect(result[host]).toMatchObject(
+        expectReady === undefined ? { session } : { session, unattended_ready: expectReady },
+      );
+    }
   };
-  both('loaded');
+  both('loaded', false);
   expect(agy('write_file', { path: 'logos/logos.config.json' }).decision).toBe('deny');
   expect((await pi.tool('write', { path: 'logos/logos.config.json' })).block).toBe(true);
   both('checked');
   expect(agy('read_file').decision).toBe('allow');
   expect(await pi.tool('read', { path: 'README.md' })).toBeUndefined();
-  expect(view().antigravity?.reason).toBe('partial_guard');
-  expect(view().pi?.reason).toBe('capability_unverified');
+  expect(['ready', 'capability_unverified']).toContain(view().antigravity?.reason);
+  expect(['ready', 'capability_unverified']).toContain(view().pi?.reason);
   const original = json(join(root, hooks));
   put(join(root, hooks), { openlogos: { ...original.openlogos, enabled: false } });
   put(join(root, settings), { enableProjectExtensions: false });

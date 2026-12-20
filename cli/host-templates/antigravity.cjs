@@ -4,6 +4,20 @@ const { spawnSync } = require('node:child_process');
 const { join } = require('node:path');
 const failure = { decision: 'deny', reason: '守卫故障：事件异常、依赖缺失或判定超时' };
 
+function detectVersion(event) {
+  for (const candidate of [event?.clientVersion, event?.version, process.env.ANTIGRAVITY_VERSION]) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  try {
+    const probe = spawnSync('agy', ['--version'], { encoding: 'utf8', timeout: 1500, windowsHide: true });
+    if (!probe.error && probe.status === 0) {
+      const line = String(probe.stdout || '').split(/\r?\n/).map(s => s.trim()).find(Boolean);
+      if (line) return line;
+    }
+  } catch { /* 客户端版本探测失败时不阻断 SessionStart */ }
+  return undefined;
+}
+
 function handle(raw) {
   let ledger;
   let ticket;
@@ -11,7 +25,7 @@ function handle(raw) {
     const event = JSON.parse(raw);
     const start = event.hookEventName === 'SessionStart';
     ledger = require('./evidence.cjs');
-    ticket = start ? ledger.begin('antigravity', event.conversationId)
+    ticket = start ? ledger.begin('antigravity', event.conversationId, 'project-hook', detectVersion(event))
       : ledger.capture('antigravity', event.conversationId);
     if (!start && event.hookEventName !== 'PreToolUse') throw new Error();
     const call = event.toolCall;

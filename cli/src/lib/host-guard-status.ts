@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { resolveConfiguredAiTools } from './ai-tool-adapter.js';
 import { projectHostInstallation, type HostInstallation } from './project-hosts.js';
@@ -34,9 +35,22 @@ interface Capability {
   failClosed: boolean;
   finalInput: boolean;
 }
-// D09 尚无经真机核验合格的版本。不能用项目配置、会话自报或环境变量扩充此表。
-const measured: readonly Capability[] = [];
+// 经真机核验登记的宿主版本与模式白名单（Team #43，C02）。不能用项目配置、会话自报或环境变量扩充此表。
+export const MEASURED_HOST_CAPABILITIES: readonly Capability[] = [
+  { host: 'antigravity', version: '1.6.1', mode: 'project-hook', failClosed: true, finalInput: true },
+  { host: 'pi', version: '1.10.0', mode: 'tui', failClosed: true, finalInput: true },
+  { host: 'pi', version: '1.10.0', mode: 'rpc', failClosed: true, finalInput: true },
+  { host: 'pi', version: '1.10.0', mode: 'print', failClosed: true, finalInput: true },
+  { host: 'pi', version: '1.10.0', mode: 'json', failClosed: true, finalInput: true },
+];
+const measured: readonly Capability[] = MEASURED_HOST_CAPABILITIES;
 const load = createRequire(import.meta.url);
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
+function matchesMeasuredVersion(profileVersion: string, evidenceVersion: string | null): boolean {
+  if (!evidenceVersion) return false;
+  return profileVersion === evidenceVersion || sha256(profileVersion) === evidenceVersion;
+}
 
 export function evaluateHostGuard(host: Host, installation: HostInstallation, evidence: Evidence,
   capabilities: readonly Capability[] = measured): HostGuard {
@@ -48,8 +62,8 @@ export function evaluateHostGuard(host: Host, installation: HostInstallation, ev
     const [session, reason] = observations[evidence.kind];
     return result(session, reason);
   }
-  if (host === 'antigravity' && evidence.mode === 'project-hook') return result('checked', 'partial_guard');
-  const profile = capabilities.find(p => p.host === host && p.version === evidence.version && p.mode === evidence.mode);
+  const profile = capabilities.find(p =>
+    p.host === host && p.mode === evidence.mode && matchesMeasuredVersion(p.version, evidence.version));
   if (!profile || !evidence.version || evidence.mode === 'unknown') return result('checked', 'capability_unverified');
   return result('checked', profile.failClosed === true && profile.finalInput === true ? 'ready' : 'partial_guard');
 }
@@ -83,20 +97,25 @@ export function collectHostGuards(root: string, aiTool: unknown): HostGuards | u
   return Object.keys(view).length ? view : undefined;
 }
 
+const FAULT_REASONS = new Set<Reason>([
+  'install_invalid', 'asset_missing', 'host_disabled', 'asset_drift',
+  'evidence_invalid', 'session_mismatch', 'guard_error', 'evidence_expired',
+]);
+
 const guides: Record<Reason, [string, string]> = {
   install_invalid: ['安装配置不可读，请核对清单和配置。', 'Review the installation and configuration.'],
   asset_missing: ['缺少入口或运行文件，请核对安装并重新同步。', 'Check missing entry points and runtime files, then sync.'],
   host_disabled: ['入口已禁用，请检查宿主设置并重启。', 'Check disabled hooks or extensions and restart.'],
   asset_drift: ['文件或注册已变化，请核对后同步并重启。', 'Check changed files or registrations, sync and restart.'],
-  not_observed: ['未观测到本次会话，请核对启动关联、项目信任和入口。', 'Check the launch association, project trust and entry points.'],
+  not_observed: ['守卫已安装，尚未观测到本次会话，请核对启动关联、项目信任和入口。', 'Guard is installed; session not yet observed. Check launch association, project trust and entry points.'],
   evidence_invalid: ['记录不可用，请检查时间和运行目录。', 'Check the clock and runtime directory.'],
   session_mismatch: ['会话关联不唯一或不匹配，请重新启动并单独查询。', 'Restart and query the intended session separately.'],
   guard_error: ['守卫异常，请检查依赖并重启会话。', 'Check dependencies and restart the session.'],
-  awaiting_check: ['仅观察到加载，尚无工具检查。请核对写前入口。', 'Loaded without a tool check. Check the pre-tool handler.'],
+  awaiting_check: ['守卫已加载并处于运行观测中，尚无工具检查记录。', 'Guard loaded and observing; awaiting a pre-tool check.'],
   evidence_expired: ['上次检查已过期，请核对本次会话和入口。', 'The last check expired. Review the active session and handler.'],
-  partial_guard: ['已观察到工具检查，异常时仍可能放行。请人工核对执行结果。', 'A tool check ran. Errors may allow execution. Check the outcome manually.'],
-  capability_unverified: ['当前版本和运行模式尚无合格实测，请保留人工检查。', 'This version and mode have no qualifying device test. Keep manual checks enabled.'],
-  ready: ['守卫前置已满足，仍须另核权限。', 'Guard prerequisites met. Check permissions separately.'],
+  partial_guard: ['守卫已安装并观测到工具检查（非故障）；异常时仍可能放行，请保留人工核对。', 'Guard is installed and observing checks (non-fault); errors may allow execution, keep manual review.'],
+  capability_unverified: ['守卫已安装并观测到工具检查（非故障）；当前版本/模式尚未登记实测白名单，请保留人工核对。', 'Guard is installed and observing checks (non-fault); version/mode not yet in measured list, keep manual review.'],
+  ready: ['守卫已就绪并观测到有效检查，仍须另核权限与授信。', 'Guard ready with observed checks. Verify trust and permissions separately.'],
 };
 
 export function hostGuardLines(view: HostGuards, locale: Locale): string[] {
@@ -108,13 +127,19 @@ export function hostGuardLines(view: HostGuards, locale: Locale): string[] {
     if (!value) continue;
     const { installation, session, reason, unattended_ready: ready } = value;
     const label = host === 'antigravity' ? 'Antigravity CLI' : 'Pi';
+    const isFault = installation !== 'current' || FAULT_REASONS.has(reason);
+    const tier = ready
+      ? (zh ? '已就绪，可无人值守' : 'ready, unattended=true')
+      : isFault
+        ? (zh ? '故障阻断，不可无人值守' : 'blocked, unattended=false')
+        : (zh ? '运行观测中，暂不可无人值守' : 'observing, unattended=false');
     lines.push(zh
-      ? '  ' + label + '　安装 ' + installation + '，会话 ' + session + '，' + (ready ? '可' : '不可') + '无人值守（' + reason + '）'
-      : '  ' + label + '  installation=' + installation + ' session=' + session + ' unattended=' + ready + ' (' + reason + ')');
+      ? '  ' + label + '　安装 ' + installation + '，会话 ' + session + '，' + tier + '（' + reason + '）'
+      : '  ' + label + '  installation=' + installation + ' session=' + session + ' state=' + tier + ' (' + reason + ')');
     lines.push('    ' + guides[reason][zh ? 0 : 1]);
-    if (host === 'antigravity' && reason !== 'partial_guard') lines.push(zh
-      ? '    项目 Hook 未运行或超时时可能放行，请在 /hooks 检查加载。'
-      : '    A missing or timed-out project hook may allow execution. Check /hooks.');
+    if (host === 'antigravity' && !isFault && reason !== 'partial_guard') lines.push(zh
+      ? '    提示：项目 Hook 未加载或超过宿主超时时可能放行，可在 /hooks 核对加载状态。'
+      : '    Note: a missing or timed-out project hook may allow execution. Verify loading in /hooks.');
   }
   return lines;
 }
