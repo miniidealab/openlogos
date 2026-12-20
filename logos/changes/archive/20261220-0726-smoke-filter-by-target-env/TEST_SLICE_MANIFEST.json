@@ -1,0 +1,43 @@
+{
+  "schema": "openlogos/test-slice-manifest@1",
+  "change": "smoke-filter-by-target-env",
+  "module": "core",
+  "task_fingerprint": "sha256:6032458716251f004a3798d6885b9455890f126f6ecd32ee4ee4cc27f0bc74c1",
+  "spec_fingerprint": "sha256:d9d71d5a54dc13f958307f87a4c4a9758b8c3d571da194466c9db888b16139cc",
+  "generated_at": "2026-12-20T15:20:33.226Z",
+  "slices": [
+    {
+      "slice_id": "slice-01-smoke-target-env-filter-and-release",
+      "task_text": "单切片（六维打分 5/12，删后续自检：单切片涵盖目标环境列解析、别名匹配、模块正交筛选、提案覆盖校验、单测/场景测试、0.17.2 升版与安装态 smoke runner，自身独立闭环）：扩展 cli/src/lib/smoke-coverage.ts、cli/src/lib/smoke-scope.ts 与 cli/src/commands/smoke.ts 实现按「目标环境」列筛选与结果过滤，新增 cli/test/s19-smoke-target-env-filter.test.ts（含 OpenLogos reporter），执行 node cli/scripts/bump-version.mjs 0.17.2 与 CHANGELOG.md 更新，新增自动发现安装态 runner scripts/smoke-filter-by-target-env-0-17-2.mjs 写 smoke-results.jsonl reporter 并完成覆盖预检（覆盖 UT-S19-138、UT-S19-139、UT-S19-140、UT-S19-141、UT-S19-142、UT-S19-143、ST-S19-42、ST-S19-43、ST-S19-44、SMOKE-core-480）",
+      "owned_test_ids": [
+        "UT-S19-138",
+        "UT-S19-139",
+        "UT-S19-140",
+        "UT-S19-141",
+        "UT-S19-142",
+        "UT-S19-143",
+        "ST-S19-42",
+        "ST-S19-43",
+        "ST-S19-44",
+        "SMOKE-core-480"
+      ],
+      "runner_selectors": [
+        "UT-S19-138",
+        "UT-S19-139",
+        "UT-S19-140",
+        "UT-S19-141",
+        "UT-S19-142",
+        "UT-S19-143",
+        "ST-S19-42",
+        "ST-S19-43",
+        "ST-S19-44",
+        "SMOKE-core-480"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S19-test-cases.md",
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    }
+  ],
+  "verify_scope": "owned"
+}

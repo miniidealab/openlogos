@@ -1,0 +1,119 @@
+{
+  "type": "merge_complete",
+  "started_at": "2026-12-20T15:20:17.407Z",
+  "completed_at": "2026-12-20T15:20:17.986Z",
+  "test_change_set": {
+    "schema": "openlogos/test-change-set@1",
+    "change": "smoke-filter-by-target-env",
+    "module": "core",
+    "source": "semantic-before-after-diff",
+    "changed_test_ids": [
+      "SMOKE-core-480",
+      "ST-S19-42",
+      "ST-S19-43",
+      "ST-S19-44",
+      "UT-S19-138",
+      "UT-S19-139",
+      "UT-S19-140",
+      "UT-S19-141",
+      "UT-S19-142",
+      "UT-S19-143"
+    ],
+    "removed_test_ids": [],
+    "targets": [
+      {
+        "target_path": "logos/resources/test/core-S19-test-cases.md",
+        "before_sha256": "f341f7021e31617a99e792fa24338fa7b7bd5e8ecc825281202ea267e44b9cd1",
+        "after_sha256": "9da18d1c12a730677cac5aa4f55eb4377d6e262ab1c6cc4f2f85b4394caee87e"
+      },
+      {
+        "target_path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "before_sha256": "ee3b8c0f57ea46eb0db33fea1390fe197dcdf3d08dacf1b94a864c995d4a77b7",
+        "after_sha256": "c2a2bfcb491e6323259a24320e9353d1cd7ca0a8b4e6f786eb6fdf189eccc172"
+      }
+    ],
+    "sha256": "sha256:c4b27dc36e88b714ecf6c3f59ab123e4a7cdb300486075505adc21e1360f0c84"
+  },
+  "merge_baseline": {
+    "schema": "openlogos/merge-baseline@1",
+    "delta_digest": "sha256:358874f8fd7e6ba50f0841e5f7d2c98af76ed77a414c913d0ea5b79ecb26d82f",
+    "targets": [
+      {
+        "path": "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S19-smoke-gate.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "810cc793be96f8fa43865cc03b7fbd2249f2ae149172202753bc8d760299333c",
+          "git_blob": "7143d5bfd85ad99d4b0fc4a7dd3f5af43cd28909"
+        },
+        "after_sha256": "792a88286d595259b57749897afb796d51d3f08854a3ced3106c7a59d803abc7",
+        "after": {
+          "git_blob": "8f7c3b289db035fb982041040384f5c22f8a0f17"
+        }
+      },
+      {
+        "path": "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "dfea7ed212f35a7c72633ce7a4bb2f51a2fca3831811f2d3dd99e5cc97b687ca",
+          "git_blob": "fdb20dc26bf155d0094fbf5b83b2ad1c1b029fca"
+        },
+        "after_sha256": "fcece7ea0502d5b226c82751436c44728d8b2e3236e4db77fc1508863d737909",
+        "after": {
+          "git_blob": "ead295a6ab0212486d9b634fe5a5c4892bdbc761"
+        }
+      },
+      {
+        "path": "logos/resources/test/core-S19-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "f341f7021e31617a99e792fa24338fa7b7bd5e8ecc825281202ea267e44b9cd1",
+          "git_blob": "8106ac06e7bfe97d7cf11d82751de7cf538994b3"
+        },
+        "after_sha256": "9da18d1c12a730677cac5aa4f55eb4377d6e262ab1c6cc4f2f85b4394caee87e",
+        "after": {
+          "git_blob": "855a9d4839e918d447c232067f226e0f42b65a11"
+        },
+        "case_changes": {
+          "changed": [
+            "ST-S19-42",
+            "ST-S19-43",
+            "ST-S19-44",
+            "UT-S19-138",
+            "UT-S19-139",
+            "UT-S19-140",
+            "UT-S19-141",
+            "UT-S19-142",
+            "UT-S19-143"
+          ],
+          "removed": []
+        }
+      },
+      {
+        "path": "logos/resources/test/smoke/core-smoke-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "ee3b8c0f57ea46eb0db33fea1390fe197dcdf3d08dacf1b94a864c995d4a77b7",
+          "git_blob": "2a44b1c7d812fa64703f02ad60b2d8bcb7e3114e"
+        },
+        "after_sha256": "c2a2bfcb491e6323259a24320e9353d1cd7ca0a8b4e6f786eb6fdf189eccc172",
+        "after": {
+          "git_blob": "3aefc6bc032862c0c471cc524b907a07aa1c3ea2"
+        }
+      }
+    ],
+    "prototypes": []
+  },
+  "commit_paths": [
+    "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S19-smoke-gate.md",
+    "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+    "logos/resources/test/core-S19-test-cases.md",
+    "logos/resources/test/smoke/core-smoke-test-cases.md"
+  ],
+  "commit_digests": {
+    "logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S19-smoke-gate.md": "792a88286d595259b57749897afb796d51d3f08854a3ced3106c7a59d803abc7",
+    "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md": "fcece7ea0502d5b226c82751436c44728d8b2e3236e4db77fc1508863d737909",
+    "logos/resources/test/core-S19-test-cases.md": "9da18d1c12a730677cac5aa4f55eb4377d6e262ab1c6cc4f2f85b4394caee87e",
+    "logos/resources/test/smoke/core-smoke-test-cases.md": "c2a2bfcb491e6323259a24320e9353d1cd7ca0a8b4e6f786eb6fdf189eccc172"
+  },
+  "amendments": []
+}

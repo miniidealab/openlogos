@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261220T152400859Z-verify-40ab44",
+  "kind": "verify",
+  "started_at": "2026-12-20T15:24:00.859Z",
+  "finished_at": "2026-12-20T15:24:19.173Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "smoke-filter-by-target-env",
+    "run_dir": "verify-runs/20261220T152400859Z-verify-40ab44"
+  },
+  "module_scope": null,
+  "verify_mode": null,
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 42,
+    "executed": 42,
+    "passed": 42,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 42,
+    "inside_result_count": 42,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "77bf1ccb317449df41523b55e111c681fb52df2e",
+    "dirty": true
+  },
+  "cli_version": "0.17.1",
+  "raw_location": "proposal"
+}
