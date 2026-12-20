@@ -576,3 +576,13 @@
 | ST-S11-122 | 并发隔离和外部只读查询 | 两个根、两款宿主、同宿主多次启动 | 在不同查询上下文依次读取合法、错配、缺失、损坏、歧义记录，调用前后比对目录 | 只反映指定实例。不借用其他记录，不写回或续期。一端失败不改变项目状态和另一端诊断 | AC-AP-07 |
 
 在每个用例独立的临时项目中执行，ST 使用构建后的 CLI 或实际部署到夹具的入口。固定输入和时钟，不连接账号或改动真实用户配置。每条用例通过 OpenLogos reporter 按表内编号写入 `logos/resources/verify/test-results.jsonl`，断言失败必须记为失败，结束后清理夹具。
+
+## S11 宿主守卫实测白名单与观测/故障分层语义（host-guard-status-and-multi-host）
+
+针对 Team 需求 #43，在既有 `cli/test/project-host-session-status.test.ts` 中新增单测与场景测试（写 OpenLogos reporter，测试名含对应 ID，`scenario_id="S11"`）。
+
+| 用例 ID | 用例名称 | 前置条件 | 操作步骤 | 预期结果 | 需求追溯 |
+|---|---|---|---|---|---|
+| UT-S11-125 | 实测白名单命中 antigravity@1.6.1 与 pi@1.10.0 返回 ready 且故障态仍硬阻断 | 复用默认 `measured` 白名单与 `sha256` 版本摘要 | 1. 分别对 `antigravity`（`1.6.1` 与 `sha256('1.6.1')`，`project-hook`）及 `pi`（`1.10.0` 与 `sha256('1.10.0')`，`tui`/`rpc`/`print`/`json`）传入 `installation='current'` + `checked` 证据调用 `evaluateHostGuard`；2. 传入未登记版本（如 `0.0.1`）或 `mode='unknown'`；3. 传入 `installation='drift'`/`'disabled'`/`'missing'`/`'invalid'` 或 `fault`/`expired`/`mismatch` 证据 | 登记版本（明文或摘要）全部返回 `reason='ready'`、`unattended_ready=true`；未登记版本或未知模式返回 `capability_unverified`、`unattended_ready=false`；自定义 `capabilities` 中 `failClosed:false` 或 `finalInput:false` 返回 `partial_guard`、`unattended_ready=false`；所有安装/运行故障态仍严格阻断（`unattended_ready=false`） | Team #43、C02 |
+| UT-S11-126 | 文本输出清晰区分「故障阻断」「运行观测中」与「已就绪」 | 构造三组 `HostGuards`：故障态（`asset_drift`/`guard_error`）、观测态（`not_observed`/`awaiting_check`/`partial_guard`/`capability_unverified`）与就绪态（`ready`） | 分别以 `zh` 与 `en` 调用 `hostGuardLines` | 故障态含「故障阻断 / blocked」与「不可无人值守」；观测态含「运行观测 / observing」而非误标为故障阻断；就绪态含「已就绪 / ready」与「可无人值守」 | Team #43、C02 |
+| ST-S11-123 | 真实入口采集客户端版本并在观测到工具检查后进入 ready | 一次性项目同时初始化 `antigravity` 与 `pi` 并设置 `OPENLOGOS_GUARD_RUN_ID` | 1. 向 `antigravity.cjs` 送入含 `clientVersion: '1.6.1'` 的 `SessionStart` 与 `PreToolUse`；2. 向 `openlogos.ts` 送入含 `version: '1.10.0'`、`mode: 'tui'` 的 `session_start` 与 `tool_call`；3. 执行真实 `openlogos status --format json` 与文本模式 | JSON 中 `host_guards.antigravity` 与 `host_guards.pi` 均为 `installation='current'`、`session='checked'`、`reason='ready'`、`unattended_ready=true`；文本输出均显示就绪且不泄露明文版本号、会话 ID 或 `OPENLOGOS_GUARD_RUN_ID` | Team #43、C02、C04 |

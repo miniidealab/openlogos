@@ -5273,9 +5273,11 @@ openlogos branch integrate <ref> [--expect-proposal <slug>]... [--abort-on-confl
 | 6 | 会话已关闭或未启动 | unknown | not_observed |
 | 7 | 只有本次启动记录 | loaded | awaiting_check |
 | 8 | 上次工具检查距今至少 60 秒 | expired | evidence_expired |
-| 9 | 宿主模式已知无法保证异常拒绝 | checked | partial_guard |
-| 10 | 无该版本及模式的真机合格结论 | checked | capability_unverified |
-| 11 | 全部条件均满足 | checked | ready |
+| 9 | 未命中实测白名单（版本缺失、模式为 unknown 或无该版本及模式的真机记录） | checked | capability_unverified |
+| 10 | 命中实测白名单，但记录表明无法保证异常拒绝或最终输入核对（failClosed 或 finalInput 为 false） | checked | partial_guard |
+| 11 | 命中实测白名单且 failClosed 与 finalInput 均为 true | checked | ready |
+
+实测白名单由 CLI 静态维护（支持与记录中的明文版本或 SHA-256 版本摘要比对），不再对 `antigravity` 的 `project-hook` 模式做硬编码拦截。当前登记的真机实测条目：`antigravity@1.6.1`（`project-hook`）与 `pi@1.10.0`（`tui`、`rpc`、`print`、`json`）。文本模式输出明确区分「故障阻断」「运行观测中」与「已就绪」。
 
 ### 响应片段及消费
 
