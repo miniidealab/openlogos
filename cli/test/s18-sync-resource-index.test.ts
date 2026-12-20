@@ -1,9 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
 import { makeTempRoot, scaffoldProject, mockCwd } from './helpers.js';
 import { inferResourceDesc } from '../src/lib/sync-resource-index.js';
 import { syncResourceIndex } from '../src/lib/sync-resource-index.js';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 describe('S18 Unit Tests — sync-resource-index inferResourceDesc', () => {
 
@@ -137,6 +141,59 @@ describe('S18 Unit Tests — sync-resource-index inferResourceDesc', () => {
     const desc = inferResourceDesc('spec/module-naming-convention.md', 'en');
     expect(desc).not.toBeNull();
     expect(desc).toContain('spec');
+  });
+
+  it('UT-S18-13: 校验本仓 logos-project.yaml 场景计数器、场景列表与资源索引全部与工作树一致', () => {
+    const yamlPath = join(REPO_ROOT, 'logos', 'logos-project.yaml');
+    const doc = parseYaml(readFileSync(yamlPath, 'utf-8')) as {
+      scenario_counter?: { next_id?: number };
+      scenarios?: Array<{ id?: string }>;
+      resource_index?: Array<{ path?: string; desc?: string }>;
+      release_workflows?: Record<string, { references?: string[] }>;
+    };
+
+    const scenarios = doc.scenarios ?? [];
+    const yamlIds = scenarios.map(s => String(s.id ?? ''));
+    const yamlIdSet = new Set(yamlIds);
+    expect(yamlIdSet.size, 'scenarios[] 中存在重复场景 ID').toBe(yamlIds.length);
+
+    const scDir = join(REPO_ROOT, 'logos', 'resources', 'prd', '3-technical-plan', '2-scenario-implementation');
+    const testDir = join(REPO_ROOT, 'logos', 'resources', 'test');
+    const diskIds = new Set<string>();
+    for (const file of [...readdirSync(scDir), ...readdirSync(testDir)]) {
+      const m = file.match(/^core-(S\d+)-.+\.md$/);
+      if (m) diskIds.add(m[1]);
+    }
+    const missingScenarios = [...diskIds].filter(id => !yamlIdSet.has(id)).sort();
+    expect(missingScenarios, `磁盘已有场景未登记在 scenarios[]：${missingScenarios.join(', ')}`).toEqual([]);
+
+    const allNums = [...diskIds, ...yamlIdSet]
+      .map(id => Number(id.slice(1)))
+      .filter(n => Number.isFinite(n));
+    const maxScenarioNum = Math.max(...allNums);
+    expect(doc.scenario_counter?.next_id).toBeGreaterThan(maxScenarioNum);
+
+    const resourceIndex = doc.resource_index ?? [];
+    expect(resourceIndex.length).toBeGreaterThan(0);
+    const seenPaths = new Set<string>();
+    const duplicates: string[] = [];
+    const missingPaths: string[] = [];
+    for (const entry of resourceIndex) {
+      const p = String(entry.path ?? '');
+      if (seenPaths.has(p)) duplicates.push(p);
+      seenPaths.add(p);
+      if (!p || !existsSync(join(REPO_ROOT, p))) missingPaths.push(p);
+    }
+    expect(duplicates, `resource_index 存在重复路径：${duplicates.join(', ')}`).toEqual([]);
+    expect(missingPaths, `resource_index 存在失效路径：${missingPaths.join(', ')}`).toEqual([]);
+
+    const missingWorkflowRefs: string[] = [];
+    for (const wf of Object.values(doc.release_workflows ?? {})) {
+      for (const ref of wf.references ?? []) {
+        if (!existsSync(join(REPO_ROOT, ref))) missingWorkflowRefs.push(ref);
+      }
+    }
+    expect(missingWorkflowRefs, `release_workflows 存在失效引用：${missingWorkflowRefs.join(', ')}`).toEqual([]);
   });
 });
 

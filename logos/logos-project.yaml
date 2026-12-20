@@ -24,7 +24,7 @@ tech_stack:
     source_of_truth: GitHub tag + CHANGELOG.md
     release_archive: GitHub Releases
 scenario_counter:
-  next_id: 46
+  next_id: 47
 feature_counter:
   next_id: 9
 decision_counter:
@@ -79,10 +79,25 @@ scenarios:
     name: 初始化 OpenLogos 项目
     module: core
     feature: F01
+  - id: S02
+    name: AI 辅助写需求文档
+    module: core
+  - id: S03
+    name: AI 辅助做产品设计
+    module: core
+  - id: S04
+    name: AI 辅助场景建模
+    module: core
   - id: S05
     name: 查看下一步建议
     module: core
     feature: F02
+  - id: S06
+    name: AI 辅助设计测试用例
+    module: core
+  - id: S07
+    name: AI 辅助生成代码 + 测试代码
+    module: core
   - id: S08
     name: 同步 AI 工具资产与资源索引
     module: core
@@ -95,6 +110,9 @@ scenarios:
     name: 查看阶段进度与活跃变更
     module: core
     feature: F02
+  - id: S12
+    name: AI 辅助技术架构设计
+    module: core
   - id: S13
     name: 运行测试验收并生成报告
     module: core
@@ -187,6 +205,18 @@ scenarios:
     name: 提案计划产物左移硬检查（change-lint）
     module: core
     feature: F04
+  - id: S36
+    name: 生命周期变更影响分类（impact）
+    module: core
+    feature: F04
+  - id: S37
+    name: delta 条目守恒门
+    module: core
+    feature: F04
+  - id: S38
+    name: 决策记录沉淀能力
+    module: core
+    feature: F04
   - id: S39
     name: 提案规划时按触达目标形成规格闭包
     module: core
@@ -195,10 +225,30 @@ scenarios:
     name: 版本管理范围配置（ignore / exempt 与 .gitignore 托管区块）
     module: core
     feature: F04
+  - id: S41
+    name: 环境登记与查询
+    module: core
+    feature: F05
+  - id: S42
+    name: 按环境执行部署与回滚
+    module: core
+    feature: F05
+  - id: S43
+    name: 环境晋级与部署审批
+    module: core
+    feature: F05
+  - id: S44
+    name: 提案分支同步主分支：生成文件与登记表
+    module: core
+    feature: F04
   - id: S45
     name: 企业知识沉淀与场景引用
     module: core
     feature: F04
+  - id: S46
+    name: 冒烟阶段人工验收
+    module: core
+    feature: F05
 release_workflows:
   cli_tag_release:
     name: CLI tag 驱动标准发版（GitHub Workflow 唯一入口）
@@ -235,7 +285,6 @@ release_workflows:
       - 若官网同步步骤失败：检查 Cloudflare secrets、website 构建日志与 releases 数据生成
       - 若 tag 已推送但发布失败：修复后使用新 patch 版本重新打 tag（禁止复用失败 tag）
     references:
-      - logos/spec/release-process.md
       - logos/resources/prd/3-technical-plan/1-architecture/core-03-release-and-versioning.md
       - logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md
   website_release_sync:
@@ -273,14 +322,10 @@ resource_index:
     desc: 文档站页面体验设计。涉及官网展示结构和发布动态入口时必读。
   - path: logos/resources/prd/3-technical-plan/1-architecture/core-01-architecture-overview.md
     desc: 架构总览。涉及系统边界、技术栈、场景映射和门禁策略时必读。
-  - path: logos/resources/prd/3-technical-plan/1-architecture/core-02-skip-phases-and-interfaces.md
-    desc: skip_phases 与阶段接口约束。涉及 phase 跳过策略和状态计算时必读。
   - path: logos/resources/prd/3-technical-plan/1-architecture/core-03-release-and-versioning.md
     desc: 发版与版本一致性规则。涉及 tag、Release、版本同步要求时必读。
   - path: logos/resources/prd/3-technical-plan/1-architecture/core-04-openlogos-project-index-update.md
     desc: logos-project 索引增强设计。涉及 index 字段扩展和维护策略时必读。
-  - path: logos/resources/prd/3-technical-plan/1-architecture/core-05-baseline-gap-report.md
-    desc: 文档基线缺口报告。涉及 adopt 场景的补文档策略与风险识别时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-00-scenario-overview.md
     desc: 场景总览与依赖图。涉及 S01~S24 覆盖范围、前后依赖关系时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S01-cli-init.md
@@ -297,44 +342,22 @@ resource_index:
     desc: S13 时序文档。涉及 verify 执行、报告生成和失败诊断时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S14-launch-lifecycle.md
     desc: S14 时序文档。涉及 launched 切换门禁、adopt 豁免与失败分支时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S15-sql-comment-convention.md
-    desc: S15 时序文档。涉及 SQL 注释规范开关与数据库适配时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S16-machine-json-output.md
     desc: S16 时序文档。涉及 JSON 输出契约、容错恢复和诊断字段时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S17-module-management.md
-    desc: S17 时序文档。涉及模块注册表增删改与全局编号协同时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S18-resource-index-sync.md
-    desc: S18 时序文档。涉及 resource_index 扫描、补录和描述维护时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S19-smoke-gate.md
     desc: S19 时序文档。涉及 smoke 门禁状态、报告产物和后续动作时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S20-adopt-existing-project.md
     desc: S20 时序文档。涉及存量项目接入、bootstrap=adopted 和 launch 放行时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S21-deploy-done-marker.md
     desc: S21 时序文档。涉及 deploy-done 命令、DEPLOY_DONE marker 写入、部署任务勾选和 smoke marker 清理时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S22-flow-loading.md
-    desc: S22 时序文档。涉及 flow 加载/overlay 解析、flow show 命令与内置模板查看时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S23-watch.md
-    desc: S23 时序文档。涉及 watch 实时观测派生状态、初始快照/仅变化输出、JSON 流时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S24-auto-gate.md
-    desc: S24 时序文档。涉及 next --auto skip-gate、GATE_AUTO_PASSED 审计与 gate 范围语义时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S25-overlay-derive.md
-    desc: S25 时序文档。涉及 overlay 驱动 status/next/watch 派生（resolved flow）、四操作生效边界时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S26-cmd-predicate.md
-    desc: "S26 时序文档。涉及 cmd: 谓词在 next 求值、status/watch pending、超时/spawn 失败语义时必读。"
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S27-loop-iterate.md
     desc: S27 时序文档。涉及 implement(code/verify) loop 真迭代派生、LOOP_ITERS 账本、converged/escalated 与达上限 gate 时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S28-next-node.md
     desc: S28 时序文档。涉及 next 暴露 next_node 编排提示、最终建议处理节点解析与 R3/R4/R5/R7 例外时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S29-gate-fanout-loop.md
-    desc: S29 时序文档。涉及 loop 退出 gate skippable overlay 覆盖与 auto 放行、fan-out coverage_threshold、loop 内整组收敛语义时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S30-cmd-builtin-gate.md
-    desc: "S30 时序文档。涉及 cmd: 放开到 verify/deploy/smoke gate（modify-cmd-on-builtin）、per-field/frontier 求值、cmd_gate 机器契约、与 loop 正交时必读。"
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S31-code-slice-loop.md
     desc: S31 时序文档。涉及 change-flow-redesign 代码切片循环（plan/spec/merge 子流程、ready-to-delta 驻留态、code_slices_green 复合收敛、slice_state/next_node.slice 透出、deliver 门 skippable）时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S32-slice-planning.md
     desc: S32 时序文档。涉及 split-slice-planner-stage 切片规划环节（merge 后 slice 子流程、plan-slices 节点/slice-planner、ready-to-implement 驻留态、slice-exit 门、SLICES_APPROVED、tasks_code_filled/code_required 谓词、删后续证伪门）时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-99-traceability-matrix.md
-    desc: 追踪矩阵。涉及需求-设计-测试-实现映射核查时必读。
   - path: logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md
     desc: 部署方案主文档。涉及 npm 发布、GitHub Release、官网部署与回滚策略时必读。
   - path: logos/resources/test/core-S20-test-cases.md
@@ -379,8 +402,6 @@ resource_index:
     desc: S21 deploy-done 命令测试。涉及成功路径、错误分支、JSON 输出、状态流转和 OpenLogos reporter 覆盖时必读。
   - path: logos/spec/logos-project.md
     desc: logos-project.yaml 规范。涉及字段契约、枚举语义和完成判定时必读。
-  - path: logos/spec/release-process.md
-    desc: 标准发版流程。涉及版本同步、tag 发布、Release 创建与官网部署时必读。
   - path: spec/pretooluse-guard.md
     desc: PreToolUse guard hook 规格。涉及变更管理硬拦截机制、白名单规则、判定逻辑时必读。
   - path: .claude/openlogos/bin/guard-check
@@ -475,20 +496,14 @@ resource_index:
     desc: 方法论规范文档。涉及对应规范定义、格式约定时必读。
   - path: logos/resources/prd/3-technical-plan/1-architecture/core-06-provenance-data-model.md
     desc: 系统架构概要。涉及技术栈选型、系统组件划分、非功能性约束时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S33-brownfield-baseline.md
-    desc: S33 场景时序图。涉及 S33 实现细节、API 设计、异常分支时必读。
   - path: logos/resources/test/core-S33-test-cases.md
     desc: S33 测试用例。涉及 S33 单元测试与场景测试的实现与验收时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S34-feature-management.md
-    desc: S34 时序文档。涉及 feature 功能分组模型（module→feature→scenario）、feature list 只读视图、feature-backfill 生成 AI 回填 prompt、未分组桶与归属降级时必读。
   - path: logos/resources/test/core-S34-test-cases.md
     desc: S34 测试用例。涉及 features[]/feature_counter/scenario.feature 解析、feature 分组与未分组桶、空成员 feature、条件版本发射（含 features→1.1.0/无→1.0.0）一致性、feature list（含 MODULE_NOT_FOUND）、feature-backfill prompt 路径与幂等、纯 pre-feature 零漂移 golden 时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S35-change-lint.md
     desc: S35 场景时序图。涉及 openlogos change-lint 命令的执行时序、L1–L7 检查分支、操作错误终止红线、只读性约束与消费点关系时必读。
   - path: logos/resources/test/core-S35-test-cases.md
     desc: S35 测试用例。涉及 change-lint 共享判据层 UT（L1–L7 正反例、阶段分类、ID 文法、模板骨架、同源锚、收紧回归）与真实 CLI 入口 ST（双格式输出、exit code、slug 解析、只读性）的实现与验收时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S36-change-impact.md
-    desc: S36 场景时序图。涉及 openlogos impact 命令的双输入模式执行时序、修订参数安全三层防线、路径坐标系（monorepo 前缀）、fail-closed 异常分支与只读红线时必读。
   - path: logos/resources/test/core-S36-test-cases.md
     desc: S36 测试用例。涉及 impact 分类器纯函数 UT（路径契约三类、R/C 双侧、fail-closed 兜底、前缀剥除、修订词法拒绝）与真实 CLI 入口 ST（双输入模式一致、snake_case envelope、注入哨兵只读性、monorepo 与 diff.relative 对抗配置）的实现与验收时必读。
   - path: spec/change-impact.md
@@ -497,8 +512,6 @@ resource_index:
     desc: S37 场景时序图。涉及 delta 条目守恒门的事前点数（lint 产出点 / merge 消费点同判据）、事后点数（merge-executor 自检）、章节锚 fail-closed 定位、REMOVED-ITEMS 声明性部分删除协议与分支覆盖 B1–B15 时必读。
   - path: logos/resources/test/core-S37-test-cases.md
     desc: S37 测试用例。涉及守恒判据纯函数 UT（结构化归属四类绕过反例、重复标题锚夹具、节号完整 token 文法与 corpus 回归、映射一致性）与真实 CLI 入口 ST（lint 拦截 / merge 拒绝 / 部分删除端到端落地 / 零漂移 / 只读性）的实现与验收时必读。
-  - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S38-decision-record.md
-    desc: S38 场景时序图。涉及决策记录沉淀能力的 merge 校验→merge-executor apply 落盘所有权、DXX 分配公式（基准只含已落盘、expected_i=base+i）、change-lint warning、superseded 流转与分支 B1–B11 时必读。
   - path: logos/resources/test/core-S38-test-cases.md
     desc: S38 测试用例。涉及 change-lint 决策 warning 与 JSON warnings[] 契约、DXX 守恒（复用 S37 判据）、DXX 分配公式四类反例（stale/缺失 counter、重复、错号、首条 D01 不自拒）、sync-resource-index 扫描器扩展、archive 删除后自足检索的实现与验收时必读。
   - path: spec/schema/next.schema.json
@@ -507,24 +520,10 @@ resource_index:
     desc: 方法论规范文档。涉及对应规范定义、格式约定时必读。
   - path: skills/brownfield-adopter/SKILL.md
     desc: brownfield-adopter Skill。使用 brownfield-adopter 功能时必读。
-  - path: logos/resources/prd/3-technical-plan/1-architecture/core-system-map.md
-    desc: 系统架构概要。涉及技术栈选型、系统组件划分、非功能性约束时必读。
-  - path: logos/resources/verify/baseline-seed-runs/seed-core-0001/resolved/logos/resources/prd/3-technical-plan/1-architecture/core-system-map.md
-    desc: 系统架构概要。涉及技术栈选型、系统组件划分、非功能性约束时必读。
-  - path: logos/resources/verify/baseline-seed-runs/seed-core-0001/resolved/logos/resources/prd/3-technical-plan/2-scenario-implementation/core-scenario-candidates.md
-    desc: 验收报告。涉及 verify、部署或 smoke 结果、覆盖度分析、Gate 判定时必读。
-  - path: logos/resources/verify/baseline-seed-runs/seed-core-0001/staging/logos/resources/prd/3-technical-plan/1-architecture/core-system-map.md
-    desc: 系统架构概要。涉及技术栈选型、系统组件划分、非功能性约束时必读。
-  - path: logos/resources/verify/baseline-seed-runs/seed-core-0001/staging/logos/resources/prd/3-technical-plan/2-scenario-implementation/core-scenario-candidates.md
-    desc: 验收报告。涉及 verify、部署或 smoke 结果、覆盖度分析、Gate 判定时必读。
-  - path: logos/resources/decisions/core-D01-change-module-fail-closed.md
-    desc: D01 决策记录：openlogos change 多模块无 core 时 fail-closed、不隐式回退 modules[0]。涉及模块归属解析语义、fail-closed 不变量、default_module 取舍时必读。
   - path: logos/resources/prd/3-technical-plan/2-scenario-implementation/core-S39-baseline-on-touch.md
     desc: S39 场景时序图。涉及 S39 实现细节、API 设计、异常分支时必读。
   - path: logos/resources/test/core-S39-test-cases.md
     desc: S39 测试用例。涉及 S39 单元测试与场景测试的实现与验收时必读。
-  - path: logos/resources/decisions/core-D02-baseline-on-touch.md
-    desc: D02 决策记录（ADR 变体）。涉及该设计决策的背景 / 理由 / 备选方案 / 影响面 / 来源、或复盘为什么这样设计时必读。
   - path: spec/baseline-closure.md
     desc: 方法论规范文档。涉及对应规范定义、格式约定时必读。
   - path: logos/resources/prd/2-product-design/1-feature-specs/core-01-cli-interaction-design.md
