@@ -1,0 +1,69 @@
+{
+  "type": "merge_complete",
+  "started_at": "2026-12-20T15:02:04.678Z",
+  "completed_at": "2026-12-20T15:02:04.947Z",
+  "test_change_set": {
+    "schema": "openlogos/test-change-set@1",
+    "change": "fix-project-yaml-counters-and-index",
+    "module": "core",
+    "source": "semantic-before-after-diff",
+    "changed_test_ids": [
+      "UT-S18-13"
+    ],
+    "removed_test_ids": [],
+    "targets": [
+      {
+        "target_path": "logos/resources/test/core-S18-test-cases.md",
+        "before_sha256": "bd47d92c2b48b1c188c5566a32bd7f3892069d6f95a19d8299775878ebdf7c40",
+        "after_sha256": "790df6d17dc359ea0a202c5a90cab69ab12061fe50139bcc6f8749f7eedc9a4c"
+      }
+    ],
+    "sha256": "sha256:04ca6a9f04d6f8b8b956cd54007881164dd3e2f19bb1c90dc4c858866b175257"
+  },
+  "merge_baseline": {
+    "schema": "openlogos/merge-baseline@1",
+    "delta_digest": "sha256:22442a06dd0a04662a574846336c56ca64b1d2bdbedc23a1661540588a943ab5",
+    "targets": [
+      {
+        "path": "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "4aaceaafbd7c08594e788f48ec589c463e5df97a3f38e74a01e037084b910511",
+          "git_blob": "a0d6d066b02d3f7d48d48faa8700e7a889d96263"
+        },
+        "after_sha256": "dfea7ed212f35a7c72633ce7a4bb2f51a2fca3831811f2d3dd99e5cc97b687ca",
+        "after": {
+          "git_blob": "fdb20dc26bf155d0094fbf5b83b2ad1c1b029fca"
+        }
+      },
+      {
+        "path": "logos/resources/test/core-S18-test-cases.md",
+        "mode": "MODIFY",
+        "before": {
+          "sha256": "bd47d92c2b48b1c188c5566a32bd7f3892069d6f95a19d8299775878ebdf7c40",
+          "git_blob": "a9021254bae2ddc5a42cc438606b309e9254b3fa"
+        },
+        "after_sha256": "790df6d17dc359ea0a202c5a90cab69ab12061fe50139bcc6f8749f7eedc9a4c",
+        "after": {
+          "git_blob": "2313950465de7b4a75a799aecc64a5a4a67cda97"
+        },
+        "case_changes": {
+          "changed": [
+            "UT-S18-13"
+          ],
+          "removed": []
+        }
+      }
+    ],
+    "prototypes": []
+  },
+  "commit_paths": [
+    "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md",
+    "logos/resources/test/core-S18-test-cases.md"
+  ],
+  "commit_digests": {
+    "logos/resources/prd/3-technical-plan/3-deployment/core-01-deployment-plan.md": "dfea7ed212f35a7c72633ce7a4bb2f51a2fca3831811f2d3dd99e5cc97b687ca",
+    "logos/resources/test/core-S18-test-cases.md": "790df6d17dc359ea0a202c5a90cab69ab12061fe50139bcc6f8749f7eedc9a4c"
+  },
+  "amendments": []
+}

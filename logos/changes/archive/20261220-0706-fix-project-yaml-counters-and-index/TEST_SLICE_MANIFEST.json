@@ -1,0 +1,24 @@
+{
+  "schema": "openlogos/test-slice-manifest@1",
+  "change": "fix-project-yaml-counters-and-index",
+  "module": "core",
+  "task_fingerprint": "sha256:382a7b88c4a6904aaaae96cf37d17459443ba07dc117e06c405dc05e67aebfa0",
+  "spec_fingerprint": "sha256:9babcac1321adeed481e405220ae73a2a7add61e01f0902cdb12d3beecc64088",
+  "generated_at": "2026-12-20T15:02:34.020Z",
+  "slices": [
+    {
+      "slice_id": "slice-01-fix-project-yaml-and-invariant-test",
+      "task_text": "单切片（六维打分 1/12，删后续自检：单切片涵盖 logos-project.yaml 修复与仓内不变量回归单测，自身独立闭环）：更新 logos/logos-project.yaml（scenario_counter.next_id→47、补齐 14 个缺失场景、移除 25 条失效 resource_index 及 1 条失效 release_workflows 引用），在既有 cli/test/s18-sync-resource-index.test.ts 新增 UT-S18-13（含 OpenLogos reporter，覆盖 UT-S18-13）",
+      "owned_test_ids": [
+        "UT-S18-13"
+      ],
+      "runner_selectors": [
+        "UT-S18-13"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S18-test-cases.md"
+      ]
+    }
+  ],
+  "verify_scope": "owned"
+}

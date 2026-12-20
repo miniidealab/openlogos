@@ -39,8 +39,8 @@
 
 ## 全量回归提醒 / Full Regression Reminder
 
-- 代码线 / code line：`26142b4`；平台 / platform：`darwin-arm64`
+- 代码线 / code line：`f9cb541`；平台 / platform：`darwin-arm64`
 - 依据的发布级提交 / release-level basis：`580d5a3`（20261208T105846102Z-verify-2ee644）
-- 尚未被发布级验收覆盖的提案 / proposals not yet covered：2 — antigravity-pi-adapters、change-writer-reference-alignment
+- 尚未被发布级验收覆盖的提案 / proposals not yet covered：3 — antigravity-pi-adapters、change-writer-reference-alignment、fix-project-yaml-counters-and-index
 - 全量回归用 `openlogos verify --release`；本提醒不改变门禁结论 / run `openlogos verify --release` for full regression; this reminder does not change the gate
 

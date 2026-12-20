@@ -1,0 +1,51 @@
+{
+  "schema": "openlogos/verification-run@1",
+  "run_id": "20261220T150349132Z-verify-66d2d6",
+  "kind": "verify",
+  "started_at": "2026-12-20T15:03:49.133Z",
+  "finished_at": "2026-12-20T15:04:07.621Z",
+  "outcome": "completed",
+  "gate": {
+    "result": "PASS",
+    "reason": null
+  },
+  "error_code": null,
+  "proposal": {
+    "slug": "fix-project-yaml-counters-and-index",
+    "run_dir": "verify-runs/20261220T150349132Z-verify-66d2d6"
+  },
+  "module_scope": null,
+  "verify_mode": null,
+  "attempted_slice_id": null,
+  "environment": null,
+  "deploy_id": null,
+  "counts": {
+    "defined": 34,
+    "executed": 34,
+    "passed": 34,
+    "failed": 0,
+    "skipped": 0,
+    "uncovered": 0
+  },
+  "failed_ids": [],
+  "skipped_ids": [],
+  "uncovered_ids": [],
+  "flaky_ids": [],
+  "level": "proposal",
+  "platform": "darwin-arm64",
+  "layers": {
+    "tier": "lite",
+    "expansion_level": "none",
+    "execution_count": 34,
+    "inside_result_count": 34,
+    "outside_result_count": 0
+  },
+  "inputs_dirty": true,
+  "result_source": "executed",
+  "commit": {
+    "head": "f9cb5417c5633b55d82dc1e9222bd85e64535e6a",
+    "dirty": true
+  },
+  "cli_version": "0.17.1",
+  "raw_location": "proposal"
+}
