@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-20
+
+本机测试候选版本，尚未公开发布。
+
+### Added
+
+- `openlogos smoke --env <env>` 支持按 smoke 规格表「目标环境 / Target Environment」列筛选当前环境的自动用例：支持多环境分隔、通配词与未声明目标环境的通用用例；有环境登记表时经 `resolveEnvironment` 归一化别名；与按模块限定范围正交叠加，同步作用于提案变更 smoke 覆盖校验与范围外结果过滤（兼容旧 runner 输出的其他环境 skip 行）。
+
 ## [0.17.1] - 2026-12-20
 
 本机测试候选版本，尚未公开发布。

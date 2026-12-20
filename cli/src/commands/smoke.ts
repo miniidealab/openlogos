@@ -11,9 +11,11 @@ import {
   resolveSmokeCommand,
   extractSmokeIdsFromContent,
   extractSmokeIdSetsFromContent,
+  filterSmokeIdsByEnv,
   hasManualUtStCases,
   type SmokeCoverageCheck,
   type SmokeCoverageDiagnostic,
+  type SmokeEnvFilter,
 } from '../lib/smoke-coverage.js';
 import { evaluateSmokePrecondition, readDeployDoneMarker, readLifecycleFacts } from '../lib/lifecycle-gate.js';
 import type { LifecycleFacts } from '../lib/lifecycle-gate.js';
@@ -149,6 +151,8 @@ export interface SmokeCollectOptions {
   reportPath?: string;
   /** 最终应覆盖集合 S 与全部已定义 ID：已定义但不在 S 中的结果行忽略并计数（§14.5）。 */
   caseScope?: { caseIds: string[]; allDefined: string[] };
+  /** 按「目标环境」列筛选应覆盖集合（smoke-filter-by-target-env，Team #38）；未传 caseScope 时生效。 */
+  envFilter?: SmokeEnvFilter | null;
   /** 输出到 data.scope；out_of_scope_result_count 由本函数回填。 */
   scope?: SmokeScope;
   /** 不影响门禁的警告诊断（smoke_module_unknown），在门禁判定之后追加到 diagnostics。 */
@@ -419,7 +423,7 @@ function observeWorkspace(root: string): { head: string | null; dirty: boolean |
   };
 }
 
-export function extractSmokeDefinedIds(root: string): string[] {
+export function extractSmokeDefinedIds(root: string, envFilter?: SmokeEnvFilter | null): string[] {
   const dir = join(root, SMOKE_CASES_DIR);
   if (!existsSync(dir)) return [];
 
@@ -431,7 +435,7 @@ export function extractSmokeDefinedIds(root: string): string[] {
 
     for (const file of files) {
       const content = readFileSync(join(dir, file), 'utf-8');
-      for (const id of extractSmokeIdsFromContent(content)) ids.add(id);
+      for (const id of filterSmokeIdsByEnv(content, envFilter)) ids.add(id);
     }
   } catch { /* directory read error */ }
 
@@ -601,16 +605,24 @@ export function collectSmokeData(
   if (options.resultPath) resultPath = options.resultPath;
   if (options.reportPath) reportPath = options.reportPath;
 
-  const check = coverageCheck ?? checkSmokeCoverage(root, { resultPath });
+  const check = coverageCheck ?? checkSmokeCoverage(root, { resultPath, envFilter: options.envFilter });
   let results = readSmokeResults(root, resultPath);
   let defined = extractSmokeDefinedIds(root);
-  // 按模块限定（§14.5）：覆盖与结果过滤只用同一个集合 S——已定义但不在 S 中的结果忽略并计数；S 内与未定义 ID 照旧判定
+  // 按模块或按「目标环境」列限定（§14.5 / Team #38）：覆盖与结果过滤只用同一个集合 S——
+  // 已定义但不在 S 中的结果忽略并计数；S 内与未定义 ID 照旧判定
+  let effectiveScope = options.caseScope;
+  if (!effectiveScope && options.envFilter) {
+    const envDefined = extractSmokeDefinedIds(root, options.envFilter);
+    if (envDefined.length < defined.length) {
+      effectiveScope = { caseIds: envDefined, allDefined: defined };
+    }
+  }
   let outOfScope = 0;
-  if (options.caseScope) {
-    const scoped = filterScopedResults(results, options.caseScope);
+  if (effectiveScope) {
+    const scoped = filterScopedResults(results, effectiveScope);
     outOfScope = scoped.outOfScope;
     results = scoped.kept;
-    defined = [...options.caseScope.caseIds];
+    defined = [...effectiveScope.caseIds];
   }
   // smoke-manual-acceptance（§2.107.2）：人工 SMOKE 不由 runner 执行，结果中出现即门禁 FAIL（manual_smoke_result_id）。
   const manualSmokeIds = new Set(extractSmokeManualIds(root));
@@ -982,9 +994,20 @@ export function smoke(format: OutputFormat = 'text', environment?: string, runOp
     }
   }
 
-  const coverageCheck = checkSmokeCoverage(root, { command, resultPath, ...(versionContext ? { versionContext: true } : {}) });
+  // smoke-filter-by-target-env（Team #38）：传入 --env 解析出目标环境时，按用例表「目标环境」列筛选当前环境用例
+  const envReg = smokeRegistry(root);
+  const envFilter: SmokeEnvFilter | null = envCtx.target !== null
+    ? { targetEnv: envCtx.target, environments: envReg.state === 'loaded' ? envReg.environments : null }
+    : null;
+
+  const coverageCheck = checkSmokeCoverage(root, {
+    command,
+    resultPath,
+    envFilter,
+    ...(versionContext ? { versionContext: true } : {}),
+  });
   // 按模块限定的应覆盖集合 S 与 scope（只在启用按模块区分时生效，§14.5、§14.6）
-  const collectOptions: SmokeCollectOptions = { resultPath, reportPath, deferReport: true };
+  const collectOptions: SmokeCollectOptions = { resultPath, reportPath, deferReport: true, envFilter };
   const unknownModules = unknownSmokeModules(root);
   if (unknownModules.length > 0) {
     collectOptions.warnings = unknownModules.map(id => ({
@@ -994,11 +1017,19 @@ export function smoke(format: OutputFormat = 'text', environment?: string, runOp
   }
   if (reserved.warning) collectOptions.warnings = [...(collectOptions.warnings ?? []), reserved.warning];
   if (resultWarning) collectOptions.warnings = [...(collectOptions.warnings ?? []), resultWarning];
+  const allAutoDefinedIds = extractSmokeDefinedIds(root);
   if (plan) {
     // 独立 smoke 模块（smoke-scope-isolated-modules）：决定集合 S 的口径与 scope.reasons 的 isolated_module
     const isolatedModules = isolatedSmokeModules(root);
     if (targetModule !== null) {
-      collectOptions.caseScope = resolveSmokeCaseSet(root, plan.moduleIds, targetModule, coverageCheck.changed_case_ids, isolatedModules);
+      collectOptions.caseScope = resolveSmokeCaseSet(
+        root, plan.moduleIds, targetModule, coverageCheck.changed_case_ids, isolatedModules, envFilter,
+      );
+    } else if (envFilter) {
+      const envDefined = extractSmokeDefinedIds(root, envFilter);
+      if (envDefined.length < allAutoDefinedIds.length) {
+        collectOptions.caseScope = { caseIds: envDefined, allDefined: allAutoDefinedIds };
+      }
     }
     collectOptions.scope = {
       mode: plan.target.mode,
@@ -1011,6 +1042,11 @@ export function smoke(format: OutputFormat = 'text', environment?: string, runOp
       out_of_scope_result_count: 0,
       command_source: commandSource,
     };
+  } else if (envFilter) {
+    const envDefined = extractSmokeDefinedIds(root, envFilter);
+    if (envDefined.length < allAutoDefinedIds.length) {
+      collectOptions.caseScope = { caseIds: envDefined, allDefined: allAutoDefinedIds };
+    }
   }
   const io: SmokeWriteIo = { ...defaultSmokeWriteIo, ...runOptions.writeIo };
 
@@ -1318,10 +1354,19 @@ export function smoke(format: OutputFormat = 'text', environment?: string, runOp
 
   // smoke-manual-acceptance（§2.107.6）：自动用例为零但存在人工用例（任意 UT / ST / SMOKE）时，自动阶段视为空通过——
   // 不要求结果文件、不报 NO_SMOKE_RESULTS / NO_SMOKE_CASES；两类都没有时仍报 NO_SMOKE_CASES。
-  const autoDefinedIds = extractSmokeDefinedIds(root);
+  const autoDefinedIds = collectOptions.caseScope ? collectOptions.caseScope.caseIds : extractSmokeDefinedIds(root, envFilter);
   // 评审 code-r2 F5：已部署版本含人工用例（全部人工用例，不只本次增量）也构成空自动阶段，不因调用者工作区缺人工用例而
   // 在读取部署清单前以 NO_SMOKE_RESULTS 退出；读取结果与人工清单计算共用（listManualCasesAt 按 commit 缓存）
   const emptyAutoStage = autoDefinedIds.length === 0 && (hasAnyManualCases(root) || deployedHasManual());
+  // 当仓内存在 smoke 规格、但经目标环境筛选后当前环境无适用自动用例且无人工用例时，直接 fail-closed 报 NO_SMOKE_CASES
+  if (allAutoDefinedIds.length > 0 && autoDefinedIds.length === 0 && !emptyAutoStage) {
+    abortWithHistory(
+      'NO_SMOKE_CASES',
+      envCtx.target
+        ? `No smoke cases defined for target environment "${envCtx.target}" in logos/resources/test/smoke/.`
+        : 'No smoke case specs found in logos/resources/test/smoke/.',
+    );
+  }
   if (!existsSync(join(root, resultPath)) && !emptyAutoStage) {
     if (coverageCheck.changed_case_ids.length > 0) {
       const data = collectSmokeData(root, reportedEnvironment, sandboxData, coverageCheck, collectOptions);

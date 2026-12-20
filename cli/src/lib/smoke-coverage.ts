@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { basename, join, relative } from 'node:path';
+import { resolveEnvironment, type EnvironmentDef } from './environments.js';
 import { MANUAL_MARKER_RE, matchTableTestIdRow } from './test-id.js';
 
 const SMOKE_ID_PATTERN = /\bSMOKE-[A-Za-z0-9-]+-\d{1,3}\b/g;
@@ -42,6 +43,17 @@ export interface SmokeCoverageCheck {
   result_path: string;
 }
 
+export interface SmokeEnvFilter {
+  targetEnv: string;
+  environments?: EnvironmentDef[] | null;
+}
+
+export interface SmokeCaseEnvEntry {
+  id: string;
+  /** null 表示不限定环境（通用用例，对所有环境生效）；非空数组为该用例声明的目标环境词元。 */
+  environments: string[] | null;
+}
+
 export interface SmokeCoverageOptions {
   slug?: string;
   /**
@@ -51,6 +63,8 @@ export interface SmokeCoverageOptions {
   versionContext?: boolean;
   command?: string | null;
   resultPath?: string;
+  /** 按「目标环境」列筛选提案变更用例（smoke-filter-by-target-env，Team #38）；缺省或 null 不筛选。 */
+  envFilter?: SmokeEnvFilter | null;
 }
 
 /**
@@ -82,6 +96,137 @@ export function parseSmokeFirstCell(cell: string): { id: string; manual: boolean
 export interface SmokeIdSets {
   auto: string[];
   manual: string[];
+}
+
+const TARGET_ENV_WILDCARDS = new Set([
+  '*', 'all', '全部', '所有', '所有环境', '不限', '通用', '-', '—', '无', 'none', 'n/a',
+]);
+
+function normalizeCellLabel(cell: string): string {
+  return cell.trim().replace(/^\*\*|\*\*$/g, '').replace(/^`|`$/g, '').trim();
+}
+
+function splitMarkdownTableCells(line: string): string[] {
+  const trimmed = line.trim();
+  const inner = trimmed.startsWith('|') ? trimmed.slice(1) : trimmed;
+  const body = inner.endsWith('|') ? inner.slice(0, -1) : inner;
+  return body.split('|').map(c => c.trim());
+}
+
+function isSeparatorRow(cells: string[]): boolean {
+  return cells.length > 0 && cells.every(c => /^:?-{2,}:?$/.test(c.replace(/\s+/g, '')));
+}
+
+function isTargetEnvHeader(cell: string): boolean {
+  const label = normalizeCellLabel(cell);
+  const lower = label.toLowerCase();
+  return label === '目标环境' || lower === 'target environment' || lower === 'target_environment';
+}
+
+function isGenericIdHeader(cell: string): boolean {
+  const label = normalizeCellLabel(cell);
+  const lower = label.toLowerCase();
+  return lower === 'id' || label === '用例 ID' || label === '用例ID' || lower === 'case id';
+}
+
+/** 解析目标环境列单元格：空值或通配词返回 null（对所有环境生效），否则返回去重词元数组。 */
+export function parseTargetEnvCell(rawCell: string): string[] | null {
+  const cleaned = normalizeCellLabel(rawCell);
+  if (!cleaned) return null;
+  if (TARGET_ENV_WILDCARDS.has(cleaned.toLowerCase())) return null;
+  const parts = cleaned
+    .split(/[,、，/]+/)
+    .map(part => normalizeCellLabel(part))
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+  if (parts.some(part => TARGET_ENV_WILDCARDS.has(part.toLowerCase()))) return null;
+  return Array.from(new Set(parts));
+}
+
+/**
+ * 提取一份 smoke 规格中的自动用例及其「目标环境」列声明（smoke-filter-by-target-env，Team #38）。
+ * - 离开表格（非 `|` 开头行）或进入不含「目标环境」列的新表头时重置列索引，避免跨表污染；
+ * - 人工用例（`[manual]`）不进入自动集合；无表格用例行时退回全文正则扫描，所有退回 ID 视为通用用例（`environments: null`）。
+ */
+export function extractSmokeAutoEntriesFromContent(content: string): SmokeCaseEnvEntry[] {
+  const autoMap = new Map<string, string[] | null>();
+  const manualSet = new Set<string>();
+  let envColIdx = -1;
+
+  for (const line of content.split('\n')) {
+    if (!line.trim().startsWith('|')) {
+      envColIdx = -1;
+      continue;
+    }
+    const cells = splitMarkdownTableCells(line);
+    if (cells.length === 0 || isSeparatorRow(cells)) continue;
+
+    const firstCell = cells[0] ?? '';
+    const match = SMOKE_FIRST_CELL_RE.exec(firstCell);
+    if (!match) {
+      const targetIdx = cells.findIndex(isTargetEnvHeader);
+      if (targetIdx >= 0) envColIdx = targetIdx;
+      else if (isGenericIdHeader(firstCell)) envColIdx = -1;
+      continue;
+    }
+
+    const id = match[1];
+    if (match[2] !== undefined) {
+      manualSet.add(id);
+      continue;
+    }
+    const rowEnvs = envColIdx >= 0 ? parseTargetEnvCell(cells[envColIdx] ?? '') : null;
+    if (!autoMap.has(id)) {
+      autoMap.set(id, rowEnvs);
+    } else {
+      const prev = autoMap.get(id);
+      if (prev === null || prev === undefined || rowEnvs === null) {
+        autoMap.set(id, null);
+      } else {
+        autoMap.set(id, Array.from(new Set([...prev, ...rowEnvs])));
+      }
+    }
+  }
+
+  if (autoMap.size > 0 || manualSet.size > 0) {
+    return Array.from(autoMap.entries())
+      .filter(([id]) => !manualSet.has(id))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([id, environments]) => ({ id, environments }));
+  }
+
+  return uniqueSorted([...content.matchAll(SMOKE_ID_PATTERN)].map(match => match[0]))
+    .map(id => ({ id, environments: null }));
+}
+
+/** 判定一条 smoke 用例的目标环境声明是否匹配当前目标环境（支持环境登记表 id / alias 归一化）。 */
+export function smokeCaseMatchesEnv(
+  caseEnvs: readonly string[] | null,
+  filter?: SmokeEnvFilter | null,
+): boolean {
+  if (!filter || !filter.targetEnv.trim()) return true;
+  if (caseEnvs === null) return true;
+  const target = filter.targetEnv.trim();
+  const targetLower = target.toLowerCase();
+  const registry = filter.environments && filter.environments.length > 0 ? filter.environments : null;
+  for (const token of caseEnvs) {
+    if (registry) {
+      const resolved = resolveEnvironment(registry, token);
+      if (resolved.ok) {
+        if (resolved.id === target) return true;
+        continue;
+      }
+    }
+    if (token.toLowerCase() === targetLower) return true;
+  }
+  return false;
+}
+
+/** 提取一份 smoke 规格中适用于当前目标环境的自动用例 ID（filter 缺省时返回全部自动用例）。 */
+export function filterSmokeIdsByEnv(content: string, filter?: SmokeEnvFilter | null): string[] {
+  return extractSmokeAutoEntriesFromContent(content)
+    .filter(entry => smokeCaseMatchesEnv(entry.environments, filter))
+    .map(entry => entry.id);
 }
 
 /**
@@ -174,7 +319,11 @@ function walkFiles(dir: string): string[] {
   return out;
 }
 
-export function extractChangedSmokeIds(root: string, slug?: string): string[] {
+export function extractChangedSmokeIds(
+  root: string,
+  slug?: string,
+  envFilter?: SmokeEnvFilter | null,
+): string[] {
   const activeSlug = slug ?? readActiveChangeSlug(root);
   if (!activeSlug) return [];
 
@@ -187,7 +336,7 @@ export function extractChangedSmokeIds(root: string, slug?: string): string[] {
   for (const dir of deltaDirs) {
     for (const file of walkFiles(dir).filter(f => f.endsWith('.md'))) {
       try {
-        ids.push(...extractSmokeIdsFromContent(readFileSync(file, 'utf-8')));
+        ids.push(...filterSmokeIdsByEnv(readFileSync(file, 'utf-8'), envFilter));
       } catch {
         // 忽略不可读 delta，后续 smoke/verify 会通过缺覆盖暴露问题。
       }
@@ -300,7 +449,7 @@ function readResultIds(root: string, resultPath: string): string[] {
 export function checkSmokeCoverage(root: string, options: SmokeCoverageOptions = {}): SmokeCoverageCheck {
   const resultPath = options.resultPath ?? 'logos/resources/verify/smoke-results.jsonl';
   const command = options.command ?? null;
-  const changedCaseIds = options.versionContext ? [] : extractChangedSmokeIds(root, options.slug);
+  const changedCaseIds = options.versionContext ? [] : extractChangedSmokeIds(root, options.slug, options.envFilter);
   const executedCaseIds = readResultIds(root, resultPath);
   const executedSet = new Set(executedCaseIds);
   const uncoveredCaseIds = changedCaseIds.filter(id => !executedSet.has(id));

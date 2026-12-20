@@ -11,7 +11,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { extractSmokeIdsFromContent } from './smoke-coverage.js';
+import { extractSmokeAutoEntriesFromContent, smokeCaseMatchesEnv, type SmokeEnvFilter } from './smoke-coverage.js';
 import { readProjectYaml } from './project-yaml.js';
 
 export const SMOKE_CASES_DIR = 'logos/resources/test/smoke';
@@ -35,7 +35,12 @@ export interface SmokeCaseSet {
  * isolated 为独立 smoke 模块 id 列表，缺省按 isolatedSmokeModules(root) 取。
  */
 export function resolveSmokeCaseSet(
-  root: string, moduleIds: string[], target: string, changed: string[], isolated: string[] = isolatedSmokeModules(root),
+  root: string,
+  moduleIds: string[],
+  target: string,
+  changed: string[],
+  isolated: string[] = isolatedSmokeModules(root),
+  envFilter?: SmokeEnvFilter | null,
 ): SmokeCaseSet {
   const targetIsolated = isolated.includes(target);
   // 独立模块只认自己前缀；非独立模块认全部规格，只扣除前缀属于其他独立模块的规格（不带前缀的规格只计入非独立模块）
@@ -47,11 +52,11 @@ export function resolveSmokeCaseSet(
     try {
       const files = readdirSync(dir, { recursive: true }).map(f => String(f)).filter(f => f.endsWith('.md'));
       for (const file of files) {
-        const ids = extractSmokeIdsFromContent(readFileSync(join(dir, file), 'utf-8'));
+        const entries = extractSmokeAutoEntriesFromContent(readFileSync(join(dir, file), 'utf-8'));
         const owner = smokeSpecModule(file, moduleIds);
-        for (const id of ids) {
-          all.add(id);
-          if (counts(owner)) inScope.add(id);
+        for (const entry of entries) {
+          all.add(entry.id);
+          if (counts(owner) && smokeCaseMatchesEnv(entry.environments, envFilter)) inScope.add(entry.id);
         }
       }
     } catch { /* 目录读取失败：与 extractSmokeDefinedIds 同样容错 */ }
