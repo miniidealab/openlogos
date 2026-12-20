@@ -98,6 +98,8 @@ this only states what each section must answer and what counts as done):
   to be reproducible; "it isn't good enough" is not a reason.
 - **Minimal Implementation Rationale** — answer all three: which existing mechanisms you searched (and why
   each is insufficient, or how you reuse it), why it cannot be smaller, and what you deliberately cut.
+  When the user specifies a reference, prefer reusing its implementation, align actual behavior item by item,
+  and keep only differences backed by explicit requirements or verifiable technical grounds.
   **Nothing checks this section — it rests entirely on self-discipline.** It acts *before* the design happens
   and is the only ex-ante step among the anti-overdesign measures. If you cannot name what you cut, you
   usually have not settled the boundary yet.

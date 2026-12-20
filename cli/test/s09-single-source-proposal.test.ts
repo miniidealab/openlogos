@@ -1,6 +1,7 @@
 /**
- * S09 — proposal.md 形态的单一来源约定（single-source-proposal-scaffold）。
- * 覆盖 UT-S09-362、UT-S09-363、UT-S09-364（与 logos/resources/test/core-S09-test-cases.md 严格对齐）。
+ * S09 — proposal.md 形态的单一来源约定（single-source-proposal-scaffold）
+ * 及 change-writer「最小实现论证」参照对齐提示（change-writer-reference-alignment）。
+ * 覆盖 UT-S09-362、UT-S09-363、UT-S09-364、UT-S09-605（与 logos/resources/test/core-S09-test-cases.md 严格对齐）。
  *
  * 三条用例均为**仓库文本静态断言**，读取对象一律是根权威 `skills/`、`spec/`——断言 `logos/skills/`、
  * `logos/spec/` 下的 dogfood 副本等于放过「根权威未改、副本先行」的漂移，属无效证据。
@@ -14,6 +15,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLAN_SECTION_REGISTRY } from '../src/lib/plan-package-contract.js';
 import { authorityScan } from '../src/lib/markdown-scan.js';
+import { proposalTemplate } from '../src/i18n.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');
@@ -233,5 +235,51 @@ describe('S09 proposal.md 单一来源与防复发', () => {
     // 负向样例：正文被缩为关键词即须被检出。
     const gutted = zhAll.replace(INCIDENT_PARAGRAPH, '20260914 事故实证 ui_declaration_missing');
     expect(missingVerbatim(gutted, [INCIDENT_PARAGRAPH])).toEqual([INCIDENT_PARAGRAPH]);
+  });
+
+  it('UT-S09-605 change-writer 双语「最小实现论证」参照对齐提示落位与原句核对', () => {
+    const extractPointerItem = (section: string, prefix: string): string => {
+      const lines = section.split('\n');
+      const start = lines.findIndex(line => line.startsWith(prefix));
+      expect(start, `未找到列表项：${prefix}`).toBeGreaterThanOrEqual(0);
+      const collected = [lines[start]];
+      for (let i = start + 1; i < lines.length; i++) {
+        if (/^- \*\*/.test(lines[i]) || lines[i].trim() === '') break;
+        collected.push(lines[i]);
+      }
+      return collected.join('\n');
+    };
+
+    const zhStep4 = sectionOf(read(SKILL_ZH), /^### Step 4: 生成 proposal\.md\s*$/);
+    const enStep4 = sectionOf(read(SKILL_EN), /^### Step 4: Generate proposal\.md\s*$/);
+
+    const zhItem = extractPointerItem(zhStep4, '- **最小实现论证**');
+    const enItem = extractPointerItem(enStep4, '- **Minimal Implementation Rationale**');
+    const enNormalized = enItem.replace(/\s+/g, ' ');
+
+    const expectedZh =
+      '用户指定参照时，优先复用其实现，逐项对齐实际行为，只保留有明确需求或可验证技术依据的差异。';
+    const expectedEn =
+      'When the user specifies a reference, prefer reusing its implementation, align actual behavior item by item, and keep only differences backed by explicit requirements or verifiable technical grounds.';
+
+    expect(zhItem).toContain(expectedZh);
+    expect(zhItem).toContain('这一段不受任何检查约束，完全靠自律');
+    expect(enNormalized).toContain(expectedEn);
+    expect(enNormalized).toContain('Nothing checks this section — it rests entirely on self-discipline.');
+
+    // 脚手架模板未引入新模板字段或检查项（仍仅 3 条占位要点）。
+    for (const [locale, heading, nextHeading] of [
+      ['zh', '## 最小实现论证', '## 变更类型'],
+      ['en', '## Minimal Implementation Rationale', '## Change Type'],
+    ] as const) {
+      const tpl = proposalTemplate(locale, 'ref-align-check', 'core');
+      const startIdx = tpl.indexOf(heading);
+      const endIdx = tpl.indexOf(nextHeading, startIdx);
+      expect(startIdx).toBeGreaterThanOrEqual(0);
+      expect(endIdx).toBeGreaterThan(startIdx);
+      const block = tpl.slice(startIdx, endIdx);
+      const bullets = block.split('\n').filter(line => /^- /.test(line));
+      expect(bullets).toHaveLength(3);
+    }
   });
 });

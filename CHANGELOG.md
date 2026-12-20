@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-20
+
+本机测试候选版本，尚未公开发布。
+
+### Changed
+
+- `change-writer` 技能（中英文 `SKILL.md` / `SKILL.en.md` 与随包插件副本）在 Step 4「最小实现论证 / Minimal Implementation Rationale」填写要点中补充参照对齐提示：用户指定参照时，优先复用其实现，逐项对齐实际行为，只保留有明确需求或可验证技术依据的差异。未新增检查、评分、审批或输出模板。
+
 ## [0.17.0] - 2026-12-18
 
 本机测试候选版本，尚未公开发布。
