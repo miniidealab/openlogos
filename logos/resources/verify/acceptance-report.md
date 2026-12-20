@@ -7,10 +7,10 @@
 | Metric | Value |
 |--------|-------|
 | 级别 / Level | 提案级（简易）/ proposal (lite) |
-| Defined cases | 42 |
+| Defined cases | 38 |
 | Manual cases (excluded) | 0 |
-| Executed cases | 42 |
-| Passed | 42 |
+| Executed cases | 38 |
+| Passed | 38 |
 | Failed | 0 |
 | Skipped | 0 |
 | Uncovered | 0 |
@@ -22,11 +22,11 @@
 
 | 层 / Layer | 用例数 / Cases |
 |---|---|
-| 本提案用例 / Changed | 9 |
+| 本提案用例 / Changed | 5 |
 | 受影响用例 / Affected | 0 |
 | 主链路用例 / Main path | 33（上限 / limit 50） |
-| 合计（提案集合）/ Total | 42 |
-| 本次执行集合 / Execution | 42 |
+| 合计（提案集合）/ Total | 38 |
+| 本次执行集合 / Execution | 38 |
 
 - 档位 / Tier：简易档 / lite
 - 简易档不评估受影响场景，相关场景由完整档或发布级验收覆盖 / the lite tier does not evaluate affected scenarios; they are covered by the full tier or the release-level run
@@ -39,8 +39,8 @@
 
 ## 全量回归提醒 / Full Regression Reminder
 
-- 代码线 / code line：`77bf1cc`；平台 / platform：`darwin-arm64`
+- 代码线 / code line：`363a292`；平台 / platform：`darwin-arm64`
 - 依据的发布级提交 / release-level basis：`580d5a3`（20261208T105846102Z-verify-2ee644）
-- 尚未被发布级验收覆盖的提案 / proposals not yet covered：4 — antigravity-pi-adapters、change-writer-reference-alignment、fix-project-yaml-counters-and-index、smoke-filter-by-target-env
+- 尚未被发布级验收覆盖的提案 / proposals not yet covered：5 — antigravity-pi-adapters、change-writer-reference-alignment、fix-project-yaml-counters-and-index、host-guard-status-and-multi-host、smoke-filter-by-target-env
 - 全量回归用 `openlogos verify --release`；本提醒不改变门禁结论 / run `openlogos verify --release` for full regression; this reminder does not change the gate
 

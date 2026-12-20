@@ -1,0 +1,36 @@
+{
+  "schema": "openlogos/test-slice-manifest@1",
+  "change": "host-guard-status-and-multi-host",
+  "module": "core",
+  "task_fingerprint": "sha256:6ee6256ef2757170c3fcb2fb7895eeda1630ddefeae28918a6da158ffff69786",
+  "spec_fingerprint": "sha256:93d4325b514ada69d405467c66dfa85cadb0e8057d97a72444a2293c820063b4",
+  "generated_at": "2026-12-20T15:36:27.426Z",
+  "slices": [
+    {
+      "slice_id": "slice-01-host-guard-ready-and-multi-host-cli",
+      "task_text": "单切片（六维打分 6/12，删后续自检：单切片涵盖 host-guard-status 实测表与分层文案、antigravity/pi 入口版本采集、init/adopt 多宿主 --ai-tool、单测/场景测试、0.17.3 升版与安装态 smoke runner，自身独立闭环）：更新 cli/src/lib/host-guard-status.ts、cli/host-templates/antigravity.cjs、cli/host-templates/openlogos.ts、cli/src/lib/ai-tool-adapter.ts、cli/src/index.ts、cli/src/commands/init.ts、cli/src/commands/adopt.ts，更新 cli/test/project-host-session-status.test.ts 并新增 cli/test/s01-multi-host-cli.test.ts（含 OpenLogos reporter），执行 node cli/scripts/bump-version.mjs 0.17.3、CHANGELOG.md 与 npm run build，新增自动发现安装态 runner scripts/smoke-host-guard-status-0-17-3.mjs 写 smoke-results.jsonl reporter 并完成覆盖预检（覆盖 UT-S11-125、UT-S11-126、ST-S11-123、UT-S01-153、ST-S01-152、SMOKE-core-481）",
+      "owned_test_ids": [
+        "UT-S11-125",
+        "UT-S11-126",
+        "ST-S11-123",
+        "UT-S01-153",
+        "ST-S01-152",
+        "SMOKE-core-481"
+      ],
+      "runner_selectors": [
+        "UT-S11-125",
+        "UT-S11-126",
+        "ST-S11-123",
+        "UT-S01-153",
+        "ST-S01-152",
+        "SMOKE-core-481"
+      ],
+      "spec_targets": [
+        "logos/resources/test/core-S11-test-cases.md",
+        "logos/resources/test/core-S01-test-cases.md",
+        "logos/resources/test/smoke/core-smoke-test-cases.md"
+      ]
+    }
+  ],
+  "verify_scope": "owned"
+}
